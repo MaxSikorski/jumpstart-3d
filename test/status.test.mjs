@@ -284,6 +284,23 @@ test("worktreeStates: diverged from origin shows both sides, and a repo without 
   assert.equal(local.remote, null);
 });
 
+test("worktreeStates: a branch whose merge with main would conflict lists the files; a clean one has no conflicts key", async () => {
+  const { root, base } = light();
+  const clash = join(base, "wt-clash"), calm = join(base, "wt-calm");
+  git(root, "worktree", "add", "-q", "--no-track", "-b", "clash", clash, "origin/main");
+  git(root, "worktree", "add", "-q", "--no-track", "-b", "calm", calm, "origin/main");
+  commit(clash, "base.txt", "clash\n", "clash edit");
+  commit(calm, "calm.txt", "calm\n", "calm edit");
+  commit(root, "base.txt", "main moved\n", "main edit");
+  git(root, "push", "-q", "origin", "HEAD:main");
+  git(root, "fetch", "-q", "origin");
+  const states = await S.worktreeStates({ root, run: S.runCommand });
+  const by = (b) => states.find((x) => x.branch === b);
+  assert.deepEqual(by("clash").conflicts, ["base.txt"]);
+  assert.equal("conflicts" in by("calm"), false);
+  assert.match(S.describeWorktree({ ...by("clash"), age: "AGE" }), /^ahead 1 · not pushed · conflicts with main: 1 file · clean · AGE$/);
+});
+
 test("collect (offline) on a real repo: main = origin/main, the newest tag by version, the PRs merged since it, worktrees by folder, no gh call", async () => {
   const calls = [];
   const data = await collectWith(shared.root, { offline: true, run: makeRun({ calls }) });
