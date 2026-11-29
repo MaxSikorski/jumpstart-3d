@@ -244,7 +244,7 @@ test('adding a feature scrolls the Timeline to its new row but rerendering does 
   }, 'Add body'));
   await expect(page.locator('#timeline .tl-item')).toHaveCount(count + 1);
   await expect.poll(() => slot.evaluate(el => {
-    const row = el.querySelector('.tl-item:last-child').getBoundingClientRect(), view = el.getBoundingClientRect();
+    const row = [...el.querySelectorAll('.tl-item')].at(-1).getBoundingClientRect(), view = el.getBoundingClientRect();
     return row.bottom <= view.bottom && row.top >= view.top;
   })).toBe(true);
 });
@@ -333,4 +333,77 @@ test('Main tools is first and unchanged status is not rewritten', async ({ page 
 test('Beginner Find import does not leave an empty panel', async ({ page }) => {
   await page.evaluate(() => window.__app.setMode('beginner')); await page.click('#sr-more'); await page.fill('#simple-find','import');
   expect(await page.locator('#simple-more button[data-for]:visible').count() + await page.locator('#simple-empty:visible').count()).toBeGreaterThan(0);
+});
+
+test('the Timeline hint shows and the pencil edits a step', async ({ page }, info) => {
+  desktop(info);
+  const hint = page.locator('#sap-tl-hint');
+  await expect(hint).toBeVisible(); await expect(hint).toContainText('Double-click');
+  await expect(page.locator('#timeline .sap-tl-edit')).toHaveCount(await page.locator('#timeline .tl-item').count());
+  await page.locator('#timeline .sap-tl-edit').last().click();
+  await expect.poll(() => page.evaluate(() => !!window.__app.command)).toBe(true);
+  await page.locator('#sap-timeline .sap-head').click(); await expect(hint).toBeHidden();
+});
+
+test('the pencil edits a step by touch on a phone', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', 'This interaction needs the phone sheet.');
+  await page.locator('#sap-sheet').tap(); await expect(page.locator('#sap-sheet')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#sap-tl-hint')).toBeVisible();
+  await page.locator('#timeline .sap-tl-edit').last().tap();
+  await expect.poll(() => page.evaluate(() => !!window.__app.command)).toBe(true);
+  await expect(page.locator('#sap-sheet')).toHaveAttribute('aria-expanded', 'false');
+  await page.locator('#cmd-ok').tap();
+  await expect.poll(() => page.evaluate(() => !!window.__app.command)).toBe(false);
+});
+
+test('tapping a step twice on a phone edits it above the sheet', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', 'This interaction needs the phone sheet.');
+  const view = await page.locator('#viewport canvas').first().boundingBox(); await page.touchscreen.tap(view.x + 20, view.y + 20); // a finger on the view turns on the app's touch mode (tap twice to edit)
+  await expect.poll(() => page.evaluate(() => window.__app.vp.touchMode)).toBe(true);
+  await page.locator('#sap-sheet').tap(); await expect(page.locator('#sap-sheet')).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('#timeline .tl-item').last().tap(); await page.locator('#timeline .tl-item').last().tap();
+  await expect.poll(() => page.evaluate(() => !!window.__app.command)).toBe(true);
+  await expect(page.locator('#sap-sheet')).toHaveAttribute('aria-expanded', 'false');
+  await page.locator('#cmd-ok').tap();
+  await expect.poll(() => page.evaluate(() => !!window.__app.command)).toBe(false);
+});
+
+test('Original keeps its Timeline without the Simple edit buttons', async ({ page }, info) => {
+  desktop(info); await page.evaluate(() => window.__app.setFace('original', true));
+  await expect(page.locator('#timeline .sap-tl-edit')).toHaveCount(0); await expect(page.locator('#timeline .sap-tl-err')).toHaveCount(0);
+  expect(await page.locator('#timeline .tl-item').count()).toBeGreaterThan(0);
+});
+
+test('a step that failed to build shows its error inline', async ({ page }, info) => {
+  desktop(info);
+  await page.evaluate(() => { const scene = window.__app.scene, id = window.__store.doc.bodies[0].id; scene.errors.set(id, 'Test failure'); window.__app.advanced.showBuildErrors(); });
+  const item = page.locator('#timeline .tl-item.err').last(), note = page.locator('#timeline .sap-tl-err');
+  await expect(item).toBeVisible(); await expect(note).toHaveCount(1); await expect(note).toContainText("Couldn't build: Test failure");
+  await expect(item).toHaveAttribute('aria-describedby', await note.getAttribute('id'));
+});
+
+test('pulling the phone sheet opens it, keeps the model in view, and pulling down closes it', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'mobile', 'This interaction needs the phone sheet.');
+  await page.waitForFunction(() => !window.__app.vp.isMoving());
+  const handle = page.locator('#sap-sheet'), cdp = await context.newCDPSession(page);
+  const pull = async dy => {
+    const r = await handle.boundingBox(), x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+    for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: Math.round(y + dy * i / 6), id: 0 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await pull(-80); await expect(handle).toHaveAttribute('aria-expanded', 'true');
+  await page.waitForFunction(() => !window.__app.vp.isMoving());
+  const bounds = await page.evaluate(() => {
+    const app = window.__app, vp = app.vp, canvas = vp.canvas.getBoundingClientRect(), panel = document.querySelector('#simple-adv-panel').getBoundingClientRect(), rail = document.querySelector('#simple-rail').getBoundingClientRect(), points = [];
+    vp.updateCamera(); vp.camera.updateMatrixWorld(true);
+    for (const body of window.__store.doc.bodies.filter(b => !b.hidden)) {
+      const box = app.scene.bodyTightBox(body.id); if (!box) continue; const V = box.min.constructor;
+      for (let i = 0; i < 8; i++) points.push(canvas.top + vp.project(new V(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z))[1]);
+    }
+    return { top: Math.min(...points), bottom: Math.max(...points), count: points.length, canvasTop: canvas.top, panelTop: panel.top, panelBottom: panel.bottom, railTop: rail.top };
+  });
+  expect(bounds.count).toBeGreaterThan(0); expect(bounds.bottom).toBeLessThanOrEqual(bounds.panelTop + 1); expect(bounds.top).toBeGreaterThanOrEqual(bounds.canvasTop - 1); expect(bounds.panelBottom).toBeLessThanOrEqual(bounds.railTop + 0.5);
+  await pull(80); await expect(handle).toHaveAttribute('aria-expanded', 'false');
+  expect((await page.locator('#simple-adv-panel').boundingBox()).height).toBeLessThanOrEqual(60);
 });
