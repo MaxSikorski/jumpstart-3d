@@ -59,7 +59,12 @@ test('a cone sharing a wall edge closes a drill point, but a two-edge chamfer do
  x.data.vertices.push(0,0,-.6);for(let i=0;i<n;i++)x.data.triangles.push(base+i,base+(i+1)%n,base+n);
  x.data.faceGroups.push([start,x.data.triangles.length-start]);x.data.faceInfo.push({});x.topo.faces.push({index:1,type:'cone',edges:[0]});x.topo.edges=[{index:0,faces:[0,1]}];
  assert.equal(findHoles(x.data,I,x.topo)[0].through,false);
- x.topo.faces[1].edges=[0,1];assert.equal(findHoles(x.data,I,x.topo)[0].through,true);
+ // Replace the point with a second circular edge, forming a chamfer frustum.
+ x.data.vertices.splice((base+n)*3,3);x.data.triangles.splice(start);
+ for(let i=0;i<n;i++)x.data.vertices.push(1.4*Math.cos(i*2*Math.PI/n),1.4*Math.sin(i*2*Math.PI/n),-.4);
+ for(let i=0;i<n;i++){const j=(i+1)%n;x.data.triangles.push(base+i,base+j,base+n+i,base+j,base+n+j,base+n+i);}
+ x.data.faceGroups[1]=[start,x.data.triangles.length-start];x.topo.faces[1].edges=[0,1];x.topo.edges.push({index:1,faces:[1]});
+ assert.equal(findHoles(x.data,I,x.topo)[0].through,true);
 });
 test('numeric checks pass at the tolerance edge and fail beyond it',()=>{
  const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0],volume:24};
@@ -69,6 +74,75 @@ test('numeric checks pass at the tolerance edge and fail beyond it',()=>{
  assert.deepEqual(checkItems({checks:items},data,I,null,()=>[]).map(x=>x.status),['fail','fail']);
 });
 test('unknown body is rejected and describe lists checkSpec',async()=>{
- const {api}=bridge({kernel:{ready:true,inflight:false,queue:new Map()}});assert.ok(JSON.stringify(api.describe()).includes('checkSpec'));
- await assert.rejects(api.checkSpec({...sample(),body:'missing'}),/missing/);
+ const {api}=bridge({kernel:{ready:true,inflight:false,queue:new Map()}});assert.equal(api.describe().calls.find(c=>c.name==='checkSpec')?.since,'1.15');
+ await assert.rejects(api.checkSpec({...sample(),body:'missing'}),{message:'no body "missing" in this design. Call JS3D.list() to see the body ids.'});
+ await assert.rejects(api.checkSpec({spec:1,checks:[]}),/checks must have 1 to 200 items/);
+});
+
+test('path refusal distinguishes drawing prose from paths and URLs',()=>{
+ for(const text of ['M3/M4/M5 holes','top/bottom/sides','Drawing metadata: none','1/4 in','H7/g6'])validateSpec({...sample(),name:text});
+ for(const text of ['https://x','data:image/png;base64,AA','/Users/a/b.png','./a.png','~/x','C:\\x','drawings/plate.png'])assert.throws(()=>validateSpec({...sample(),name:text}),/name contains a path, web address or picture data/);
+});
+
+test('offset hole coordinates map x to y,z and y to x,z',()=>{
+ for(const [axis,perm] of [['x',[2,0,1]],['y',[0,2,1]]]){
+  const x=bore([[1,0,4]]), shift=[10,20,30];
+  const map=p=>perm.map((j,i)=>p[j]+shift[i]);
+  for(let i=0;i<x.data.vertices.length;i+=3)x.data.vertices.splice(i,3,...map(x.data.vertices.slice(i,i+3)));
+  x.data.vertices.push(...shift); // The part's low corner is independent of the wall.
+  x.data.faceInfo[0].o=map([0,0,0]);x.topo.faces[0].axis=perm.map(j=>[0,0,1][j]);
+  const c={id:'h',kind:'holes',axis,dia:2,count:1,through:true,at:[[1,1]],tol:{minus:.1,plus:.2}};
+  const result=checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0];
+  assert.equal(result.status,'pass',axis);assert.deepEqual(result.measured.at,[[1,1]]);
+  c.at=[[1.2,1]];assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass');
+  c.at=[[1.201,1]];assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'fail');
+ }
+});
+
+test('near points use an offset box low corner',()=>{
+ const data={vertices:[10,20,30,12,20,30,10,22,30,10,20,32,12,20,32,10,22,32],triangles:[0,1,2,3,4,5],faceGroups:[[0,3],[3,3]],faceInfo:[{},{}]};
+ const topo={faces:[{index:0,type:'plane',center:[10,20,30],normal:[0,0,1]},{index:1,type:'plane',center:[10,20,32],normal:[0,0,1]}]};
+ const c={id:'d',kind:'distance',a:{near:[.2,.2,0]},b:{near:[.2,.2,2]},value:2};
+ assert.equal(checkItems({checks:[c]},data,I,topo,()=>[])[0].status,'pass');
+});
+
+test('asymmetric tolerance boundaries for size, distance, radius and volume',()=>{
+ const data={vertices:[0,0,0,2,3,4,0,0,2],triangles:[0,1,2],volume:4,faceGroups:[[0,3]],faceInfo:[{}]};
+ const topo={faces:[{index:0,type:'plane',center:[0,0,0],normal:[0,0,1]},{index:1,type:'plane',center:[0,0,4],normal:[0,0,1]},{index:2,type:'cylinder',radius:4}]};
+ const select=(_,s)=>({a:[0],b:[1],r:[2]})[s];
+ for(const base of [{kind:'size',value:[2,3,4]}, {kind:'distance',a:{face:'a'},b:{face:'b'},value:4},{kind:'radius',faces:'r',value:4},{kind:'volume',value:4}]){
+  const check=value=>{const c={id:'t',...base,value:base.kind==='size'?[2,3,value]:value,tol:{minus:.25,plus:.5}};return checkItems({checks:[c]},data,I,topo,select)[0].status;};
+  for(const value of [3.5,4.25])assert.equal(check(value),'pass',base.kind);
+  for(const value of [3.499,4.251])assert.equal(check(value),'fail',base.kind);
+ }
+});
+
+test('asymmetric depth and counterbore boundaries and opening side',()=>{
+ const x=bore([[1,0,3],[2,3,4]],[[0,false]]);
+ const base={id:'h',kind:'holes',dia:2,count:1,axis:'z',through:false,depth:4,cbore:{dia:4,depth:1},opens:'+z',tol:{minus:.25,plus:.5}};
+ const check=c=>checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status;
+ assert.equal(check(base),'pass');
+ for(const field of ['depth','dia','cbdepth'])for(const [value,status] of [[field==='cbdepth'?.5:3.5,'pass'],[field==='cbdepth'?1.25:4.25,'pass'],[field==='cbdepth'?.499:3.499,'fail'],[field==='cbdepth'?1.251:4.251,'fail']]){
+  const c=structuredClone(base);if(field==='depth')c.depth=value;else c.cbore[field==='dia'?'dia':'depth']=value;
+  assert.equal(check(c),status,`${field} ${value}`);
+ }
+ assert.equal(check({...base,opens:'-z'}),'fail');
+});
+
+test('half cylinder coverage must be complete at every depth',()=>{
+ function halves(spans){const x=bore(spans.map(([lo,hi])=>[1,lo,hi]));for(let f=0;f<spans.length;f++)for(let layer=0;layer<2;layer++)for(let i=0;i<48;i++){const p=(f*96+layer*48+i)*3,angle=i*2*Math.PI/48/2+f*Math.PI;x.data.vertices[p]=Math.cos(angle);x.data.vertices[p+1]=Math.sin(angle);}return x;}
+ const same=halves([[0,2],[0,2]]),different=halves([[0,2],[2,4]]);
+ assert.equal(findHoles(same.data,I,same.topo).length,1);
+ assert.equal(findHoles(different.data,I,different.topo).length,0);
+});
+
+test('history records explicit tolerance, additions, removals and actual eviction',()=>{
+ const history=makeHistory(),base={name:'n',checks:[{id:'a',kind:'distance',value:10}]};
+ history('first',base,'body');
+ assert.deepEqual(history('first',{...base,checks:[{...base.checks[0],tol:{minus:.2,plus:.3}},{id:'b',kind:'solids',value:1}]},'body'),['a tolerance ±0.1 → -0.2/+0.3','added b']);
+ assert.deepEqual(history('first',{...base,checks:[{id:'a',kind:'radius',value:10}]},'body'),['a kind "distance" → "radius"']);
+ assert.deepEqual(history('first',{...base,checks:[]},'body'),['removed a']);
+ for(let i=0;i<50;i++)history(`new${i}`,base,'body');
+ assert.deepEqual(history('new0',{...base,checks:[]},'body'),['removed a']);
+ assert.deepEqual(history('first',{...base,checks:[]},'body'),[]);
 });
