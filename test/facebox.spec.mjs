@@ -6,7 +6,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { boot, watchErrors, loadDoc, newDoc, waitIdle, body, prim } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, newDoc, waitIdle, body, prim, openMenuFor } from "./helpers.mjs";
 
 const lidFile = process.env.JS3D_PILID || fileURLToPath(new URL("../examples/pi-lid/raspberry-pi-4-case-lid.stl", import.meta.url));
 
@@ -80,7 +80,7 @@ const near = (a, b, tol = 1e-3) => expect(Math.abs(a - b), `${a} vs ${b}`).toBeL
 const nearAll = (got, want, tol = 1e-3) => want.forEach((w, i) => near(got[i], w, tol));
 
 async function openTool() {
-  await page.click("#bb-facebox");
+  await openMenuFor(page, "#bb-facebox"); await page.click("#bb-facebox");
   await expect(page.locator("#cmd h4")).toHaveText("Box on face");
 }
 // the box the tool added: the one body that was not there before
@@ -93,7 +93,7 @@ async function added(before) {
 async function groupAll() {
   const ids = (await list()).map((e) => e.id);
   await run((ids) => JS3D.select(ids), ids);
-  await page.click("#bb-group");
+  await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
   await waitIdle(page);
   const after = await list();
   expect(after).toHaveLength(1);

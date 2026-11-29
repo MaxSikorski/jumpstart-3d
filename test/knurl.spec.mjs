@@ -4,7 +4,7 @@
 // bore areas are the textbook formulas.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { boot, watchErrors, loadDoc, exportBytes } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, exportBytes, openMenuFor } from "./helpers.mjs";
 
 // the polygon area of a knob and its bore, for the numbers the spec gives
 function formula({ diameter = 20, length = 15, grooves, depth, bore = "none", boreSize }) {
@@ -185,7 +185,7 @@ test("the shallowest allowed groove with the largest bore still leaves 1 mm of w
 
 test("the dialog shows the error, warns about fine grooves, and the Beginner button opens it", async () => {
   await fresh();
-  await page.click("#bb-knurl");
+  await openMenuFor(page, "#bb-knurl"); await page.click("#bb-knurl");
   await expect(page.locator("#cmd")).toContainText("Knurled knob");
   await expect(page.locator("#kn-bore-size")).toHaveCount(1);
   await expect(page.locator("#kn-n")).toHaveValue("63");

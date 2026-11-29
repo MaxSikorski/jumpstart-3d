@@ -39,6 +39,7 @@ async function selectHint(page) {
 }
 async function beginnerSketch(page) {
   await open(page, "beginner");
+  await page.locator("#bb-dd-draw").click(); // his 3.0 Beginner toolbar keeps Sketch in the Draw menu
   await page.locator("#bb-sketch").click();
   await clickPoint(page, [10, -10, 0]); // inside the XY square, away from the corner all three origin planes share
   await entered(page);
@@ -66,7 +67,7 @@ test("Beginner: L draws a line, then R draws four lines and a closed profile", a
   await page.keyboard.press("s");
   await entered(page);
   await expect(page.locator("#hint")).toContainText("Click a line, circle or arc to type its size.");
-  await expect(page.locator("#pal-select-hint")).toContainText("Editing: click a line");
+  await expect(page.locator("#pal-select-hint")).toContainText("Editing: click a dashed size tag"); // his 3.0 wording
   await page.keyboard.press("r");
   await entered(page, "rect");
   await clickPoint(page, [10, -10, 0]);

@@ -15,7 +15,7 @@ const bundle = await build({
     name: "inspect-fill-report-cache",
     setup(builder) {
       builder.onLoad({ filter: /\/kernel\.js$/ }, ({ path }) => ({
-        contents: readFileSync(path, "utf8") + "\nexport const fillReportCacheForTest = fillReports;",
+        contents: readFileSync(path, "utf8").replace("shape = solidsOnly(applyMod(shape, m, node)); keep.delete();", "shape = solidsOnly(applyMod(shape, m, node)); if (m.id === \"rebuild-failure\") throw new Error(\"simulated rebuild failure\"); keep.delete();") + "\nexport const fillReportCacheForTest = fillReports;",
         loader: "js",
       }));
     },
@@ -34,6 +34,28 @@ await K.initKernel(opencascade, gunzipSync(readFileSync(root + "src/occt-gz.wasm
 const R = K.R;
 const oc = R.getOC();
 const T = oc.TopAbs_ShapeEnum;
+test("a broken Fill openings step is skipped before Scale", () => {
+  const node = { t: "prim", kind: "box", p: { w: 10, d: 10, h: 10 }, mods: [
+    { t: "fillopen", id: "broken", plane: null, keep: [] },
+    { t: "scale", id: "scale", k: [2, 2, 2], o: [0, 0, 0] },
+  ] };
+  const body = K.buildBodies([{ id: "broken-fill", node }])[0];
+  assert.equal(body.ok, true, body.error);
+  assert.ok(body.notes?.some(note => note.includes("ℹskip:broken")));
+  assert.equal(body.mesh.fillReports?.broken, undefined);
+  const shape = K.evalNode(node);
+  try { near(R.measureVolume(shape), 8000, 1e-5); } finally { shape.delete(); }
+});
+test("a skipped Fill openings step has no recomputed report", () => {
+  const node = { t: "prim", kind: "box", p: { w: 11, d: 11, h: 11 }, mods: [
+    { t: "fillopen", id: "rebuild-failure", plane: { o: [0, 0, 11], n: [0, 0, 1] }, keep: [] },
+    { t: "scale", id: "scale", k: [2, 2, 2], o: [0, 0, 0] },
+  ] };
+  const body = K.buildBodies([{ id: "rebuild-failure-body", node }])[0];
+  assert.equal(body.ok, true, body.error);
+  assert.ok(body.notes?.includes("ℹskip:rebuild-failure"));
+  assert.equal(body.mesh.fillReports?.["rebuild-failure"], undefined);
+});
 // Choose the top or bottom plane of the three-millimetre plate.
 const plane = (top = true) => ({ o: [0, 0, top ? 3 : 0], n: [0, 0, top ? 1 : -1] });
 // Compare volumes with the tolerance required by the design.

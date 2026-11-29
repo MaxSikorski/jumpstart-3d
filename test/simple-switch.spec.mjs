@@ -220,6 +220,7 @@ test("closing the face card leaves focus on the switch or Settings, not the page
 
 // Lessons point at top-bar buttons; in Simple some sit under More. Such a lesson runs in Original (not stored) and Simple comes back after it.
 test("in Simple every lesson can point at its top-bar buttons, and Simple comes back after it", async ({ page }, info) => {
+  test.slow(); // J.Siwek 3.0.6 brought the lesson count to 182; one pass takes close to the 2-minute default on a busy Mac
   await boot(page, info);
   await page.evaluate(() => window.__app.setFace("simple", true));
   const lessons = await page.evaluate(() => window.__app.tutorials.list.filter((t) => t.mode !== "plan" && !(t.minWidth > innerWidth)).map((t) => t.id));

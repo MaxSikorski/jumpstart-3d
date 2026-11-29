@@ -14,7 +14,10 @@ import { build } from "esbuild";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const tp = root + "third_party/";
 const bundle = await build({
-  stdin: { contents: 'export { initKernel, evalNode } from "./src/kernel.js"; export * as R from "replicad"; export { solidsMayTouch } from "replicad/shape-functions";', resolveDir: root },
+  stdin: { contents: 'export { initKernel, evalNode, robustCutForTest } from "./src/kernel.js"; export * as R from "replicad"; export { solidsMayTouch } from "replicad/shape-functions";', resolveDir: root },
+  plugins: [{ name: "expose-robust-cut", setup(builder) {
+    builder.onLoad({ filter: /\/kernel\.js$/ }, ({ path }) => ({ contents: readFileSync(path, "utf8") + "\nexport const robustCutForTest = robustCut;", loader: "js" }));
+  } }],
   bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent",
   alias: {
     replicad: tp + "replicad/src/index.ts",
@@ -25,7 +28,7 @@ const bundle = await build({
     three: tp + "three/build/three.module.js",
   },
 });
-const { initKernel, evalNode, R, solidsMayTouch } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"));
+const { initKernel, evalNode, robustCutForTest, R, solidsMayTouch } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"));
 const { default: opencascade } = await import(root + "third_party/replicad-opencascadejs/dist/replicad_single.js");
 await initKernel(opencascade, gunzipSync(readFileSync(root + "src/occt-gz.wasm")));
 
@@ -34,6 +37,19 @@ const children = JSON.parse(readFileSync(root + "test/fixtures/touching-tori.jso
 const part = (i) => evalNode({ t: "group", mods: [], children: [children[i]] });
 const oc = R.getOC();
 const vertexTolerance = (shape) => oc.BRep_Tool.MaxTolerance(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_VERTEX);
+
+test("robust cut retries a failed plain cut with fuzzy tolerance", () => {
+  const base = R.makeBox([0, 0, 0], [10, 10, 10]);
+  const tool = R.makeBox([5, 0, 0], [10, 10, 10]); // three faces coincide
+  let plainCalls = 0;
+  base.cut = () => { plainCalls++; throw new Error("forced plain failure"); };
+  const result = robustCutForTest(base, tool);
+  try {
+    assert.equal(plainCalls, 1, "the first fuzzy retry succeeded without nudging the tool");
+    assert.ok(Math.abs(R.measureVolume(result) - 500) < 1e-5);
+    assert.ok(vertexTolerance(base) < 1e-5, "the retry leaves cached inputs unchanged");
+  } finally { result.delete(); base.delete(); tool.delete(); }
+});
 
 test("a cut that is built again leaves the tolerances of its inputs alone", () => {
   const [base, hole] = [part(0), part(1)];

@@ -37,10 +37,15 @@ async function openBlank() {
   await expect(page.locator("#sk-line")).toBeVisible();
 }
 async function drawHexagon() {
-  await press("#sk-line");
-  for (const [x, y] of [...DRAW, DRAW[0]]) await clickAt(x, y);
-  // J.Siwek 2.9.8.9.7: closing the shape finishes the line and puts the Line tool down (Esc now would leave the sketch)
-  await expect.poll(() => run(() => window.__app.sketcher.tool)).toBe("select");
+  // J.Siwek 3.0.6: one line each time, the Line tool puts itself down after each line; pick Line again and start on the last corner
+  const loop = [...DRAW, DRAW[0]];
+  for (let i = 0; i + 1 < loop.length; i++) {
+    await press("#sk-line");
+    await expect.poll(() => run(() => window.__app.sketcher.tool)).toBe("line");
+    await clickAt(...loop[i]);
+    await clickAt(...loop[i + 1]);
+    await expect.poll(() => run(() => window.__app.sketcher.tool)).toBe("select");
+  }
   const sk = await sketch();
   expect(sk.ents.length, "six lines").toBe(6);
   expect(sk.pts.length, "closed: six corners").toBe(6);

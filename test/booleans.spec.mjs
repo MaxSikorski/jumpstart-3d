@@ -4,7 +4,7 @@
 // "[object WebAssembly.Exception]". Every check here is made from the user's side: list(), the Group button, the STL file.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { boot, watchErrors, waitIdle, quarantine } from "./helpers.mjs";
+import { boot, watchErrors, waitIdle, quarantine, openMenuFor } from "./helpers.mjs";
 import { readStl as readStlTriangles, meshReport, readThreeMf } from "./fuzz-checks.mjs";
 
 let page, errors;
@@ -101,7 +101,7 @@ test("a torus grouped with a box that does not touch it stays in the group (JS3D
 test("a torus grouped with a box through the Group button stays in the group", async () => {
   const { ids, own } = await parts([["torus", { at: [-30, 0, 0] }], ["box", { at: [30, 0, 0] }]]);
   await run((ids) => JS3D.select(ids), ids);
-  await page.click("#bb-group");
+  await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
   await waitIdle(page);
   await expectGroupKeepsEveryPart(ids, own, own[0].volume + own[1].volume);
 });

@@ -267,7 +267,8 @@ test('section headers show Browser and Timeline counts', async ({ page }) => {
 test('sketch constraints and quick extrude work from the rail', async ({ page }, info) => {
   desktop(info); await loadDoc(page, newDoc('Rail sketch', 'advanced')); await enterSketch(page);
   await page.click('#sar-sk-line'); await canvasPoint(page,-20,-15); await canvasPoint(page,20,-10);
-  await page.keyboard.press('Escape');
+  // J.Siwek 3.0.6: the Line tool puts itself down after one line, and Escape in Select now leaves the sketch, so no Escape here
+  await expect.poll(() => page.evaluate(() => window.__app.sketcher.tool)).toBe('select');
   const before = await page.evaluate(() => window.__store.doc.sketches.at(-1).cons.length);
   await page.click('#sar-sk-constraints'); await page.locator('#ribbon-menu #sk-c-horizontal').click();
   await canvasPoint(page,0,-12.5);
@@ -333,6 +334,29 @@ test('Main tools is first and unchanged status is not rewritten', async ({ page 
 test('Beginner Find import does not leave an empty panel', async ({ page }) => {
   await page.evaluate(() => window.__app.setMode('beginner')); await page.click('#sr-more'); await page.fill('#simple-find','import');
   expect(await page.locator('#simple-more button[data-for]:visible').count() + await page.locator('#simple-empty:visible').count()).toBeGreaterThan(0);
+});
+
+test('his foldable Browser sections work in the Simple right panel and carry over to Original', async ({ page }, info) => {
+  desktop(info);
+  await page.evaluate(() => localStorage.removeItem('jumpstart3d.browser.fold'));
+  await page.evaluate(() => window.__app.setFace('original', true)); await page.evaluate(() => window.__app.setFace('simple', true));
+  const head = page.locator('#simple-adv-panel #br-sec-bodies');
+  await expect(head).toBeVisible();
+  await expect(page.locator('#br-sec-bodies')).toHaveCount(1); // one heading, not doubled by the panel's own "Browser" header
+  const rows = () => page.locator('#simple-adv-panel #browser .node:not(.fold)').count();
+  expect(await rows()).toBeGreaterThan(0);
+  await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('jumpstart3d.browser.fold')).bodies)).toBe(true);
+  await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  await head.click(); // fold again, then go to Original: the same fold state shows there
+  await page.evaluate(() => window.__app.setFace('original', true));
+  await expect(page.locator('#simple-adv-panel')).toBeHidden();
+  await expect(page.locator('#br-sec-bodies')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#br-sec-bodies')).toHaveCount(1);
+  await page.locator('#br-sec-bodies').click();
+  await expect(page.locator('#br-sec-bodies')).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('the Timeline hint shows and the pencil edits a step', async ({ page }, info) => {

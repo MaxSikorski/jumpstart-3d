@@ -238,6 +238,9 @@ test("a drop over a full-screen tool or an open dialog is refused with a reason"
 test("an SVG and a DXF dropped in Advanced open the same size dialog as Insert", async () => {
   await fresh("advanced");
   await drop([textFile("Plate.SVG", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10"/></svg>', "image/svg+xml")]);
+  // since J.Siwek's 3.0 an SVG with nothing selected first asks for a face (or the workplane), as Insert does
+  await expect(page.locator("#cmd")).toContainText("SVG on a face");
+  await page.click("#imf-xy");
   await expect(page.locator("#cmd")).toContainText("Insert SVG");
   await page.click("#cmd-ok");
   await expect(page.locator("#cmd")).toBeHidden();
@@ -431,6 +434,9 @@ test("Cancel on an SVG dialog (which started a sketch first) stops the rest of t
   await fresh("advanced");
   const stl = await dialogFile("Behind.stl");
   await drop([textFile("Plate.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10"/></svg>', "image/svg+xml"), stl]);
+  // since J.Siwek's 3.0 the SVG first asks for a face; the workplane starts the sketch, then the size dialog opens
+  await expect(page.locator("#cmd")).toContainText("SVG on a face");
+  await page.click("#imf-xy");
   await expect(page.locator("#cmd")).toContainText("Insert SVG");
   await page.locator("#cmd footer").getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(toast("1 file not opened.")).toBeVisible();

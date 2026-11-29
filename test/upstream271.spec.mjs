@@ -2,7 +2,7 @@
 // and the CAM Studio changes), shared by the site and single-file projects. His own tests (JumpStart-3D-v2.7.1-full-source/tests/cftest.cjs,
 // cf_form.cjs, rel_cf.cjs) are data only here. CosForge is a window of its own over the design: __app.cosforge._t() is its test handle.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, reload } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, reload, openMenuFor } from "./helpers.mjs";
 import { BUILD, VERSION } from "../src/version.js";
 
 test.describe("version 2.7.1", () => {
@@ -69,7 +69,7 @@ test.describe("version 2.7.1", () => {
 
   test("CosForge opens from Beginner and from Advanced, and builds a mannequin from the measurements", async () => {
     await loadDoc(page, newDoc("Upstream 2.7.1 open", "beginner"));
-    await page.click("#bb-cosforge");
+    await openMenuFor(page, "#bb-cosforge"); await page.click("#bb-cosforge");
     await expect(page.locator("#cosforge")).toBeVisible();
     expect(await cf(() => window.__app.cosforge.isOpen)).toBe(true);
     await closeCosForge();
