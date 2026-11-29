@@ -107,7 +107,7 @@ test('near points use an offset box low corner',()=>{
 });
 
 test('asymmetric tolerance boundaries for size, distance, radius and volume',()=>{
- const data={vertices:[0,0,0,2,3,4,0,0,2],triangles:[0,1,2],volume:4,faceGroups:[[0,3]],faceInfo:[{}]};
+ const data={vertices:[0,0,0,2,3,4,0,0,2,0,0,4,2,0,4,0,2,4],triangles:[0,2,0,3,4,5],volume:4,faceGroups:[[0,3],[3,3]],faceInfo:[{},{}]};
  const topo={faces:[{index:0,type:'plane',center:[0,0,0],normal:[0,0,1]},{index:1,type:'plane',center:[0,0,4],normal:[0,0,1]},{index:2,type:'cylinder',radius:4}]};
  const select=(_,s)=>({a:[0],b:[1],r:[2]})[s];
  for(const base of [{kind:'size',value:[2,3,4]}, {kind:'distance',a:{face:'a'},b:{face:'b'},value:4},{kind:'radius',faces:'r',value:4},{kind:'volume',value:4}]){
@@ -213,7 +213,7 @@ function trimmedBore(angle,radius=2) {
  const x=bore([[radius,0,8],[radius,8,10]]);for(let i=0;i<48;i++){const p=(96+48+i)*3;x.data.vertices[p+2]+=x.data.vertices[p]*Math.tan(angle*Math.PI/180);}return x;
 }
 test('round 5 trimmed exit makes both counts unverified',()=>{
- for(const angle of [15,30]){const x=bore([[2,0,10]]);addBore(x,trimmedBore(angle));const holes=findHoles(x.data,I,x.topo);assert.equal(holes.length,1);assert.equal(holes.partial.length,1);assert.deepEqual(Object.keys(holes.partial[0]).sort(),['axis','dia','from','point','to']);
+ for(const angle of [15,30]){const x=bore([[2,0,10]]);addBore(x,trimmedBore(angle));const holes=findHoles(x.data,I,x.topo);assert.equal(holes.length,1);assert.equal(holes.partial.length,1);assert.deepEqual(Object.keys(holes.partial[0]).sort(),['axis','dia','diameters','from','point','to']);
  for(const count of [1,2]){const c={id:'h',kind:'holes',dia:4,count,axis:'z',through:true};const r=checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0];assert.equal(r.status,'unverified',angle+" degrees, count "+count);assert.equal(r.note,'a Ø4 bore along z is cut open by another face, so its holes cannot be counted; check it another way');}}
 });
 test('round 5 a rib crossing past the exit cannot pass a through check',()=>{
@@ -244,3 +244,41 @@ test('round 4 follows snapshot and live mirror mesh provenance',async()=>{
 });
 
 test('round 4 sweeps only triangles spanning each slice',()=>{const x=bore(Array.from({length:60},(_,i)=>[1,i,i+1]));x.data.faceGroups=[[0,x.data.triangles.length]];x.data.faceInfo=[x.data.faceInfo[0]];x.topo.faces=[x.topo.faces[0]];assert.equal(findHoles(x.data,I,x.topo,30000)?.length,1);});
+
+test('round 6 Neon 3 noisy axes retain a split hole',()=>{
+ const x=bore([[2,10,15],[2,15,20]]),a=Math.asin(.0001);for(let i=0;i<x.data.vertices.length;i+=3){const [px,y,z]=x.data.vertices.slice(i,i+3);x.data.vertices.splice(i,3,px*Math.cos(a)+z*Math.sin(a),y,-px*Math.sin(a)+z*Math.cos(a));}x.topo.faces[0].axis=[-.0001,0,Math.sqrt(1-1e-8)];x.topo.faces[1].axis=[.0001,0,Math.sqrt(1-1e-8)];
+ assert.equal(findHoles(x.data,I,x.topo).length,1);const y=bore([[2,10,15],[2,15,20]]);y.topo.faces[0].axis=[.0001,0,Math.sqrt(1-1e-8)];y.topo.faces[1].axis=[-.0001,0,Math.sqrt(1-1e-8)];const h=findHoles(y.data,I,y.topo);assert.equal(h.length+h.partial.length,1);
+});
+test('round 6 Neon 4 spherical bottom closes a ball end bore',()=>{
+ const x=bore([[2,0,10]],[[-2,false]]);x.topo.faces[1].type='sphere';
+ const c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:false};assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass');
+});
+test('round 6 Neon 5 out of order faces merge counterbore transitively',()=>{
+ const c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:true,cbore:{dia:6,depth:3}};for(const parts of [[[2,3,10],[3,0,1],[3,2,3],[3,1,2]],[[2,3,10],[3,1,2],[3,2,3],[3,0,1]]]){const x=bore(parts);assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass');}
+});
+test('round 6 Neon 6 radius reports failing face',()=>{
+ const x=bore([[4.8,0,1],[5.5,0,1]]),c={id:'r',kind:'radius',faces:'both',value:5,tol:{minus:.1,plus:1}};
+ const r=checkItems({checks:[c]},x.data,I,x.topo,()=>[0,1])[0];assert.equal(r.status,'fail');assert.equal(r.measured,4.8);assert.match(r.note,/4.8/);
+});
+test('round 6 S1 partial counterbore blocks each stack diameter',()=>{
+ const x=bore([[2,0,10]]),y=bore([[2,0,8],[3,8,10]]);for(let i=0;i<48;i++){const p=(96+48+i)*3;y.data.vertices[p+2]+=y.data.vertices[p]*Math.tan(Math.PI/6);}addBore(x,y);
+ for(const dia of [4,6])for(const count of [1,2]){const r=checkItems({checks:[{id:'h',kind:'holes',dia,count,axis:'z',through:true}]},x.data,I,x.topo,()=>[])[0];assert.equal(r.status,'unverified',`${dia} ${count}`);}
+});
+test('round 6 S2 tied counterbores match depth in either face order',()=>{
+ for(const parts of [[[3,0,1],[2,1,8],[3,8,10]],[[3,8,10],[2,1,8],[3,0,1]]]){const x=bore(parts),c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:true,cbore:{dia:6,depth:1}};assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass');}
+});
+test('round 6 S2 tilted axis maps counterbore opening sides',()=>{
+ const x=bore([[3,0,1],[2,1,9],[3,9,10]]),a=-.2*Math.PI/180;for(let i=0;i<x.data.vertices.length;i+=3){const [px,y,z]=x.data.vertices.slice(i,i+3);x.data.vertices.splice(i,3,px*Math.cos(a)+z*Math.sin(a),y,-px*Math.sin(a)+z*Math.cos(a));}for(const f of x.topo.faces)f.axis=[Math.sin(a),0,Math.cos(a)];
+ for(const opens of ['+z','-z']){const c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:true,cbore:{dia:6,depth:1},opens};assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass',opens);}
+});
+test('round 6 Cursor C1 absent adjacency is unverified while empty edges remain through',()=>{
+ const x=bore([[2,0,10]]),c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:true};const noEdges={...x.topo};delete noEdges.edges;
+ assert.equal(checkItems({checks:[c]},x.data,I,noEdges,()=>[])[0].status,'unverified');assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass');
+});
+test('round 6 Cursor C2 distance uses points on planes',()=>{
+ const data={vertices:[0,0,0,2,0,0,0,2,0,0,0,2,2,0,2,0,2,2],triangles:[0,1,2,3,4,5],faceGroups:[[0,3],[3,3]],faceInfo:[{},{}]},topo={faces:[{index:0,type:'plane',center:[100,100,0],normal:[0,0,1]},{index:1,type:'plane',center:[100,100,3],normal:[0,0,1]}]};
+ const c={id:'d',kind:'distance',a:{face:'a'},b:{face:'b'},value:2};const r=checkItems({checks:[c]},data,I,topo,(_,s)=>s==='a'?[0]:[1])[0];assert.equal(r.status,'pass');assert.equal(r.measured,2);
+});
+test('round 6 Cursor C3 missing solid count is unverified',()=>{
+ const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0]},r=checkItems({checks:[{id:'s',kind:'solids',value:1}]},data,I,null,()=>[])[0];assert.equal(r.status,'unverified');assert.match(r.note,/solid/i);
+});
