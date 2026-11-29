@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { boot, watchErrors, loadDoc, newDoc, waitIdle, exportBytes } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, newDoc, waitIdle, exportBytes, browserOf } from "./helpers.mjs";
 import { miniLid } from "./fixtures/lidgen.mjs";
 
 const LID = fileURLToPath(new URL("../examples/pi-lid/raspberry-pi-4-case-lid.stl", import.meta.url));
@@ -271,8 +271,10 @@ test("Fill all and Keep all open do every opening at once", async () => {
   expect((await run(() => JS3D.list()))[0].error).toBeNull();
 });
 
-test("Max's Pi lid: all 25 openings filled in a minute of clicks, then the 38 x 38 mm window (step 8)", async () => {
+test("Max's Pi lid: all 25 openings filled in a minute of clicks, then the 38 x 38 mm window (step 8)", async ({}, info) => {
   test.setTimeout(240_000);
+  // Slower cross-browser geometry gets more time to reach the preview state.
+  const previewWait = browserOf(info) === "chromium" ? WAIT : 15_000;
   const lidId = await fresh(LID);
   await look(1.4, 220);
 
@@ -290,8 +292,8 @@ test("Max's Pi lid: all 25 openings filled in a minute of clicks, then the 38 x 
   await page.click("#bb-fillopen");
   await timed("face click to preview (Pi lid)", async () => {
     await clickAt(best.c[0], best.c[1], 3);
-    await expect(total()).toContainText("Filling 25 of 25 openings", { timeout: WAIT });
-  });
+    await expect(total()).toContainText("Filling 25 of 25 openings", { timeout: previewWait });
+  }, previewWait);
   await timed("Fill to finished (Pi lid)", async () => {
     await page.click("#cmd-ok");
     await expect(page.locator("#cmd")).toBeHidden();

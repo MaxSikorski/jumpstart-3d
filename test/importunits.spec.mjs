@@ -440,7 +440,7 @@ test("keyboard focus on a note's button keeps it open; Escape or moving the focu
   const note = noteFor("Keys.stl");
   await expect(note).toBeVisible();
   await waitIdle(page);
-  await page.keyboard.press("Shift"); // the last input was the keyboard, so the focus ring (:focus-visible) shows
+  await page.keyboard.press("F15"); // A non-modifier key enables :focus-visible in WebKit after the import click.
   await unitBtn(note, "mm").focus();
   expect(await page.evaluate(() => document.activeElement.dataset.unit)).toBe("mm");
   await page.waitForTimeout(11_000);
@@ -453,7 +453,7 @@ test("keyboard focus on a note's button keeps it open; Escape or moving the focu
   await pick(file("Keys2.stl", stlBox(20, 10, 5)));
   const note2 = noteFor("Keys2.stl");
   await expect(note2).toBeVisible();
-  await page.keyboard.press("Shift");
+  await page.keyboard.press("F15"); // Restore keyboard focus modality after the second import click.
   await unitBtn(note2, "cm").focus();
   await page.evaluate(() => window.__app.vp.canvas.focus());
   await expect(note2).toBeHidden({ timeout: 13_000 });
