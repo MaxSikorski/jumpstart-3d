@@ -251,6 +251,7 @@ The config sets `serviceWorkers: "block"` for every spec, because a service work
 - `affected-specs.test.mjs` (node test, no browser, no network; in `pretest`): the tool `tools/agent/affected-specs.mjs` (`node tools/agent/affected-specs.mjs [--base <ref>] [--root <repo>] [--json]`: the specs and commands a change needs, from the files changed since `git merge-base origin/main HEAD` including uncommitted and untracked ones; it reuses `select()` from `tools/ci-select-specs.mjs` and adds the `testing.md` rules). The rules run in the same process: `plan()` gets a made-up repo (path to text) as data with an injectable test list, so no disk, git or child process is involved (the whole file runs in about 2 s); about 8 cases run the real command on scratch git repos with a bare origin (copied from a template, `HOME` and the git config pointed at a scratch folder, run side by side). Each rule and its reason line is checked: geometry adds golden, `app.js`, `index.html`, `build.mjs` and the build config add smoke, `mcp/`, the bridge, the skill and the README add `npm run test:mcp`, tutorial code, a new button id in `index.html` and an added `el("button")` / `<button` / `data-act` line in `advanced.js`, `beginner.js`, `simulate.js`, `app.js` or `index.html` add the tutorials specs, an alias table maps modules whose spec has another name (`fineturn.js` to `fine-rotate.spec.mjs`, `projects.js` to the storage specs, ...; every spec it names must exist), `chattools.js`, `package.json`, `app.js`, `tools/bridge-demo.js` and every file `mcp/test/*.mjs` reads add `npm run test:mcp`, a `${...}` fixtures folder under `test/` covers its files, `LICENSES/OFL*` adds smoke, a module adds the spec or node test of the same name and the specs that import it or name it (a `tools/` script also through the scripts that import it), a file used by more than 8 tests stands for them with smoke, a module nothing names gets smoke; docs print `OK no specs needed (docs only)`; the output is the same for the paths `ci-select-specs` maps, plus smoke, golden, mobile and the chat judge, with no cap of 10; untracked, staged, deleted and ignored files; the merge-base (what `origin/main` gained since the branch left is not counted); a Playwright line (`node build.mjs && ...`, escaped and anchored exactly as `test.yml` does, checked against the real `sed`) that survives the shell for names with spaces and `+`; `--json`, `--help`, a wrong option (exit 2) and a git problem (one FAIL line, exit 1).
 - `nightly-issue.test.mjs` (node test): `tools/nightly-issue.mjs`: which failing specs are listed, when the single "Nightly failures" issue opens (blocking jobs only; Firefox, WebKit, a skipped job and the not-yet-blocking Lighthouse do not open it alone).
 - `judge.test.mjs` (node test, no browser): the export judge's own logic in `tools/judge-exports.mjs`: world-volume maths, manifest checks, PrusaSlicer and FreeCAD output parsing, and that a failing tool cannot be hidden. See "Slicer and STEP judge".
+- `judge-triangles.test.mjs` (node test, no browser): reported facet-pair rechecks, including real crossings, near-coplanar false positives, edge contact, coplanar overlap, the cutoff and malformed reports.
 - `judge.integration.test.mjs` (node test, CI only): the pinned FreeCAD and PrusaSlicer accept closed control models and reject damaged ones, so a judge that passes everything would be caught.
 - `golden.spec.mjs`: every design in `projects/` is loaded, exported as STL,
   OBJ, 3MF and STEP (and DXF when it has sketches) through the real menu, and the bytes are hashed against
@@ -371,7 +372,11 @@ components and other package layouts need an explicit checker extension.
 No repair, fill or reorientation is allowed. FreeCAD's Mesh checks treat
 vertices a fraction of a micrometre apart as one point, so such a pair (a
 sliver triangle) can fail `isSolid` or self-intersection even though the
-exact edges close.
+exact edges close. For each self-intersection, the judge rechecks only the
+facet pairs FreeCAD reported, using the original exported coordinates and
+exact orientation signs. Confirmed crossing segments longer than 0.01 mm
+fail; shorter crossings and disproved reports warn. Missing or unusable pair
+data fails rather than clearing a report.
 
 The slices keep PrusaSlicer's default drop-to-bed, so each object sits on the
 bed and the relative placement between objects is not preserved.
@@ -595,7 +600,7 @@ face coverage and mesh closure. Browser export coverage is authored but must be 
 separately; no Playwright run was authorized during implementation.
 
 - `simple-collapse.spec.mjs`: Simple panel handles, viewport resizing, whole-plate restoration across reload, Home framing, keyboard shortcut, Original visibility and horizontal overflow on desktop and mobile.
-- `simple-advanced.spec.mjs`: Simple Advanced rail and More coverage, sketch tools, workspaces, Browser and Timeline panel, section persistence, reveal, and desktop and phone fit.
+- `simple-advanced.spec.mjs`: Simple Advanced rail and More coverage, sketch tools, workspaces, Browser and Timeline panel, section persistence, reveal, Timeline edit hint, pencil editing and inline errors, Original cleanup, and phone sheet pulls and model fit.
 - `simple-sketch.spec.mjs`: sketching in Simple Beginner swaps the Simple rail to the sketch tools (default and Clean layout, desktop and phone); on desktop a rectangle drawn with them is one closed profile that opens Extrude.
 
 ### Checkpoint tests
