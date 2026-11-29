@@ -85,7 +85,7 @@ A test (`test/api-docs.test.mjs`) fails when a call in the code has no entry her
 | Files | [export](#api-export), [load](#api-load), [newDesign](#api-newDesign) |
 | Scripts and agent link | [run](#api-run), [invoke](#api-invoke), [connect](#api-connect), [disconnect](#api-disconnect), [connection](#api-connection) |
 | Advanced CAD | [sketch](#api-sketch), [extrude](#api-extrude), [revolve](#api-revolve), [fillet](#api-fillet), [chamfer](#api-chamfer), [shell](#api-shell), [hole](#api-hole), [pattern](#api-pattern), [faces](#api-faces), [edges](#api-edges) |
-| Inspection | [inspect](#api-inspect), [measure](#api-measure), [printCheck](#api-printCheck), [collisions](#api-collisions), [section](#api-section) |
+| Inspection | [inspect](#api-inspect), [measure](#api-measure), [printCheck](#api-printCheck), [collisions](#api-collisions), [section](#api-section), [checkSpec](#api-checkSpec) |
 | Generators | [boxMaker](#api-boxMaker), [gearSet](#api-gearSet), [hardware](#api-hardware), [textures](#api-textures), [texture](#api-texture), [drawing](#api-drawing) |
 | Checkpoints | [checkpoint](#api-checkpoint), [checkpoints](#api-checkpoints), [diff](#api-diff), [rollback](#api-rollback) |
 | Properties | [version](#api-version), [apiVersion](#api-apiVersion), [appVersion](#api-appVersion), [internals](#api-internals) |
@@ -542,7 +542,7 @@ Runs one call by its name with a list of arguments: the plumbing the WebSocket l
 #### `JS3D.connect([url]) -> undefined`
 Opens the link to an AI tool server on this computer (`mcp/server.mjs`), answers its calls one at a time and keeps trying every 3 seconds until `disconnect`. Nothing connects until this is called or the Connect to AI agent row in the theme menu is turned on, so a page on its own makes no connection.
 - **Arguments:** `url`: the server's address, default `"ws://127.0.0.1:8822"`. It must start `ws://` or `wss://`.
-- **Returns:** `undefined` at once; `connection()` then reports `"waiting"`, and `"connected"` once the server is there. When the socket opens, the page sends `{"hello":"jumpstart-3d","version":"1.14","apiVersion":"1.14.0","app":"2.9.8.2","url":<the page's address>}` (a design link's `#` part is never sent), then `{"id":n,"result":...}` or `{"id":n,"error":"..."}` for each call it receives.
+- **Returns:** `undefined` at once; `connection()` then reports `"waiting"`, and `"connected"` once the server is there. When the socket opens, the page sends `{"hello":"jumpstart-3d","version":"1.15","apiVersion":"1.15.0","app":"2.9.8.2","url":<the page's address>}` (a design link's `#` part is never sent), then `{"id":n,"result":...}` or `{"id":n,"error":"..."}` for each call it receives.
 - **Errors:** throws `url must be a ws:// or wss:// address` for anything else, and nothing changes. A browser that will not let the page reach this computer (Safari on an https page) says so once and keeps retrying. A second page asking for the same server is refused by the server: that page then switches its link off and stops retrying, though the remembered setting stays on, so a reload can take the link later.
 - **Example:** `JS3D.connect(); JS3D.connection().state;   // "waiting" at first; "connected" a moment later if a tool server is running`
 - **Since:** 1.1 · synchronous · no undo step; opens a socket and shows its state in the theme menu
@@ -704,6 +704,15 @@ Measures cross sections through bodies and can capture a section picture.
 - **Example:** `JS3D.add("box"); await JS3D.section({axis: "z", at: 10}, {points: true})`
 - **Since:** 1.10 · async: waits for the geometry engine to settle and, if requested, the picture capture · does not change the design; temporarily changes and restores the section view and camera for a picture
 
+<a id="api-checkSpec"></a>
+#### `JS3D.checkSpec(spec, {body}) -> Promise<{ok, summary, body, counts, items, changed}>`
+Checks one built body against a part spec without changing the design.
+- **Arguments:** `spec` is a version 1 part spec in mm with a `checks` array with 1 to 200 items. `body` overrides `spec.body`; without either, there must be exactly one shown solid body. See [Checking a part against its spec](#checking-a-part-against-its-spec).
+- **Returns:** `ok` is true only when every check passes. `summary` is a readable line; `body` identifies the checked body; `counts` counts pass, fail and unverified results; `items` gives each verdict, expected and measured values, error, tolerance, method and note; `changed` lists changes since the first named spec checked for this design.
+- **Errors:** rejects invalid specs, unknown bodies, ambiguous default bodies, and a preview or rolled-back design. Measurements that cannot be verified are reported as unverified.
+- **Example:** `JS3D.add("box", {size: [20, 20, 20]}); await JS3D.checkSpec({spec: 1, checks: [{id: "size", kind: "size", value: [20, 20, 20]}]})`
+- **Since:** 1.15 · async: waits for the geometry engine to settle · does not change the design
+
 ### Reference: Generators
 
 <a id="api-boxMaker"></a>
@@ -803,15 +812,15 @@ Restores a retained checkpoint for the current design as one undoable change, pr
 <a id="api-version"></a>
 #### `JS3D.version`
 The API version as `"major.minor"` text, for a tool that checks what the page can do before calling it.
-- **Value:** `"1.14"`. The first number changes when an existing call changes shape or meaning; the second goes up when calls are added (1.0 was the first bridge). Read `supports()` or `describe()` rather than guessing from it.
-- **Example:** `JS3D.version;   // "1.14"`
+- **Value:** `"1.15"`. The first number changes when an existing call changes shape or meaning; the second goes up when calls are added (1.0 was the first bridge). Read `supports()` or `describe()` rather than guessing from it.
+- **Example:** `JS3D.version;   // "1.15"`
 - **Since:** 1.0 · synchronous · does not change the design
 
 <a id="api-apiVersion"></a>
 #### `JS3D.apiVersion`
 The API version in full, `"major.minor.patch"`, where the patch number goes up for a fix that adds or changes no call.
-- **Value:** `"1.14.0"`. Its first two numbers are the same as `version`; the third is new in 1.13, so a page older than that has only `version`.
-- **Example:** `JS3D.apiVersion;   // "1.14.0"`
+- **Value:** `"1.15.0"`. Its first two numbers are the same as `version`; the third is new in 1.13, so a page older than that has only `version`.
+- **Example:** `JS3D.apiVersion;   // "1.15.0"`
 - **Since:** 1.13 · synchronous · does not change the design
 
 <a id="api-appVersion"></a>
@@ -844,7 +853,7 @@ error in `JS3D.list()`, with a hint when one is known.
 - An async call refuses to write if the design changed while it waited.
 - While Chisel mode is open, every call that edits or loads throws `leave Chisel mode first` (`setMode` is how you leave it).
 - Everything is synchronous except `ready`, `export`, `screenshot`,
-  `screenshotDataURL`, `load`, `newDesign`, `run`, `invoke`, `codeCad`, `holePattern`, `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell`, `hole`, `faces`, `edges`, `inspect`, `measure`, `printCheck`, `collisions`, `section`, `texture` and `drawing`, which return promises.
+  `screenshotDataURL`, `load`, `newDesign`, `run`, `invoke`, `codeCad`, `holePattern`, `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell`, `hole`, `faces`, `edges`, `inspect`, `measure`, `printCheck`, `collisions`, `section`, `checkSpec`, `texture` and `drawing`, which return promises.
 - Every edit is one undo step with a readable label (the Undo button and
   `JS3D.undo()` use it). Most edits leave the selection alone; `codeCad` selects the resulting body.
 - **Shapes are built in the background.** After an edit, `volume` and `bbox`
@@ -921,6 +930,28 @@ await JS3D.ready();
 (await JS3D.measure({ body: box, near: [30, 0, 12] }, { body: box, near: [28, 0, 12] })).distance; // 2, a wall's thickness
 (await JS3D.section({ axis: "z", at: 10 })).bodies[0].area;        // 384
 ```
+
+### Checking a part against its spec
+
+`await JS3D.checkSpec(spec, {body})` compares one built body with a version 1 part spec. The example for the open-box recipe is in `examples/specs/open-box.json`: it checks the 60 × 40 × 25 mm size, four 3.4 mm through holes, 2 mm floor and walls, four R1 rim faces, volume and one solid. Pass it to the `check_spec` MCP or chat tool, or call `checkSpec` as a recipe step.
+
+A spec has `spec: 1`, optional `name`, `units: "mm"`, `source` (kind drawing, sketch or photo), `body`, `tol`, `assumed`, `questions`, and a `checks` array. Each check has a unique `id`, a `kind`, and optionally `from` (stated, given, derived, measured or assumed), `tol`, `note`, `evidence` or `text`. The six kinds are:
+
+- `size`: `value: [x, y, z]`.
+- `holes`: `dia`, `count`, `axis` (x, y or z), `through`, optionally `at`, blind `depth`, `cbore: {dia, depth}` and `opens` (such as `+z`).
+- `distance`: `a` and `b` as `{face: selector}` or `{near: [x, y, z]}`, plus `value`.
+- `radius`: either `faces: selector` or `near: [x, y, z]`, plus `value`.
+- `volume`: `value` in mm³; `solids`: integer `value`.
+
+Coordinates start at the body's world bounding box low corner. Hole centres use the plane across the axis: z uses [x, y], y uses [x, z], and x uses [y, z]. Lengths are mm. Convert other units before checking. The spec is limited to 128 KiB and 200 checks; paths, URLs and picture data are refused.
+
+Tolerances can be a symmetric number, `{minus, plus}`, or a percentage such as `"1%"`. An item tolerance overrides the spec tolerance. A numeric spec tolerance is in mm and does not apply to volume; a percentage does. Otherwise stated or given lengths use 0.1 mm; sketches use 0.25 mm; measured or photo lengths use the larger of 1 mm and 2% of the value; other lengths use 0.1 mm. Volume defaults to 1%, or 6% for a photo. Solids have no tolerance.
+
+A near point farther than the greater of 1 mm and twice the larger tolerance side from the closest face fails. A plain-hole check fails for an unexpected bore diameter. A counterbore must reach an opening, including the open end of a blind hole; `opens` must agree with that end and is only valid for blind or counterbored holes. Hole positions are matched one to one.
+
+A missing face list, a selector with no match, an unsuitable face, or a mesh too coarse for the tolerance gives an unverified result. Hole finding also returns unverified if its triangle scan exceeds about 20 million triangles. If the design changes while the call waits for readiness, it rejects without measuring; run it again.
+
+Each item passes, fails or is unverified, with a note for failures and unverified measurements. Unverified is never a pass. The result includes the expected and measured values, error, tolerance and measurement method. A named spec is remembered in memory per design: later checks list changes from the first spec in `changed`; unnamed specs are not remembered. At most 50 first specs are retained, and they are never saved.
 
 ### Making and changing shapes
 
@@ -1227,7 +1258,7 @@ The app sends `{type:"js3d-ready", protocol:1, apiVersion, calls}` to each allow
 
 Calls run one at a time in arrival order. Up to 16 may wait; at most 30 calls per second are accepted. Arguments must be simple JSON-like values, at most 1 MiB, 100,000 values and 32 levels deep, with no `__proto__`, `constructor`, or `prototype` keys. Repeated object references and sparse arrays are refused; arrays may have at most 100,000 items. Results are limited to 32 MiB. If a result is too large, the edit itself has already happened. `export` returns bytes and does not download. `setMode` and `newDesign` accept only `beginner` and `advanced`; a new design remains temporary. `printCheck` defaults to the generic printer and 45 degrees.
 
-The ready message lists the available calls from: `supports`, `describe`, `ready`, `kinds`, `list`, `get`, `doc`, `save`, `params`, `mode`, `selection`, `add`, `fastener`, `holePattern`, `gear`, `namePlate`, `knurl`, `spring`, `remove`, `delete`, `duplicate`, `move`, `moveTo`, `rotate`, `resize`, `scale`, `setHole`, `setColor`, `rename`, `setHidden`, `group`, `ungroup`, `setParam`, `removeParam`, `bind`, `undo`, `redo`, `select`, `fit`, `setMode`, `screenshot`, `screenshotDataURL`, `export`, `newDesign`, `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell`, `hole`, `pattern`, `faces`, `edges`, `inspect`, `measure`, `printCheck`, `collisions`, `section`, `boxMaker`, `gearSet`, `hardware`, `textures`, `texture`, `drawing`, `checkpoint`, `checkpoints`, `diff`, `rollback`. Calls missing from this app version are unavailable. `run`, `codeCad`, `load`, `invoke`, `connect`, `disconnect`, `connection`, `internals`, `version`, `appVersion`, `apiVersion` and all other names are refused.
+The ready message lists the available calls from: `supports`, `describe`, `ready`, `kinds`, `list`, `get`, `doc`, `save`, `params`, `mode`, `selection`, `add`, `fastener`, `holePattern`, `gear`, `namePlate`, `knurl`, `spring`, `remove`, `delete`, `duplicate`, `move`, `moveTo`, `rotate`, `resize`, `scale`, `setHole`, `setColor`, `rename`, `setHidden`, `group`, `ungroup`, `setParam`, `removeParam`, `bind`, `undo`, `redo`, `select`, `fit`, `setMode`, `screenshot`, `screenshotDataURL`, `export`, `newDesign`, `sketch`, `extrude`, `revolve`, `fillet`, `chamfer`, `shell`, `hole`, `pattern`, `faces`, `edges`, `inspect`, `measure`, `printCheck`, `collisions`, `section`, `checkSpec`, `boxMaker`, `gearSet`, `hardware`, `textures`, `texture`, `drawing`, `checkpoint`, `checkpoints`, `diff`, `rollback`. Calls missing from this app version are unavailable. `run`, `codeCad`, `load`, `invoke`, `connect`, `disconnect`, `connection`, `internals`, `version`, `appVersion`, `apiVersion` and all other names are refused.
 
 Stop, opening a different design, and leaving the page close the channel until reload. Each call has 10 minutes; if it takes longer, the app sends an error and closes the channel because the call may still be running. The app sends `{type:"js3d-closed", protocol:1, reason}` with `stopped`, `design-changed`, `pagehide`, or `timeout`. Calls that finish after closure get no reply.
 
@@ -1288,6 +1319,8 @@ window.addEventListener('message', async event => {
 ```
 
 ## API changelog
+
+- 1.15.0: Added checkSpec: check a built part against a part spec (sizes, holes, distances, radii, volume, solids).
 
 - 1.14.0: Added embedding in another website: a temporary in-memory design driven with postMessage by the origins the page lists (see Embedding in another website).
 - 1.13.1: Error messages name the bad input, show the value received and say what to try next; known geometry-engine failures get a hint in list(), get() and export.

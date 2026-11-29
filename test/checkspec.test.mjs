@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { validateSpec, itemTolerance, checkItems, summarize, makeHistory, findHoles } from '../src/checkspec.js';
+import { bridge } from './bridgenode.mjs';
+const sample=()=>({spec:1,checks:[{id:'size',kind:'size',value:[2,3,4]}]});
+const I=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+test('all drawing bench truth specs and the example validate',async()=>{for(const dir of await readdir(new URL('./drawbench/cases/',import.meta.url),{withFileTypes:true}))if(dir.isDirectory())validateSpec(JSON.parse(await readFile(new URL(`./drawbench/cases/${dir.name}/truth.json`,import.meta.url))));validateSpec(JSON.parse(await readFile(new URL('../examples/specs/open-box.json',import.meta.url))));});
+test('invalid specs identify the problem',()=>{const bad=[ [{...sample(),spec:2},/spec must be 1/],[{...sample(),units:'in'},/convert lengths/],[{...sample(),extra:1},/unknown key/],[{...sample(),name:'https://example.com'},/address/],[{...sample(),name:'data:image/png'},/picture data/],[{...sample(),name:'/tmp/file'},/path/],[{...sample(),name:'x'.repeat(132000)},/128 KiB/],[{spec:1,checks:Array.from({length:201},(_,i)=>({id:String(i),kind:'solids',value:1}))},/200/],[{spec:1,checks:[{id:'x',kind:'bad'}]},/checks\[0\].*kind/],[{spec:1,checks:[{id:'x',kind:'solids',value:1},{id:'x',kind:'solids',value:1}]},/unique/],[{spec:1,checks:[{id:'h',kind:'holes',dia:3,count:2,axis:'z',through:true,at:[[1,2]]}]},/at must/]];for(const [s,re] of bad)assert.throws(()=>validateSpec(s),re);});
+test('tolerance defaults and explicit forms',()=>{const c={kind:'distance',value:100};assert.deepEqual(itemTolerance({source:{kind:'photo'}},{...c,from:'stated'},100),{minus:.1,plus:.1});assert.equal(itemTolerance({source:{kind:'sketch'}},c,100).plus,.25);assert.equal(itemTolerance({source:{kind:'photo'}},c,100).plus,2);assert.equal(itemTolerance({tol:.5},c,100).plus,.5);assert.equal(itemTolerance({}, {...c,tol:'2%'},100).plus,2);assert.deepEqual(itemTolerance({}, {...c,tol:{minus:.2,plus:.3}},100),{minus:.2,plus:.3});});
+test('size, volume, solids and unavailable topology produce honest verdicts',()=>{const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0],volume:24,solidCount:1};const s={spec:1,checks:[{id:'size',kind:'size',value:[2,3,4]},{id:'v',kind:'volume',value:25,tol:1},{id:'s',kind:'solids',value:2},{id:'r',kind:'radius',near:[0,0,0],value:1}]};const r=checkItems(s,data,I,null,()=>[]);assert.deepEqual(r.map(x=>x.status),['pass','pass','fail','unverified']);assert.match(r[2].note,/solids/);assert.match(r[3].note,/face list/);assert.deepEqual(summarize(r).counts,{pass:2,fail:1,unverified:1});});
+test('history compares with the first named spec and evicts old entries',()=>{const diff=makeHistory(),s={name:'Box',checks:[{id:'size',kind:'size',value:[60,40,25]}]};assert.deepEqual(diff('d',s,'b'),[]);assert.deepEqual(diff('d',{...s,checks:[{...s.checks[0],value:[60,40,24]}]},'b'),['size [60, 40, 25] → [60, 40, 24]']);assert.deepEqual(diff('d',{checks:[]},'b'),[]);for(let i=0;i<50;i++)diff(String(i),s,'b');assert.deepEqual(diff('d',{...s,checks:[{...s.checks[0],value:[1,2,3]}]},'b'),[]);});
+test('a half cylinder is not a hole',()=>{const data={vertices:[1,0,0,1,0,1],triangles:[0,1,0],faceGroups:[[0,3]],faceInfo:[{o:[0,0,0]}]};const topo={faces:[{index:0,type:'cylinder',hole:true,axis:[0,0,1],radius:1,area:Math.PI}]};assert.deepEqual(findHoles(data,I,topo),[]);});
+test('bridge exposes checkSpec and validates before waiting',async()=>{const {api}=bridge();assert.equal(typeof api.checkSpec,'function');await assert.rejects(api.checkSpec({...sample(),spec:2}),/spec must be 1/);assert.equal(api.supports('checkSpec'),true);});
+function bore(parts, caps=[]) {
+ const data={vertices:[],triangles:[],faceGroups:[],faceInfo:[]},faces=[];
+ const add=(pts,tris,info,face)=>{const offset=data.vertices.length/3,start=data.triangles.length;data.vertices.push(...pts.flat());data.triangles.push(...tris.flat().map(i=>i+offset));data.faceGroups.push([start,data.triangles.length-start]);data.faceInfo.push(info);faces.push({index:faces.length,...face});};
+ for(const [radius,lo,hi] of parts){const n=48,pts=[];for(let z of [lo,hi])for(let i=0;i<n;i++)pts.push([radius*Math.cos(i*2*Math.PI/n),radius*Math.sin(i*2*Math.PI/n),z]);const tris=[];for(let i=0;i<n;i++){const j=(i+1)%n;tris.push([i,j,n+i],[j,n+j,n+i]);}add(pts,tris,{o:[0,0,0]},{type:'cylinder',hole:true,axis:[0,0,1],radius,area:2*Math.PI*radius*(hi-lo)});}
+ for(const [z,tip] of caps){const pts=[[-2,-2,z],[2,-2,z],[0,2,z]];if(tip)pts.forEach(p=>p[2]=z);add(pts,[[0,1,2]],{}, {type:tip?'cone':'plane'});}
+ const edges=caps.map((_,i)=>({index:i,faces:[0,parts.length+i]}));for(let i=0;i<caps.length;i++)faces[parts.length+i].edges=[i];return {data,topo:{faces,edges}};
+}
+test('hole stacks detect through, blind, drill floor, counterbore, split and sealed cavities',()=>{let x=bore([[1,0,4]]);assert.equal(findHoles(x.data,I,x.topo)[0].through,true);x=bore([[1,0,4]],[[0,false]]);let h=findHoles(x.data,I,x.topo)[0];assert.equal(h.through,false);assert.deepEqual(h.open,[0,0,1]);x=bore([[1,0,4]],[[4.4,true]]);assert.equal(findHoles(x.data,I,x.topo)[0].through,false);x=bore([[1,0,3],[2,3,4]]);h=findHoles(x.data,I,x.topo)[0];assert.equal(h.dia,2);assert.equal(h.segments.length,2);x=bore([[1,0,2],[1,2,4]]);assert.equal(findHoles(x.data,I,x.topo).length,1);x=bore([[1,0,4]],[[0,false],[4,false]]);assert.equal(findHoles(x.data,I,x.topo).length,0);});
+test('distance and radius checks handle matching and unverified faces',()=>{const data={vertices:[0,0,0,2,0,0,0,2,0,0,0,2,2,0,2,0,2,2],triangles:[0,1,2,3,4,5],faceGroups:[[0,3],[3,3]],faceInfo:[{},{}]};const topo={faces:[{index:0,type:'plane',center:[0,0,0],normal:[0,0,1]},{index:1,type:'plane',center:[0,0,2],normal:[0,0,-1]},{index:2,type:'cylinder',radius:3,axis:[0,0,1],hole:false}]};const select=(_,s)=>({bottom:[0],top:[1],cylinder:[2],none:[]}[s]);const checks=[{id:'d',kind:'distance',a:{face:'bottom'},b:{face:'top'},value:2.1,tol:.1},{id:'r',kind:'radius',faces:'cylinder',value:3,tol:.1},{id:'missing',kind:'radius',faces:'none',value:3},{id:'curved',kind:'distance',a:{face:'bottom'},b:{face:'cylinder'},value:2}];const r=checkItems({checks},data,I,topo,select);assert.deepEqual(r.map(x=>x.status),['pass','pass','unverified','unverified']);assert.match(r[3].note,/flat/);});
+test('validation handles paths, selector syntax, empty checks and prototype kinds',()=>{
+ for(const text of ['M3/M4/M5 holes','top/bottom/sides','Drawing metadata: none','1/4 in','H7/g6']) validateSpec({...sample(),name:text});
+ for(const text of ['drawings/plate.png','/tmp/a','https://example.test','data:image/png']) assert.throws(()=>validateSpec({...sample(),name:text}),/name.*path|name.*address|name.*data/);
+ assert.throws(()=>validateSpec(undefined),/spec must be an object/);
+ assert.throws(()=>validateSpec({spec:1,checks:[]}),/1 to 200/);
+ for(const kind of ['constructor','__proto__'])assert.throws(()=>validateSpec({spec:1,checks:[{id:'x',kind}]}),/kind must/);
+ assert.throws(()=>validateSpec({spec:1,checks:[{id:'x',kind:'radius',faces:'not (',value:1}]}));
+});
+test('effective tolerances and change history',()=>{
+ assert.equal(itemTolerance({tol:.1},{kind:'volume',value:100},100).plus,1);
+ const d=makeHistory(),s={name:'a',checks:[{id:'T',kind:'distance',value:5}]};d('d',s,'b');
+ assert.deepEqual(d('d',{...s,source:{kind:'photo'}},'b'),['T tolerance ±0.1 → ±1']);
+ assert.ok(d('d',{...s,checks:[{id:'T',kind:'radius',value:5,tol:.5},{id:'new',kind:'solids',value:1}]},'b').some(x=>x==='T kind "distance" → "radius"'));
+ assert.deepEqual(d('d',{...s,checks:[]},'b'),['removed T']);
+});
+test('mesh volume provenance and near distance limit',()=>{
+ const data={vertices:[10,20,30,12,20,30,10,22,30],triangles:[0,1,2],faceGroups:[[0,3]],faceInfo:[{}],volume:100,meshEngine:'manifold'};
+ const topo={faces:[{index:0,type:'plane',center:[10,20,30],normal:[0,0,1]}],edges:[]};
+ const checks=[{id:'v',kind:'volume',value:100,tol:0},{id:'near',kind:'distance',a:{near:[0,0,5]},b:{face:'top'},value:2}];
+ const r=checkItems({checks},data,I,topo,()=>[0]);assert.equal(r[0].method,'mesh');assert.equal(r[0].status,'unverified');assert.equal(r[1].status,'fail');assert.match(r[1].note,/closest is 5 mm away/);
+});
+test('hole scan uses only shared floors and obeys its work budget',()=>{
+ const x=bore([[1,0,4]],[[0,false]]);assert.equal(findHoles(x.data,I,{...x.topo,edges:[]})[0].through,true);
+ assert.equal(findHoles(x.data,I,x.topo,0),null);
+ const c={id:'h',kind:'holes',dia:2,count:1,axis:'z',through:false};assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[],0)[0].status,'unverified');
+ const y=bore([[1,0,3],[2,3,4]]);const plain={...c,through:true};assert.match(checkItems({checks:[plain]},y.data,I,y.topo,()=>[])[0].note,/unexpected Ø4 bore/);
+});
+test('counterbore at a blind hole closed end fails',()=>{
+ const x=bore([[2,0,1],[1,1,4]],[[0,false]]);
+ const c={id:'h',kind:'holes',dia:2,count:1,axis:'z',through:false,cbore:{dia:4,depth:1}};
+ assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'fail');
+});
+test('a cone sharing a wall edge closes a drill point, but a two-edge chamfer does not',()=>{
+ const x=bore([[1,0,4]]), n=24, base=x.data.vertices.length/3, start=x.data.triangles.length;
+ for(let i=0;i<n;i++)x.data.vertices.push(Math.cos(i*2*Math.PI/n),Math.sin(i*2*Math.PI/n),0);
+ x.data.vertices.push(0,0,-.6);for(let i=0;i<n;i++)x.data.triangles.push(base+i,base+(i+1)%n,base+n);
+ x.data.faceGroups.push([start,x.data.triangles.length-start]);x.data.faceInfo.push({});x.topo.faces.push({index:1,type:'cone',edges:[0]});x.topo.edges=[{index:0,faces:[0,1]}];
+ assert.equal(findHoles(x.data,I,x.topo)[0].through,false);
+ x.topo.faces[1].edges=[0,1];assert.equal(findHoles(x.data,I,x.topo)[0].through,true);
+});
+test('numeric checks pass at the tolerance edge and fail beyond it',()=>{
+ const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0],volume:24};
+ const items=[{id:'size',kind:'size',value:[2,3,3.9],tol:.1},{id:'volume',kind:'volume',value:23,tol:1}];
+ assert.deepEqual(checkItems({checks:items},data,I,null,()=>[]).map(x=>x.status),['pass','pass']);
+ items[0].value[2]=3.899;items[1].value=22.999;
+ assert.deepEqual(checkItems({checks:items},data,I,null,()=>[]).map(x=>x.status),['fail','fail']);
+});
+test('unknown body is rejected and describe lists checkSpec',async()=>{
+ const {api}=bridge({kernel:{ready:true,inflight:false,queue:new Map()}});assert.ok(JSON.stringify(api.describe()).includes('checkSpec'));
+ await assert.rejects(api.checkSpec({...sample(),body:'missing'}),/missing/);
+});

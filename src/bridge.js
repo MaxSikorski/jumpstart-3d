@@ -12,7 +12,7 @@
 //              hardware({part, size, length, threads, clear, left, at, name}) -> id
 //              textures() -> [{key, name, category, size}], texture(id, {texture, faces, size, depth, ...}) -> {body, texture, faces}
 //              drawing({ids, views, scale, units, dims}) -> Uint8Array (DXF)
-//   Inspecting inspect(ids, {material, density}), measure(a, b), printCheck({ids, printer, angle}), collisions({ids, gap}), section(plane, {ids, points, picture, width})   (bridgeinspect.js)
+//   Inspecting inspect(ids, {material, density}), measure(a, b), printCheck({ids, printer, angle}), collisions({ids, gap}), section(plane, {ids, points, picture, width}), checkSpec(spec, {body})   (bridgeinspect.js, bridgespec.js)
 //   Waiting    ready(timeoutMs=90000)   resolves when every shape has been built (or has an error)
 //   Shapes     add(kind, {size, at, hole, color, name}) -> id
 //              fastener({type, size, length, clear, left, at, name}) -> id   a bolt, nut, threaded rod or tap cutter
@@ -40,6 +40,7 @@ import * as THREE from "three";
 import { show } from "./teach.js";
 import { withKernelHint, kernelHint } from "./kernelhints.js";
 import { initBridgeGen } from "./bridgegen.js"; // jumpstart-3d: generator calls
+import { specCalls } from "./bridgespec.js"; // jumpstart-3d: part spec checks
 import { inspectCalls } from "./bridgeinspect.js"; // 9.2 inspect calls
 import { VERSION } from "./version.js";
 import { store, findBody, nextSeq, primName } from "./store.js";
@@ -594,6 +595,7 @@ export function initBridge(app) {
   if (location.protocol === "file:") document.getElementById("agent-lna")?.remove(); // the single file is never asked about the local network
 
   Object.assign(api, inspectCalls(app, { need, idList, built, ready, shot: screenshotDataURL }));
+  Object.assign(api, specCalls(app, { need, built, ready })); // jumpstart-3d: part spec checks
   Object.assign(api, initBridgeGen(app, { edit, need, idList, ready, api })); // jumpstart-3d: generator calls
   window.JS3D = api;
   if (embedActive()) {
