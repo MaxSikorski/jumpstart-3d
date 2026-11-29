@@ -90,7 +90,8 @@ function initPlate(app) {
     $("simple-empty").hidden = !!count;
   }
   function sync() {
-    for (const original of document.querySelectorAll('#ribbon .bbar button[id^="bb-"]')) {
+    // jumpstart-3d: Beginner dropdown menus live under body, so include their tools in Simple and tutorial proxies.
+    for (const original of document.querySelectorAll('#ribbon .bbar button[id^="bb-"], .bb-menu[id^="bb-dd-"] button[id^="bb-"]')) {
       const key = original.id.slice(3);
       if (!TOOLS[key]) { TOOLS[key] = [original.getAttribute("aria-label") || original.textContent.trim(), ""]; other.querySelector(".simple-grid").append(proxy(key)); }
     }

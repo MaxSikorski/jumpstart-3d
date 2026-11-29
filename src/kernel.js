@@ -1895,11 +1895,13 @@ function attachFillReports(node, mesh) {
       try {
         report = chooseOpenings(analyseOpenings(before, mod.plane), mod.keep);
         rememberFillReport(key, report);
+      } catch (e) {
+        report = null; // jumpstart-3d: his 3.0 skips a broken step and builds the rest: an analysis that throws here must not fail the whole body
       } finally {
         before.delete();
       }
     }
-    (mesh.fillReports ||= {})[mod.id] = report;
+    if (report) (mesh.fillReports ||= {})[mod.id] = report; // jumpstart-3d: no report for a skipped step
   }
 }
 function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: only keeppiece with src "import" reads it
@@ -2878,14 +2880,16 @@ function robustCut(shape, tool) {
   throw new Error("The geometry engine couldn't make this cut. Try making it a little longer or shorter, or moving it slightly, so its faces don't line up exactly with the body's faces. If the body came from another app, Repair it first.");
 }
 function fuzzyCut(a, b, fz) {
-  const args = new OC.TopTools_ListOfShape(), tools = new OC.TopTools_ListOfShape();
-  args.Append(a); tools.Append(b);
-  const op = new OC.BRepAlgoAPI_Cut();
-  op.SetArguments(args); op.SetTools(tools); op.SetFuzzyValue(fz); op.SetRunParallel(false);
-  op.Build(new OC.Message_ProgressRange());
-  const r = op.Shape();
-  args.delete(); tools.delete();
-  return r;
+  // jumpstart-3d: use the list binding shipped with our engine and protect cached inputs
+  const args = new OC.NCollection_List_TopoDS_Shape(), tools = new OC.NCollection_List_TopoDS_Shape();
+  const op = new OC.BRepAlgoAPI_Cut(), progress = new OC.Message_ProgressRange();
+  try {
+    args.Append(a); tools.Append(b);
+    op.SetArguments(args); op.SetTools(tools); op.SetFuzzyValue(fz); op.SetRunParallel(false); op.SetNonDestructive(true);
+    op.Build(progress);
+    if (!op.IsDone() || op.HasErrors()) throw new Error("Fuzzy cut failed");
+    return op.Shape();
+  } finally { progress.delete(); op.delete(); args.delete(); tools.delete(); }
 }
 function sliceShell(shape, t, open, dir) {
   const gc = [], TS = Date.now();

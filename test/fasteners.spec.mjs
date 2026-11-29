@@ -5,7 +5,7 @@
 // below drive that merged dialog; the bridge tests are unchanged.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { boot, watchErrors, loadDoc, exportBytes, quarantine } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, exportBytes, quarantine, openMenuFor } from "./helpers.mjs";
 import { readStl, meshReport } from "./fuzz-checks.mjs";
 
 let page, errors;
@@ -289,7 +289,7 @@ test("JS3D.fastener refuses bad input with plain messages and adds nothing", asy
 test("Beginner: the Fasteners button makes a tap cutter standing on the ground; a bolt cannot be ungrouped and stretching it adds a Scale", async ({}, info) => {
   quarantine(info, ["site-firefox", "single-firefox"], "Firefox: the engine stalls on threaded shapes");
   await fresh();
-  await page.click("#bb-fastener");
+  await openMenuFor(page, "#bb-fastener"); await page.click("#bb-fastener");
   await choose({ kind: "cutter", size: "M8", len: 30 });
   await expect(page.locator("#fs-threads")).toHaveCount(0); // always threaded
   await page.click("#cmd-ok");
@@ -302,7 +302,7 @@ test("Beginner: the Fasteners button makes a tap cutter standing on the ground; 
   await fresh();
   const id = await run(() => { const id = JS3D.fastener({ type: "bolt", size: "M8", length: 30 }); JS3D.select([id]); return id; });
   await built();
-  await page.click("#bb-ungroup");
+  await openMenuFor(page, "#bb-ungroup"); await page.click("#bb-ungroup");
   await expect(page.locator("#toasts .toast", { hasText: "has features" })).toHaveCount(1);
   expect(await run(() => JS3D.list().map((b) => b.kind))).toEqual(["group"]);
   // the size boxes add a Scale after the thread (so the thread is stretched too)
@@ -334,7 +334,7 @@ test("in inch units the dialog starts in inch sizes and names the part in inches
   await page.click("#unit-toggle"); // inches
   try {
     await run(() => localStorage.removeItem("jumpstart3d.fastener")); // the dialog remembers the last part; start as a new user
-    await page.click("#bb-fastener");
+    await openMenuFor(page, "#bb-fastener"); await page.click("#bb-fastener");
     await expect(page.locator("#fs-std button[aria-pressed=true], #fs-std button.on")).toContainText("Inch");
     await expect(page.locator("#fs-size")).toHaveValue('1/4"-20');
     await choose({ kind: "hexbolt", std: "inch", size: '1/4"-20', len: 1, threads: true });
@@ -352,12 +352,12 @@ test("in inch units the dialog starts in inch sizes and names the part in inches
 test("Beginner: a second Fastener from the dialog starts beside the first one, not on top of it (browser test F8)", async ({}, info) => {
   quarantine(info, ["site-firefox", "single-firefox"], "Firefox: the engine stalls on threaded shapes");
   await fresh("beginner");
-  await page.click("#bb-fastener");
+  await openMenuFor(page, "#bb-fastener"); await page.click("#bb-fastener");
   await choose({ kind: "hexbolt", size: "M8", len: 30, threads: true });
   await page.click("#cmd-ok");
   await expect(page.locator("#cmd")).toBeHidden();
   await built();
-  await page.click("#bb-fastener");
+  await openMenuFor(page, "#bb-fastener"); await page.click("#bb-fastener");
   await choose({ kind: "nut", size: "M8", threads: true });
   await page.click("#cmd-ok");
   await expect(page.locator("#cmd")).toBeHidden();
@@ -374,7 +374,7 @@ test("Beginner: a second Fastener from the dialog starts beside the first one, n
 test("Beginner: a bolt moved over bare ground with the mouse, then OK, stands on the bed, not through it", async ({}, info) => {
   quarantine(info, ["site-firefox", "single-firefox"], "Firefox: the engine stalls on threaded shapes");
   await fresh("beginner");
-  await page.click("#bb-fastener");
+  await openMenuFor(page, "#bb-fastener"); await page.click("#bb-fastener");
   await choose({ kind: "hexbolt", size: "M6", len: 20, threads: false });
   // the pointer crosses empty ground (the dialog follows it there) on its way to OK
   const box = await page.locator("#viewport canvas").first().boundingBox();
@@ -397,7 +397,7 @@ test("Beginner: a tap cutter from the dialog stays inside the box at 0,0 and Gro
   await run(() => JS3D.fit()); // the dialog drops the part at the view target: look at the box first
   // fit glides the camera for about 380 ms and the dialog copies the target when it opens: wait for it to stop
   await expect.poll(() => run(() => window.__app.vp.isMoving())).toBe(false);
-  await page.click("#bb-fastener");
+  await openMenuFor(page, "#bb-fastener"); await page.click("#bb-fastener");
   await choose({ kind: "cutter", size: "M8", len: 30 });
   await page.click("#cmd-ok");
   await expect(page.locator("#cmd")).toBeHidden();

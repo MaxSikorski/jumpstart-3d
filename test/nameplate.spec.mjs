@@ -6,7 +6,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import opentype from "../third_party/opentype.js/dist/opentype.module.js";
 import { fontBytes } from "../src/fonts.js";
-import { boot, watchErrors, loadDoc, exportBytes, quarantine } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, exportBytes, quarantine, openMenuFor } from "./helpers.mjs";
 
 const fonts = {};
 function measure(str, size, font = "sans") {
@@ -239,7 +239,7 @@ test("bad input: each bridge error text, and nothing is added", async () => {
 
 test("the dialog refuses a character the fonts lack, and warns about small letters and a long plate", async () => {
   await fresh();
-  await page.click("#bb-nameplate");
+  await openMenuFor(page, "#bb-nameplate"); await page.click("#bb-nameplate");
   await expect(page.locator("#cmd")).toContainText("Name plate");
   await field("np-text", "Łukasz");
   await expect(page.locator("#np-err")).toContainText('"Ł"');
@@ -261,7 +261,7 @@ test("the dialog refuses a character the fonts lack, and warns about small lette
 
 test("Beginner: the Name plate button opens the dialog; Cut in hides the text colour and makes one body on the bed", async () => {
   await fresh();
-  await page.click("#bb-nameplate");
+  await openMenuFor(page, "#bb-nameplate"); await page.click("#bb-nameplate");
   await expect(page.locator("#cmd")).toContainText("Name plate");
   await expect(page.locator("#np-text-color")).toHaveCount(1);
   await page.locator("#np-style button", { hasText: "Cut in" }).click();

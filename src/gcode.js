@@ -63,7 +63,7 @@ export function makeGcode(S, sup, o, opt = {}) {
   const motion = (kind, k) => { const [v, a] = featureMotion(prof, kind, k, mult); return [Math.max(5, Math.min(v, maxV)), a]; };
   const travelV = Math.min(prof.mach.v, prof.travel * Math.min(1.4, mult)), travelA = Math.min(prof.mach.travel, (prof.acc.travel || prof.acc.def) * Math.min(1, mult));
   const retract = o.retract ?? 0.8, hop = o.zhop ? 0.4 : 0, retractV = 40;
-  const [tn, tb, fan] = [o.nozzleTemp, o.bedTemp, o.fan];
+  const [tn, tb, fan] = [o.nozzleTemp, o.bedTemp, o.fan].map(Number); // jumpstart-3d: numeric temperatures cannot inject G-code
   // per layer: the moves, then their times, then the text
   const M = new Moves(1 << 15);
   const ops = []; // per layer: numbers are moves (index into M), strings are other G-code lines
@@ -225,7 +225,7 @@ export function makeGcode(S, sup, o, opt = {}) {
   }
   W(`; printer: ${o.printerName} (${mach.model})`);
   W(`; filament: ${o.filamentName}, nozzle ${tn} °C, bed ${tb} °C`);
-  W(`; layer height: ${lh} mm, walls: ${o.walls}, infill: ${o.infill}% (${o.pattern || "rectilinear"}, smooth factor ${Math.round(smooth * 100)}%), top ${o.topN} / bottom ${o.botN} layers`);
+  W(`; layer height: ${lh} mm, walls: ${Number(o.walls)}, infill: ${Number(o.infill)}% (${o.pattern || "rectilinear"}, smooth factor ${Math.round(smooth * 100)}%), top ${Number(o.topN)} / bottom ${Number(o.botN)} layers`);
   W(`; supports: ${o.supports}, speed: ${o.speed}, G-code flavor: ${mach.flavor || o.flavor}`);
   W(`; first layer height: ${flh} mm, seam: ${seamMode}, ironing: ${o.ironing || "no ironing"}${o.spiral ? ", spiral vase" : ""}`);
   W(`; speeds and accelerations: ${prof.name} (Orca Slicer profile)`);

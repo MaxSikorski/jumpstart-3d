@@ -10,8 +10,8 @@ const escH = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&
 
 export function gameHTML(game) {
   const title = game.settings.title || game.name || "My game";
-  // the game's data goes in as JSON; "</" is broken up so it can't end the script early
-  const data = JSON.stringify(game).replace(/<\//g, "<\\/").replace(/<\x21--/g, "<\\!--"); // jumpstart-3d: written as \x21: a literal "<!--" inside the single file's inline module script makes the browser never end that script
+  // jumpstart-3d: escape less-than signs so JSON stays valid inside an inline script.
+  const data = JSON.stringify(game).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">

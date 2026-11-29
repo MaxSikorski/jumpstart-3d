@@ -2,7 +2,7 @@
 // lesson text through the real buttons, boxes and canvas clicks, and asserts that each step's own check ticks and that the
 // lesson finishes. tutorials.spec.mjs only proves the targets exist; this proves the instructions work and the checks can tick.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, newDoc, loadDoc, waitIdle, bodies } from "./helpers.mjs";
+import { boot, watchErrors, newDoc, loadDoc, waitIdle, bodies, openMenuFor } from "./helpers.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -73,7 +73,7 @@ async function addTile(kind, hole, o) {
 async function ctrlAGroup() {
   await page.mouse.click(700, 120); // empty ground, so the keys go to the 3D view
   await page.keyboard.press("Control+a");
-  await page.click("#bb-group");
+  await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
   await waitIdle(page);
 }
 const noErrors = async () => expect((await bodies(page)).filter((b) => b.error)).toEqual([]);
@@ -157,8 +157,8 @@ test("c-first-print: a pocket that stops short of the bottom does not count as a
 test("c4-roofs: three houses, three roofs", async () => {
   await startLesson("c4-roofs", "beginner");
   await addTile("box", false, { w: 24, d: 24, h: 14, x: -32, y: 0, z: 0 }); await ticks(1, "first house"); await next();
-  await page.click("#bb-dup"); await waitIdle(page); await fill("insp-pos0", 0);
-  await page.click("#bb-dup"); await waitIdle(page); await fill("insp-pos0", 32);
+  await openMenuFor(page, "#bb-dup"); await page.click("#bb-dup"); await waitIdle(page); await fill("insp-pos0", 0);
+  await openMenuFor(page, "#bb-dup"); await page.click("#bb-dup"); await waitIdle(page); await fill("insp-pos0", 32);
   await ticks(2, "copies"); await next();
   await addTile("roof", false, { w: 28, d: 28, h: 12, x: -32, y: 0, z: 14 }); await ticks(3, "gable roof"); await next();
   await addTile("roundroof", false, { w: 28, d: 28, h: 10, x: 0, y: 0, z: 14 }); await ticks(4, "round roof"); await next();
@@ -599,7 +599,7 @@ for (const face of ["original", "simple"]) {
         expect(await showMe()).toBe("for:bb-layerscape");
         await page.click('#simple-more button[data-for="bb-layerscape"]');
       }
-      else await page.click("#bb-layerscape");
+      else await openMenuFor(page, "#bb-layerscape"); await page.click("#bb-layerscape");
       const frame = page.frameLocator("#layerscape iframe");
       await expect.poll(() => frame.locator("body").evaluate(() => !!window.__layerscapeReady), { timeout: 120_000 }).toBe(true);
       await frame.locator('#lsMode [data-mode="puzzle"]').click();

@@ -10,6 +10,7 @@ import { BEHAVIOURS, WIN_RULES, SKIES, GROUNDS, MUSIC, CAMERAS, RULE_WHEN, RULE_
 import { TEMPLATES, TUTORIALS } from "./gametemplates.js";
 import { gameHTML, steamZip, gameFileName, loadPlayer } from "./gameexport.js"; // jumpstart-3d: loadPlayer (the player is an on-use helper file)
 import { readMeshFile, simplify, toB64 } from "./meshimport.js";
+import { helperFailText } from "./helperpages.js"; // jumpstart-3d: explain failed player downloads
 import { store } from "./store.js";
 import { cleanGame } from "./gameguard.js"; // jumpstart-3d: clean imported games
 
@@ -625,9 +626,11 @@ export function initGameStudio(app) {
   $("#gs-exp-pop").addEventListener("click", async (e) => {
     const k = e.target.dataset.exp; if (!k) return; $("#gs-exp-pop").hidden = true;
     keep();
+    try { // jumpstart-3d: report helper download failures so export can be retried
     if (k === "html") { await loadPlayer(); /* jumpstart-3d: the player loads on first use */ await download(gameFileName(game, ".html"), new TextEncoder().encode(gameHTML(game))); ST.exported = "html"; toast("Web game exported: one HTML file that plays in any browser"); }
     else if (k === "steam") { const z = await steamZip(game); await download(z.name, z.bytes); ST.exported = "steam"; toast("Desktop / Steam package exported: see README-STEAM.md inside"); }
     else { await download(gameFileName(game, ".js3dgame"), new TextEncoder().encode(JSON.stringify(game))); ST.exported = "file"; }
+    } catch (err) { toast(helperFailText("Game export", err), "err"); }
   });
   $("#gs-imp-pop").addEventListener("click", (e) => { const k = e.target.dataset.imp; if (!k) return; $("#gs-imp-pop").hidden = true; doImport(k); });
 
@@ -746,8 +749,9 @@ export function initGameStudio(app) {
     for (const s of list) {
       const a = { kind: "mesh", name: (s.name || "Sculpt").slice(0, 30), pos: f32b64(s.pos), idx: u32b64(s.idx), col: s.col ? f32b64(s.col) : null, color: s.color };
       if (s.skel) { a.skel = s.skel; a.bi = u16b64(s.bi); a.bw = f32b64(s.bw); a.clips = s.clips || []; }
-      normaliseMine(a, s.skel ? { h: 1.8 } : { max: 1.8 });
-      a.b = s.skel ? {} : { solid: {} };
+      cleanGame({ assets: { incoming: a } }); // jumpstart-3d: validate Chisel rig and clips before use
+      normaliseMine(a, a.skel ? { h: 1.8 } : { max: 1.8 });
+      a.b = a.skel ? {} : { solid: {} };
       a.thumb = thumbMine(a);
       addAsset(a, false); n++;
     }
@@ -929,6 +933,7 @@ export function initGameStudio(app) {
     batch(fn) { if (!game) return; pushUndo(); quietUndo++; try { fn(game); } finally { quietUndo--; } afterLoad(false); changed(); },
     get game() { return game; }, load: (g) => load(g), addEntity: (id, at) => addEntity(id, null, at ? new THREE.Vector3(...at) : null),
     select, startTut, get tut() { return tut; }, ST, templates: TEMPLATES, tutorials: TUTORIALS, captureView, doImport,
-    _exportHTML: () => gameHTML(game), _steam: () => steamZip(game), get playing() { return playing; },
+    _exportHTML: async () => { await loadPlayer(); return gameHTML(game); }, // jumpstart-3d: the player is an on-use helper file
+    _steam: () => steamZip(game), get playing() { return playing; },
   };
 }

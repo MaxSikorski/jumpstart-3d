@@ -8,7 +8,7 @@ import { el, fmt } from "./util.js";
 import { M4 } from "./ops.js";
 import { FILAMENTS } from "./fea.js";
 import { readSimFiles } from "./simimport.js";
-import { cleanSimMetadata } from "./simguard.js"; // jumpstart-3d: guard imported sim metadata
+import { cleanSimMetadata, canAddFilament } from "./simguard.js"; // jumpstart-3d: guard imported sim metadata
 import { make3MF, makeSTL, encodePaint, orcaSettings, fromOrca } from "./simexport.js";
 import { makeGcode, KINDS as GK, FIL_TEMPS, FLAVORS, flavorFor, SPEED_PRESETS, motionFor } from "./gcode.js";
 import { machineFor, genericMachine, THUMB_SIZES, MACHINES } from "./machines.js";
@@ -32,9 +32,9 @@ export const PRINTERS = {
   a1mini: { brand: "Bambu Lab", name: "Bambu Lab A1 mini", w: 180, d: 180, h: 180, tools: { kind: "mmu", heads: 1, slots: 4, load: 30, sys: "AMS lite" } },
   a1: { brand: "Bambu Lab", name: "Bambu Lab A1", w: 256, d: 256, h: 256, tools: { kind: "mmu", heads: 1, slots: 4, load: 30, sys: "AMS lite" } },
   a2l: { brand: "Bambu Lab", name: "Bambu Lab A2L", w: 330, d: 320, h: 325, tools: { kind: "mmu", heads: 1, slots: 19, load: 30, sys: "AMS lite + AMS units" } },
-  p1s: { brand: "Bambu Lab", name: "Bambu Lab P1S / P1P", w: 256, d: 256, h: 250, tools: { kind: "mmu", heads: 1, slots: 16, load: 25, sys: "AMS" } },
+  p1s: { brand: "Bambu Lab", name: "Bambu Lab P1S / P1P", w: 256, d: 256, h: 256, tools: { kind: "mmu", heads: 1, slots: 16, load: 25, sys: "AMS" } }, // jumpstart-3d: 256 mm tall as Bambu Lab documents (src/printerpresets.js; his 3.0 says 250)
   p2s: { brand: "Bambu Lab", name: "Bambu Lab P2S", w: 256, d: 256, h: 256, tools: { kind: "mmu", heads: 1, slots: 16, load: 22, sys: "AMS 2 Pro" } },
-  x1: { brand: "Bambu Lab", name: "Bambu Lab X1 Carbon / X1E", w: 256, d: 256, h: 250, tools: { kind: "mmu", heads: 1, slots: 16, load: 25, sys: "AMS" } },
+  x1: { brand: "Bambu Lab", name: "Bambu Lab X1 Carbon / X1E", w: 256, d: 256, h: 256, tools: { kind: "mmu", heads: 1, slots: 16, load: 25, sys: "AMS" } }, // jumpstart-3d: 256 mm tall as Bambu Lab documents for the X1 and X1 Carbon (src/printerpresets.js; his 3.0 says 250)
   x2d: { brand: "Bambu Lab", name: "Bambu Lab X2D (dual nozzle)", w: 256, d: 256, h: 260, tools: { kind: "heads", heads: 2, slots: 16, swap: 12, prime: 30, load: 25, lr: true, sys: "dual nozzle + AMS" } },
   h2s: { brand: "Bambu Lab", name: "Bambu Lab H2S", w: 340, d: 320, h: 340, tools: { kind: "mmu", heads: 1, slots: 24, load: 25, sys: "AMS 2 Pro / AMS HT" } },
   h2d: { brand: "Bambu Lab", name: "Bambu Lab H2D / H2D Pro (dual nozzle)", w: 350, d: 320, h: 325, tools: { kind: "heads", heads: 2, slots: 24, swap: 12, prime: 30, load: 25, lr: true, wSingle: 325, wDual: 300, sys: "dual nozzle + AMS" } },
@@ -2319,9 +2319,9 @@ export function initPrintSim(app, X) {
               ensureSlots();
               const cur = st.slotOf.get(b.id) ?? 0;
               const fs = el("select", { class: "num psfil", id: "ps-slot-" + b.id, "aria-label": "Filament for " + b.name, title: "Which filament prints this body" },
-                ...st.slots.map((q, i) => q.dead ? null : el("option", { value: i, selected: i === cur, style: { background: q.color, color: lightText(q.color) } }, "F" + (i + 1) + (q.mix ? " (mix)" : ""))).filter(Boolean),
+                ...st.slots.map((q, i) => q.dead ? null : el("option", { value: i, selected: i === cur, style: { backgroundColor: q.color, color: lightText(q.color) } }, "F" + (i + 1) + (q.mix ? " (mix)" : ""))).filter(Boolean),
                 ...(st.slots.length < MAX_SLOTS ? [el("option", { value: "new" }, "+ New")] : [])); // jumpstart-3d: painted 3MF
-              fs.style.background = st.slots[cur]?.color || "";
+              fs.style.backgroundColor = st.slots[cur]?.color || "";
               fs.style.color = lightText(st.slots[cur]?.color);
               fs.onclick = (e) => e.stopPropagation();
               fs.onchange = () => {
@@ -2373,9 +2373,9 @@ export function initPrintSim(app, X) {
               ci, el("b", {}, "F" + (sl + 1)), el("span", {}, q.ink || q.name ? `${q.name} · ${where}` : where), el("i", {}, g ? fmt(g, 1) + " g" : used.includes(sl) ? "" : "not used"));
             fl.append(rowEl);
           }
-          const canAdd = !EXT.size && !litho() && !cmykOn() && st.slots.length < MAX_SLOTS && physSlots().length < (T.kind === "single" ? 8 : Math.min(T.slots, MAX_SLOTS)); // jumpstart-3d: painted 3MF (the file codes 15 filaments)
+          const canAdd = canAddFilament(st.slots, litho(), cmykOn(), physSlots().length, T.kind === "single" ? 8 : Math.min(T.slots, MAX_SLOTS), MAX_SLOTS); // jumpstart-3d: painted 3MF (the file codes 15 filaments)
           body.append(el("div", { class: "subhead" }, `Filaments (${used.length} used)`), fl);
-          if (canAdd) fl.append(el("button", { class: "btn psadd", id: "ps-addfil", onclick: () => { st.slots.push({ color: nextFilColor() }); st.brush = st.slots.length - 1; renderPanel(); } }, "+ Add filament"));
+          if (canAdd) fl.append(el("button", { class: "btn psadd", id: "ps-addfil", onclick: () => { const dead = st.slots.findIndex((q) => q.dead); if (dead >= 0) { st.slots[dead] = { color: nextFilColor() }; st.brush = dead; } else { st.slots.push({ color: nextFilColor() }); st.brush = st.slots.length - 1; } renderPanel(); } }, "+ Add filament"));
           // ---- color mixing (Orca Slicer 2.5)
           const canMix = multiOK() && !litho() && !cmykOn() && physSlots().filter((i) => !st.slots[i].ink).length >= 2;
           if (canMix) {
@@ -3315,6 +3315,7 @@ export function initPrintSim(app, X) {
   }
   // settings from a slicer project (Orca / Bambu names) or a JumpStart 3MF (the sim's own)
   function applySettings(o) {
+    o = cleanSimMetadata({ settings: o, slots: st.slots, parts: [] }, [], { printer: Object.keys(PRINTERS), filament: Object.keys(FILAMENTS) }).settings; // jumpstart-3d: validate all imported settings
     for (const [k, v] of Object.entries(o || {})) {
       if (!SIM_KEYS.includes(k) || v === undefined) continue;
       if (k === "printer" && !PRINTERS[v]) continue;
@@ -3393,9 +3394,9 @@ export function initPrintSim(app, X) {
     const js = r.sim && r.sim.app === "JumpStart 3D" && Array.isArray(r.sim.parts) && r.sim.parts.length === r.parts.length ? r.sim : null;
     if (r.orca) applySettings(fromOrca(r.orca));
     if (js) {
-      cleanSimMetadata(js); // jumpstart-3d: validate colours and mask sizes before use
-      applySettings(js.settings);
+      cleanSimMetadata(js, r.parts.map((p) => p.I.length / 3), { printer: Object.keys(PRINTERS), filament: Object.keys(FILAMENTS) }); // jumpstart-3d: validate imported settings and paint before use
       if (Array.isArray(js.slots) && js.slots.length) st.slots = js.slots;
+      applySettings(js.settings);
       if (js.cmyk) Object.assign(st.cmyk, js.cmyk);
       js.parts.forEach((jp, i) => {
         st.slotOf.set("ext:" + i, jp.slot | 0);

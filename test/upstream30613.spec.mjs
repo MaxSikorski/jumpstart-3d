@@ -163,3 +163,18 @@ test("the notebook opens, takes an entry and keeps it", async () => {
   })), { timeout: 10_000 }).toBe(true);
   await run(() => window.__app.notebook.close());
 });
+
+test("motion capture loads the pose model and finds 17 body points (on-use helper files on the site)", async () => {
+  test.setTimeout(180_000);
+  const r = await run(async () => {
+    const bridge = window.__JS3D_CHISEL__;
+    const notes = [];
+    await bridge.pose.load((s) => notes.push(s));
+    const n = 192, data = new Uint8ClampedArray(n * n * 4).fill(128);
+    const pts = await bridge.pose.detect({ data, width: n, height: n });
+    return { notes, count: pts.length, finite: pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.s)) };
+  });
+  expect(r.notes.at(-1)).toMatch(/^Ready \((webgl|cpu)\)$/);
+  expect(r.count).toBe(17);
+  expect(r.finite).toBe(true);
+});

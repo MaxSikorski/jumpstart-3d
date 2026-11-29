@@ -20,6 +20,31 @@ function cleanBehaviours(b) {
   }
   return b;
 }
+// Limit imported animation data before it reaches Three.js.
+const vector = (v, n) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+function boundedData(v, depth = 0) {
+  if (depth > 12) return false;
+  if (typeof v === 'number') return Number.isFinite(v);
+  if (v == null || typeof v === 'string' || typeof v === 'boolean') return true;
+  if (Array.isArray(v)) return v.length <= 4096 && v.every((x) => boundedData(x, depth + 1));
+  return obj(v) && Object.keys(v).length <= 4096 && Object.values(v).every((x) => boundedData(x, depth + 1));
+}
+function cleanRig(a) {
+  if (!obj(a.skel) || !Array.isArray(a.skel.bones) || !a.skel.bones.length || a.skel.bones.length > 256 || !boundedData(a.skel)) { delete a.skel; delete a.clips; return; }
+  const bones = a.skel.bones, names = new Set();
+  for (const b of bones) {
+    if (!obj(b) || typeof b.name !== 'string' || !b.name || names.has(b.name) || !vector(b.head, 3) || (b.tail != null && !vector(b.tail, 3)) || (b.parent != null && typeof b.parent !== 'string')) { delete a.skel; delete a.clips; return; }
+    names.add(b.name);
+  }
+  for (const b of bones) {
+    const seen = new Set([b.name]); let parent = b.parent;
+    while (parent != null && names.has(parent)) {
+      if (seen.has(parent)) { delete a.skel; delete a.clips; return; }
+      seen.add(parent); parent = bones.find((x) => x.name === parent).parent;
+    }
+  }
+  a.clips = (Array.isArray(a.clips) ? a.clips : []).slice(0, 128).filter((c) => obj(c) && boundedData(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.dur === 'number' && Number.isFinite(c.dur) && c.dur >= 0 && Array.isArray(c.keys) && c.keys.length <= 4096 && c.keys.every((k) => obj(k) && typeof k.t === 'number' && Number.isFinite(k.t) && (k.root == null || vector(k.root, 3)) && (k.q == null || (obj(k.q) && Object.keys(k.q).length <= 256 && Object.entries(k.q).every(([name, q]) => names.has(name) && vector(q, 4))))));
+}
 export function cleanGame(game) {
   if (!obj(game)) return game;
   if (game.mode !== '2d' && game.mode !== '3d') game.mode = '3d';
@@ -31,16 +56,24 @@ export function cleanGame(game) {
     if (Object.hasOwn(settings, key) && (!Array.isArray(list) || !list.some((item) => (Array.isArray(item) ? item[0] : item) === settings[key]))) delete settings[key];
   if (settings.cam != null && (!obj(settings.cam) || !['pos', 'look'].every((k) => Array.isArray(settings.cam[k]) && settings.cam[k].length === 3 && settings.cam[k].every((v) => typeof v === 'number' && Number.isFinite(v))))) settings.cam = null;
   for (const key of ['title', 'intro']) if (key in settings && typeof settings[key] !== 'string') settings[key] = '';
+  if ('rules' in game) game.rules = Array.isArray(game.rules) ? game.rules.filter(obj).map((r) => {
+    const clean = {};
+    for (const key of ['when', 'do', 'if']) if (typeof r[key] === 'string') clean[key] = r[key];
+    for (const key of ['arg', 'arg2', 'ifn']) if (typeof r[key] === 'string' || (typeof r[key] === 'number' && Number.isFinite(r[key]))) clean[key] = r[key];
+    return clean;
+  }) : [];
   if (!obj(game.assets)) game.assets = {};
   for (const [key, a] of Object.entries(game.assets)) {
     if (!id(key) || !obj(a) || ((a.kind === 'image' || a.data != null) && !isSafeMediaSrc(a.data, 'image')) || (a.thumb != null && !isSafeMediaSrc(a.thumb, 'image'))) { delete game.assets[key]; continue; }
+    if (a.kind === 'image' && (!vector(a.size, 3) || a.size[0] <= 0 || a.size[1] <= 0)) { delete game.assets[key]; continue; }
+    if (a.skel != null || a.clips != null) cleanRig(a);
     if (a.color && !hex(a.color)) a.color = '#888888';
     if (a.b) a.b = cleanBehaviours(a.b);
     if (a.size && (!Array.isArray(a.size) || a.size.length !== 3 || !a.size.every((v) => typeof v === 'number' && Number.isFinite(v)))) a.size = [1, 1, 1];
     if (a.name != null && typeof a.name !== 'string') a.name = '';
   }
   if (Array.isArray(game.entities)) game.entities = game.entities.filter((e) => {
-    if (!obj(e) || !id(e.id) || typeof e.asset !== 'string' || !(id(e.asset) || (e.asset.startsWith('mine:') && id(e.asset.slice(5)) && Object.hasOwn(game.assets, e.asset.slice(5))))) return false;
+    if (!obj(e) || (e.id !== undefined && e.id !== "" && !id(e.id)) || typeof e.asset !== 'string' || !(id(e.asset) || (e.asset.startsWith('mine:') && id(e.asset.slice(5)) && Object.hasOwn(game.assets, e.asset.slice(5))))) return false;
     for (const key of ['x', 'y', 'z', 'sx', 'sy', 'sz', 'ry']) if (key in e) e[key] = finite(e[key], key[0] === 's' ? 1 : 0);
     if (e.color && !hex(e.color)) e.color = '';
     for (const key of ['name', 'tag', 'anim']) if (key in e && typeof e[key] !== 'string') e[key] = '';

@@ -15,3 +15,23 @@ test('unsafe game fields are neutralised', () => {
   assert.equal(game.settings.winScore, 10); assert.deepEqual(game.assets, {}); assert.equal(game.entities.length, 1);
   assert.equal(game.entities[0].color, ''); assert.equal(game.entities[0].sx, 1); assert.equal(game.entities[0].b.key.color, 'gold'); assert.equal(game.entities[0].b.enemy.speed, 1.5);
 });
+
+test('entities without IDs survive for the editor to assign them', () => {
+  const game = { entities: [{ asset: 'hero' }, { id: '', asset: 'hero' }] };
+  cleanGame(game); assert.equal(game.entities.length, 2);
+});
+
+test('rules, image sizes, skeletons and clips are validated', () => {
+  const validClip = { id: 'idle', name: 'Idle', dur: 1, keys: [{ t: 0, root: [0, 0, 0], q: { body: [0, 0, 0, 1] } }] };
+  const game = { rules: [null, { when: 'score', arg: 3, do: 'win', extra: {}, ifn: Infinity }], assets: {
+    missing: { kind: 'image', data: 'data:image/png;base64,AAAA' },
+    good: { kind: 'image', data: 'data:image/png;base64,AAAA', size: [1, 2, 0.1] },
+    mesh: { skel: { bones: [{ name: 'body', parent: null, head: [0, 0, 0] }] }, clips: [validClip, { ...validClip, dur: Infinity }] },
+    bad: { skel: { bones: [{ name: 'x', head: [NaN, 0, 0] }] }, clips: [] },
+  } };
+  cleanGame(game);
+  assert.deepEqual(game.rules, [{ when: 'score', do: 'win', arg: 3 }]);
+  assert.equal(game.assets.missing, undefined); assert.ok(game.assets.good);
+  assert.deepEqual(game.assets.mesh.clips, [validClip]); assert.equal(game.assets.bad.skel, undefined);
+  assert.deepEqual(cleanGame({ rules: {} }).rules, []);
+});

@@ -5,7 +5,7 @@
 import { test, expect } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { boot, buildOf, watchErrors, loadDoc, newDoc, waitIdle, exportBytes, reload } from "./helpers.mjs";
+import { boot, buildOf, watchErrors, loadDoc, newDoc, waitIdle, exportBytes, reload, openMenuFor } from "./helpers.mjs";
 
 const lidFile = process.env.JS3D_PILID || fileURLToPath(new URL("../examples/pi-lid/raspberry-pi-4-case-lid.stl", import.meta.url));
 
@@ -79,7 +79,7 @@ async function groupAll() {
   const ids = (await list()).map((e) => e.id);
   await run((ids) => JS3D.select(ids), ids);
   const t0 = Date.now();
-  await page.click("#bb-group");
+  await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
   await expect.poll(async () => (await list()).length, { timeout: 120_000 }).toBe(1);
   await waitIdle(page, 120_000);
   const ms = Date.now() - t0;
