@@ -275,10 +275,26 @@ test('round 6 Cursor C1 absent adjacency is unverified while empty edges remain 
  const x=bore([[2,0,10]]),c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:true};const noEdges={...x.topo};delete noEdges.edges;
  assert.equal(checkItems({checks:[c]},x.data,I,noEdges,()=>[])[0].status,'unverified');assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass');
 });
-test('round 6 Cursor C2 distance uses points on planes',()=>{
- const data={vertices:[0,0,0,2,0,0,0,2,0,0,0,2,2,0,2,0,2,2],triangles:[0,1,2,3,4,5],faceGroups:[[0,3],[3,3]],faceInfo:[{},{}]},topo={faces:[{index:0,type:'plane',center:[100,100,0],normal:[0,0,1]},{index:1,type:'plane',center:[100,100,3],normal:[0,0,1]}]};
- const c={id:'d',kind:'distance',a:{face:'a'},b:{face:'b'},value:2};const r=checkItems({checks:[c]},data,I,topo,(_,s)=>s==='a'?[0]:[1])[0];assert.equal(r.status,'pass');assert.equal(r.measured,2);
+test('round 7 plane distance rejects wedges and uses precise centroids',()=>{
+ const angle=.2*Math.PI/180, z=1e6, data={vertices:[-100,0,z,100,0,z,0,100,z,-100,0,z+7.02,100,0,z+7.02,0,100,z+7.02],triangles:[0,1,2,3,4,5],faceGroups:[[0,3],[3,3]],faceInfo:[{},{}]};
+ const topo={faces:[{index:0,type:'plane',center:[0,0,z],normal:[0,0,1]},{index:1,type:'plane',center:[0,0,z+7.02],normal:[Math.sin(angle),0,Math.cos(angle)]}]};
+ const c={id:'d',kind:'distance',a:{face:'a'},b:{face:'b'},value:7.02,tol:1e-6},select=(_,s)=>s==='a'?[0]:[1];
+ let r=checkItems({checks:[c]},data,I,topo,select)[0];assert.equal(r.status,'unverified');assert.match(r.note,/not parallel enough/);
+ topo.faces[1].normal=[0,0,1];data.vertices=new Float32Array(data.vertices);r=checkItems({checks:[c]},data,I,topo,select)[0];assert.equal(r.status,'pass');assert.ok(Math.abs(r.measured-7.02)<1e-6);
 });
 test('round 6 Cursor C3 missing solid count is unverified',()=>{
  const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0]},r=checkItems({checks:[{id:'s',kind:'solids',value:1}]},data,I,null,()=>[])[0];assert.equal(r.status,'unverified');assert.match(r.note,/solid/i);
+});
+
+test('round 7 tilted stepped bore verdict is invariant under translation',()=>{
+ const c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:true};
+ for(const shift of [0,20]){const x=bore([[2,0,8],[3,8,10]]),a=.2*Math.PI/180;
+  for(let i=0;i<x.data.vertices.length;i+=3){const [px,y,z]=x.data.vertices.slice(i,i+3);x.data.vertices.splice(i,3,px*Math.cos(a)+z*Math.sin(a)+shift,y,-px*Math.sin(a)+z*Math.cos(a));}
+  x.data.faceInfo.forEach(f=>f.o=[shift,0,0]);x.topo.faces[1].axis=[Math.sin(a),0,Math.cos(a)];
+  const r=checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0];assert.equal(r.status,'fail',String(shift));assert.match(r.note,/unexpected Ø6 bore/);
+ }
+});
+test('round 7 raw smooth edge closes a ball end bore',()=>{
+ const x=bore([[2,0,10]],[[-2,false]]);x.topo.faces[1].type='sphere';x.topo.faces[1].edges=[];x.topo.edges=[];x.data.faceEdges=[[0],[0]];x.data.edgeInfo=[{}];
+ for(const through of [true,false]){const c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through};assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,through?'fail':'pass');}
 });
