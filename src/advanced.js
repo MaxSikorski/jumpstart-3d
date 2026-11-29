@@ -8760,7 +8760,7 @@ export function initAdvanced(app) {
           } else if (b) doc.bodies = doc.bodies.filter((x) => x.id !== id);
         };
         if (parts.b && !/leaf A$/.test(a.name)) a.name = a.name.replace(/( leaf A)?$/, " leaf A");
-        side(st.bId, parts.b, "leaf B".replace(/^/, ""), "#5b8fd6", null);
+        side(st.bId, parts.b, "leaf B", "#5b8fd6", null); // jumpstart-3d: his .replace(/^/, "") did nothing (CodeQL js/identity-replacement)
         const bb = findBody(doc, st.bId); if (bb) bb.name = a.name.replace(/ leaf A$/, "") + " leaf B";
         side(st.pinId, parts.pin, "pin", "#8a8f98", new THREE.Matrix4().makeTranslation(0, -(st.o.leafW + 8), 0));
         const pb = findBody(doc, st.pinId); if (pb) pb.name = a.name.replace(/ leaf A$/, "") + " pin";

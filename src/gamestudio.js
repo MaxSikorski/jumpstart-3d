@@ -295,7 +295,7 @@ export function initGameStudio(app) {
       else if (!it.mine) { const c = iconOf(it.id, 52); b.append(c); }
       else b.insertAdjacentHTML("beforeend", `<span class="gs-ph">${it.mine.skel ? "🧍" : "🧊"}</span>`);
       b.insertAdjacentHTML("beforeend", `<span>${esc(it.name)}</span>`);
-      if (it.mine) b.insertAdjacentHTML("beforeend", `<i class="gs-del" data-delasset="${it.id.slice(5)}" title="Remove from My assets">×</i>`);
+      if (it.mine) b.insertAdjacentHTML("beforeend", `<i class="gs-del" data-delasset="${esc(it.id.slice(5))}" title="Remove from My assets">×</i>`);
       G.append(b);
     }
   }
@@ -392,7 +392,7 @@ export function initGameStudio(app) {
   function renderTabs() { root.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab)); }
   root.querySelector(".gs-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; tab = b.dataset.tab; renderTabs(); renderPane(); });
   const opt = (list, v) => list.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(n)}</option>`).join("");
-  const num = (id, v, step = 0.5, lab = "") => `<label class="gs-f">${lab}<input type="number" step="${step}" data-f="${id}" value="${v}"></label>`;
+  const num = (id, v, step = 0.5, lab = "") => `<label class="gs-f">${lab}<input type="number" step="${step}" data-f="${id}" value="${esc(v)}"></label>`; // jumpstart-3d: every value into HTML is escaped (CodeQL js/xss-through-dom)
   function renderPane() {
     const P = $("#gs-pane"); if (!game) return;
     if (tab === "insp") P.innerHTML = inspHTML();
@@ -413,7 +413,7 @@ export function initGameStudio(app) {
     const [w, hh, d] = entitySize(game, e);
     h += `<p class="gs-note">${r2(w)} × ${r2(hh)}${is2 ? "" : " × " + r2(d)} ${is2 ? "tiles" : "m"}</p>`;
     if (!is2) h += `<div class="gs-row"><span>Turn °</span>${num("ry", e.ry || 0, 15)}<button data-a="rot">⟳ 90°</button></div>`;
-    h += `<div class="gs-row"><span>Colour</span><input type="color" data-f="color" value="${e.color || (a && (e.asset.startsWith("mine:") ? a.color : a.col)) || "#888888"}"><button data-a="nocolor">Default</button></div>`;
+    h += `<div class="gs-row"><span>Colour</span><input type="color" data-f="color" value="${esc(e.color || (a && (e.asset.startsWith("mine:") ? a.color : a.col)) || "#888888")}"><button data-a="nocolor">Default</button></div>`;
     h += `<label class="gs-f wide">Tag (for rules and switches)<input data-f="tag" value="${esc(e.tag || "")}" placeholder="e.g. gate"></label>`;
     h += `<label class="gs-check"><input type="checkbox" data-f="hidden" ${e.hidden ? "checked" : ""}>Hidden at start (a rule or switch shows it)</label>`;
     if (a && a.skel && a.clips && a.clips.length) h += `<label class="gs-f wide">Animation<select data-f="anim"><option value="auto">Automatic (idle, walk, run, jump)</option>${a.clips.map((c) => `<option value="${esc(c.id)}" ${e.anim === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>`;
@@ -424,7 +424,7 @@ export function initGameStudio(app) {
       h += `<div class="gs-beh"><div class="gs-bh"><b>${B.icon} ${B.name}</b><button data-rmb="${k}" title="Remove">×</button></div><p>${B.help}</p>`;
       for (const [pk, lab, type, def, opts] of B.params || []) {
         const val = v && v[pk] !== undefined ? v[pk] : def;
-        if (type === "num") h += `<label class="gs-f">${lab}<input type="number" step="0.5" data-bp="${k}.${pk}" value="${val}"></label>`;
+        if (type === "num") h += `<label class="gs-f">${lab}<input type="number" step="0.5" data-bp="${k}.${pk}" value="${esc(val)}"></label>`;
         else if (type === "bool") h += `<label class="gs-check"><input type="checkbox" data-bp="${k}.${pk}" ${val ? "checked" : ""}>${lab}</label>`;
         else if (type === "select") h += `<label class="gs-f wide">${lab}<select data-bp="${k}.${pk}">${opt(opts, val)}</select></label>`;
         else h += `<label class="gs-f wide">${lab}<input data-bp="${k}.${pk}" value="${esc(val)}"></label>`;
@@ -441,14 +441,14 @@ export function initGameStudio(app) {
     h += `<label class="gs-f wide">Story / how to win (start screen)<textarea data-g="intro" rows="3">${esc(s.intro)}</textarea></label>`;
     h += `<div class="gs-row"><span>Kind</span><button data-mode="3d" aria-pressed="${!is2}">3D</button><button data-mode="2d" aria-pressed="${is2}">2D</button></div>`;
     h += `<label class="gs-f wide">To win<select data-g="win">${opt(WIN_RULES, s.win)}</select></label>`;
-    if (s.win === "score") h += `<label class="gs-f">Score to win<input type="number" data-g="winScore" value="${s.winScore}"></label>`;
-    h += `<div class="gs-row">${`<label class="gs-f">Lives<input type="number" min="1" data-g="lives" value="${s.lives}"></label>`}<label class="gs-f">Time limit (s, 0 = none)<input type="number" min="0" step="5" data-g="time" value="${s.time}"></label></div>`;
+    if (s.win === "score") h += `<label class="gs-f">Score to win<input type="number" data-g="winScore" value="${esc(s.winScore)}"></label>`;
+    h += `<div class="gs-row">${`<label class="gs-f">Lives<input type="number" min="1" data-g="lives" value="${esc(s.lives)}"></label>`}<label class="gs-f">Time limit (s, 0 = none)<input type="number" min="0" step="5" data-g="time" value="${esc(s.time)}"></label></div>`;
     h += `<label class="gs-f wide">Camera<select data-g="camera">${opt(CAMERAS[game.mode], s.camera)}</select></label>`;
     h += `<label class="gs-f wide">Sky<select data-g="sky">${opt(SKIES, s.sky)}</select></label>`;
     h += `<label class="gs-f wide">Ground<select data-g="ground">${opt(GROUNDS, s.ground)}</select></label>`;
     h += `<label class="gs-f wide">Music<select data-g="music">${opt(MUSIC, s.music)}</select></label>`;
     h += `<div class="gs-row"><label class="gs-f">Weather<select data-g="weather">${opt(WEATHER, s.weather || "none")}</select></label><label class="gs-f">Effects<select data-g="fx">${opt([["on", "On: sparkles, poofs, dust…"], ["off", "Off"]], s.fx === false ? "off" : "on")}</select></label></div>`;
-    h += `<div class="gs-row"><label class="gs-f">Gravity${is2 ? " (0 = top-down)" : ""}<input type="number" min="0" step="1" data-g="gravity" value="${s.gravity}"></label>${is2 ? `<label class="gs-f">Zoom (tiles high)<input type="number" min="4" step="1" data-g="zoom" value="${s.zoom}"></label>` : ""}</div>`;
+    h += `<div class="gs-row"><label class="gs-f">Gravity${is2 ? " (0 = top-down)" : ""}<input type="number" min="0" step="1" data-g="gravity" value="${esc(s.gravity)}"></label>${is2 ? `<label class="gs-f">Zoom (tiles high)<input type="number" min="4" step="1" data-g="zoom" value="${esc(s.zoom)}"></label>` : ""}</div>`;
     h += `<p class="gs-note">Players use the keyboard, any game controller or the on-screen touch controls: nothing to set up.</p>`;
     return h;
   }
@@ -465,7 +465,7 @@ export function initGameStudio(app) {
   }
   function objsHTML() {
     const E = game.entities;
-    return `<div class="gs-h">Objects<small>${E.length}</small></div>` + (E.length ? `<div class="gs-objs">${E.map((e) => { const a = e.asset.startsWith("mine:") ? game.assets[e.asset.slice(5)] : ASSETS[e.asset]; const b = behaviours(game, e); return `<button data-pick="${e.id}" aria-pressed="${e.id === sel}">${Object.keys(b).map((k) => (BEHAVIOURS[k] || {}).icon || "").join("")} ${esc(e.name || (a && a.name) || e.asset)}${e.hidden ? " (hidden)" : ""}</button>`; }).join("")}</div>` : `<p class="gs-tip">Nothing yet.</p>`);
+    return `<div class="gs-h">Objects<small>${E.length}</small></div>` + (E.length ? `<div class="gs-objs">${E.map((e) => { const a = e.asset.startsWith("mine:") ? game.assets[e.asset.slice(5)] : ASSETS[e.asset]; const b = behaviours(game, e); return `<button data-pick="${esc(e.id)}" aria-pressed="${e.id === sel}">${Object.keys(b).map((k) => (BEHAVIOURS[k] || {}).icon || "").join("")} ${esc(e.name || (a && a.name) || e.asset)}${e.hidden ? " (hidden)" : ""}</button>`; }).join("")}</div>` : `<p class="gs-tip">Nothing yet.</p>`);
   }
   // panel edits
   const P = $("#gs-pane");
