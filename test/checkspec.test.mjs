@@ -10,7 +10,7 @@ test('invalid specs identify the problem',()=>{const bad=[ [{...sample(),spec:2}
 test('tolerance defaults and explicit forms',()=>{const c={kind:'distance',value:100};assert.deepEqual(itemTolerance({source:{kind:'photo'}},{...c,from:'stated'},100),{minus:.1,plus:.1});assert.equal(itemTolerance({source:{kind:'sketch'}},c,100).plus,.25);assert.equal(itemTolerance({source:{kind:'photo'}},c,100).plus,2);assert.equal(itemTolerance({tol:.5},c,100).plus,.5);assert.equal(itemTolerance({}, {...c,tol:'2%'},100).plus,2);assert.deepEqual(itemTolerance({}, {...c,tol:{minus:.2,plus:.3}},100),{minus:.2,plus:.3});});
 test('size, volume, solids and unavailable topology produce honest verdicts',()=>{const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0],volume:24,solidCount:1};const s={spec:1,checks:[{id:'size',kind:'size',value:[2,3,4]},{id:'v',kind:'volume',value:25,tol:1},{id:'s',kind:'solids',value:2},{id:'r',kind:'radius',near:[0,0,0],value:1}]};const r=checkItems(s,data,I,null,()=>[]);assert.deepEqual(r.map(x=>x.status),['pass','pass','fail','unverified']);assert.match(r[2].note,/solids/);assert.match(r[3].note,/face list/);assert.deepEqual(summarize(r).counts,{pass:2,fail:1,unverified:1});});
 test('history compares with the first named spec and evicts old entries',()=>{const diff=makeHistory(),s={name:'Box',checks:[{id:'size',kind:'size',value:[60,40,25]}]};assert.deepEqual(diff('d',s,'b'),[]);assert.deepEqual(diff('d',{...s,checks:[{...s.checks[0],value:[60,40,24]}]},'b'),['size [60, 40, 25] → [60, 40, 24]']);assert.deepEqual(diff('d',{checks:[]},'b'),[]);for(let i=0;i<50;i++)diff(String(i),s,'b');assert.deepEqual(diff('d',{...s,checks:[{...s.checks[0],value:[1,2,3]}]},'b'),[]);});
-test('a half cylinder is not a hole',()=>{const data={vertices:[1,0,0,1,0,1],triangles:[0,1,0],faceGroups:[[0,3]],faceInfo:[{o:[0,0,0]}]};const topo={faces:[{index:0,type:'cylinder',hole:true,axis:[0,0,1],radius:1,area:Math.PI}]};assert.deepEqual(findHoles(data,I,topo),[]);});
+test('a half cylinder is not a hole',()=>{const data={vertices:[1,0,0,1,0,1],triangles:[0,1,0],faceGroups:[[0,3]],faceInfo:[{o:[0,0,0]}]};const topo={faces:[{index:0,type:'cylinder',hole:true,axis:[0,0,1],radius:1,area:Math.PI}]};assert.equal(findHoles(data,I,topo).length,0);assert.equal(findHoles(data,I,topo).partial.length,1);});
 test('bridge exposes checkSpec and validates before waiting',async()=>{const {api}=bridge();assert.equal(typeof api.checkSpec,'function');await assert.rejects(api.checkSpec({...sample(),spec:2}),/spec must be 1/);assert.equal(api.supports('checkSpec'),true);});
 function bore(parts, caps=[]) {
  const data={vertices:[],triangles:[],faceGroups:[],faceInfo:[]},faces=[];
@@ -181,6 +181,7 @@ test('round 3 rejects a notch in one axial slice of one cylinder face',()=>{
  for(let f=0;f<3;f++){const [start,count]=x.data.faceGroups[f];for(let i=0;i<count;i+=3)if(f!==1||i< count/2)all.push(...x.data.triangles.slice(start+i,start+i+3));}
  x.data.triangles=all;x.data.faceGroups=[[0,all.length]];x.data.faceInfo=[{o:[0,0,0]}];x.topo.faces=[x.topo.faces[0]];
  assert.equal(findHoles(x.data,I,x.topo).length,0);
+ const c={id:'h',kind:'holes',dia:2,count:1,axis:'z',through:true};assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'unverified');
 });
 test('round 3 recognizes split cone faces with shared seam edges',()=>{
  const x=bore([[1,0,4]]),n=24;
@@ -202,10 +203,28 @@ test('round 3 carries imported mesh provenance into volume verdict',async()=>{
 test('round 4 keeps separated diameter segments in one counterbored hole',()=>{
  const x=bore([[3,0,1],[2,1,9],[3,9,10]]),h=findHoles(x.data,I,x.topo);assert.equal(h.length,1);assert.equal(h[0].segments.length,3);
 });
-test('round 4 accepts two walls trimmed at an open end',()=>{
- const x=bore([[2,0,8],[2,8,10]]);for(let i=0;i<48;i++){const p=(96+48+i)*3;x.data.vertices[p+2]+=x.data.vertices[p]*Math.tan(15*Math.PI/180);}
- const y=structuredClone(x),offset=x.data.vertices.length/3,tri=x.data.triangles.length;for(let i=0;i<y.data.vertices.length;i+=3)y.data.vertices[i]+=10;y.data.faceInfo.forEach(f=>f.o[0]+=10);x.data.vertices.push(...y.data.vertices);x.data.triangles.push(...y.data.triangles.map(i=>i+offset));x.data.faceGroups.push(...y.data.faceGroups.map(([a,b])=>[a+tri,b]));x.data.faceInfo.push(...y.data.faceInfo);x.topo.faces.push(...y.topo.faces.map((f,i)=>({...f,index:i+2})));
- assert.equal(findHoles(x.data,I,x.topo).length,2);
+function addBore(x,y,shift=10) {
+ const offset=x.data.vertices.length/3,tri=x.data.triangles.length,face=x.topo.faces.length;
+ for(let i=0;i<y.data.vertices.length;i+=3)y.data.vertices[i]+=shift;
+ y.data.faceInfo.forEach(f=>{if(f.o)f.o[0]+=shift;});
+ x.data.vertices.push(...y.data.vertices);x.data.triangles.push(...y.data.triangles.map(i=>i+offset));x.data.faceGroups.push(...y.data.faceGroups.map(([a,b])=>[a+tri,b]));x.data.faceInfo.push(...y.data.faceInfo);x.topo.faces.push(...y.topo.faces.map((f,i)=>({...f,index:i+face})));x.topo.edges.push(...y.topo.edges.map(e=>({...e,faces:e.faces.map(i=>i+face)})));
+}
+function trimmedBore(angle,radius=2) {
+ const x=bore([[radius,0,8],[radius,8,10]]);for(let i=0;i<48;i++){const p=(96+48+i)*3;x.data.vertices[p+2]+=x.data.vertices[p]*Math.tan(angle*Math.PI/180);}return x;
+}
+test('round 5 trimmed exit makes both counts unverified',()=>{
+ for(const angle of [15,30]){const x=bore([[2,0,10]]);addBore(x,trimmedBore(angle));const holes=findHoles(x.data,I,x.topo);assert.equal(holes.length,1);assert.equal(holes.partial.length,1);assert.deepEqual(Object.keys(holes.partial[0]).sort(),['axis','dia','from','point','to']);
+ for(const count of [1,2]){const c={id:'h',kind:'holes',dia:4,count,axis:'z',through:true};const r=checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0];assert.equal(r.status,'unverified',angle+" degrees, count "+count);assert.equal(r.note,'a Ø4 bore along z is cut open by another face, so its holes cannot be counted; check it another way');}}
+});
+test('round 5 a rib crossing past the exit cannot pass a through check',()=>{
+ const x=trimmedBore(15);const base=x.data.vertices.length/3,start=x.data.triangles.length;x.data.vertices.push(-3,-1,10.75,3,-1,10.75,0,2,10.75);x.data.triangles.push(base,base+1,base+2);x.data.faceGroups.push([start,3]);x.data.faceInfo.push({});x.topo.faces.push({index:2,type:'plane'});x.topo.edges.push({faces:[1,2]});
+ const c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:true};assert.notEqual(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass');
+});
+test('round 5 an unrelated partial diameter does not block clean holes',()=>{
+ const x=bore([[2,0,10]]);addBore(x,bore([[2,0,10]]));addBore(x,trimmedBore(30,3),20);const c={id:'h',kind:'holes',dia:4,count:2,axis:'z',through:true};assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass');assert.equal(findHoles(x.data,I,x.topo).partial[0].dia,6);
+});
+test('round 5 equal counterbores honor both opening sides in either face order',()=>{
+ for(const parts of [[[3,0,1],[2,1,9],[3,9,10]],[[3,9,10],[2,1,9],[3,0,1]]]){const x=bore(parts);for(const opens of ['+z','-z']){const c={id:'h',kind:'holes',dia:4,count:1,axis:'z',through:true,cbore:{dia:6,depth:1},opens};assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'pass',JSON.stringify(parts)+" "+opens);}}
 });
 test('round 4 charges apex scans before examining cap triangles',()=>{
  const x=bore([[1,0,4]],[[0,true]]);x.topo.faces[1].edges=[0,1];const [start]=x.data.faceGroups[1];for(let i=0;i<1000;i++)x.data.triangles.push(...x.data.triangles.slice(start,start+3));x.data.faceGroups[1][1]=3003;assert.equal(findHoles(x.data,I,x.topo,400),null);
