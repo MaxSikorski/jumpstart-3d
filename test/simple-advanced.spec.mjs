@@ -267,7 +267,8 @@ test('section headers show Browser and Timeline counts', async ({ page }) => {
 test('sketch constraints and quick extrude work from the rail', async ({ page }, info) => {
   desktop(info); await loadDoc(page, newDoc('Rail sketch', 'advanced')); await enterSketch(page);
   await page.click('#sar-sk-line'); await canvasPoint(page,-20,-15); await canvasPoint(page,20,-10);
-  await page.keyboard.press('Escape');
+  // J.Siwek 3.0.6: the Line tool puts itself down after one line, and Escape in Select now leaves the sketch, so no Escape here
+  await expect.poll(() => page.evaluate(() => window.__app.sketcher.tool)).toBe('select');
   const before = await page.evaluate(() => window.__store.doc.sketches.at(-1).cons.length);
   await page.click('#sar-sk-constraints'); await page.locator('#ribbon-menu #sk-c-horizontal').click();
   await canvasPoint(page,0,-12.5);

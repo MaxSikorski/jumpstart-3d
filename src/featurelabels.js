@@ -301,9 +301,9 @@ export function initFeatureLabels(app, vp, scene) {
   scene.onRefresh = () => { prevRefresh && prevRefresh(); if (active()) { clearTimeout(settle); settle = setTimeout(recompute, 60); } };
   store.on(() => { if (active()) { clearTimeout(settle); settle = setTimeout(recompute, 120); } });
 
-  function setOn(v) {
+  function setOn(v, keep = true) {
     on = !!v;
-    try { localStorage.setItem(PREF, on ? "1" : "0"); } catch (e) {}
+    if (keep) try { localStorage.setItem(PREF, on ? "1" : "0"); } catch (e) {} // jumpstart-3d: the boot call below only shows the saved state; writing it there left a key in the temporary (embedded) workspace, which must keep nothing
     const b = document.getElementById("tm-labels");
     if (b) { b.setAttribute("aria-checked", on); const sm = b.querySelector("small"); if (sm) sm.textContent = on ? "on" : "off"; }
     const cb = document.getElementById("cb-labels");
@@ -315,7 +315,7 @@ export function initFeatureLabels(app, vp, scene) {
   }
   const tmb = document.getElementById("tm-labels");
   if (tmb) tmb.addEventListener("click", () => { setOn(!on); const m = document.getElementById("menu-theme"); if (m) m.hidden = true; });
-  setTimeout(() => setOn(on), 0);
+  setTimeout(() => setOn(on, false), 0); // jumpstart-3d: show, do not save (see setOn)
 
   // ---------------------------------------------------------------- names → features (for the chat)
   // "A-F3", "af3", "b-h1"; "F3" / "face 3" / "edge 2" / "hole 1" mean the one body in view (or the
