@@ -171,3 +171,9 @@ export function gearSet(o0) {
   if (o.type !== "rack" && o.type !== "planet" && o.z < 13 && o.pa <= 20) info.push("Fewer than 13 teeth at 20° (17 at 14.5°) undercuts the roots a little: fine for printing, or use more teeth.");
   return { parts, info };
 }
+
+// for other tools (MechLab): flat parts as extrusions on the XY plane, and the outline helpers
+export const flatPart = (regions, h) => extr(regions, h);
+export const circleLoop = (r, c = [0, 0]) => circle(r, c);
+export const polyLoop = (pts) => loop(pts.map((p) => [r6(p[0]), r6(p[1])]));
+export const unionGroup = (kids) => group(kids);

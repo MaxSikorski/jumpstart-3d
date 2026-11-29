@@ -1,7 +1,9 @@
+import { loadPose, detectPose } from "./pose.js";
 // Chisel (the third mode): 3D sculpting, built on the Chisel Sculpt app running in its
 // own frame over the work area. Sculpts live in the design as mesh bodies (shown in Beginner and
 // Advanced like an imported STL), each carrying its full sculpt data; only Chisel can sculpt
 // them. Bodies of the design can be copied (or converted) into Chisel to sculpt.
+import { openExpandable } from "./expandui.js";
 import * as THREE from "three";
 import { helperPage, helperLoadingNote, helperFailText } from "./helperpages.js"; // jumpstart-3d: helper pages load on demand
 import { store, findBody, nextSeq, IDENTITY, regionsFor } from "./store.js";
@@ -61,36 +63,71 @@ export function initChisel(app) {
   function setLevel(l) {
     level = l === "pro" ? "pro" : "easy";
     try { localStorage.setItem("jumpstart.chisel.level", level); } catch (e) {}
-    if (levelBar) levelBar.querySelectorAll("button[data-level]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.level === level));
+    if (levelBar) levelBar.querySelectorAll("button[data-level]").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.level === level); b.setAttribute("aria-checked", b.dataset.level === level); });
+    const cc = document.querySelector("#mode-chisel .cl-caret"); if (cc) cc.textContent = (level === "pro" ? "Pro" : "Easy") + " ▾";
     const w = win(); if (w && w.setLevel) w.setLevel(level);
   }
-  // the switch hangs under the Chisel button
+  // Easy / Pro and the workshop apps live in a small drop-down on the Chisel button itself (in
+  // Chisel, the button shows its level and a ▾; click it to open the menu), so nothing hangs over
+  // Chisel's own tools.
   function placeLevel() {
     if (!levelBar || levelBar.hidden) return;
-    const r = document.getElementById("mode-chisel").getBoundingClientRect(), top = host && !host.hidden ? host.getBoundingClientRect().top : r.bottom + 6;
-    // (phones: Chisel's area leaves a strip at its top for the switch, so it doesn't cover Chisel's own buttons)
-    levelBar.style.top = top + "px";
+    const r = document.getElementById("mode-chisel").getBoundingClientRect();
+    levelBar.style.top = r.bottom + 6 + "px";
     levelBar.style.left = Math.max(4, Math.min(innerWidth - levelBar.offsetWidth - 4, r.left + r.width / 2 - levelBar.offsetWidth / 2)) + "px";
+  }
+  function menuOpen(on) {
+    if (!levelBar) return;
+    levelBar.hidden = !on;
+    document.getElementById("mode-chisel")?.setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) { placeLevel(); levelBar.querySelector('button[aria-pressed="true"]')?.focus(); }
+  }
+  function syncCaret(on) {
+    const mb = document.getElementById("mode-chisel");
+    if (!mb) return;
+    let c = mb.querySelector(".cl-caret");
+    if (on && !c) { c = document.createElement("span"); c.className = "cl-caret"; mb.append(c); }
+    if (c) { c.hidden = !on; c.textContent = (level === "pro" ? "Pro" : "Easy") + " ▾"; }
+    mb.classList.toggle("has-level", !!on);
+    mb.title = on ? "Chisel level (Easy or Pro), Lathe, Chip carve and Stained glass: click to open" : "Sculpt with brushes, like clay";
   }
   function showLevel(on) {
     if (!levelBar) {
       levelBar = document.createElement("div");
       levelBar.className = "chisel-level"; levelBar.id = "chisel-level";
-      levelBar.setAttribute("role", "group"); levelBar.setAttribute("aria-label", "Chisel level");
-      levelBar.innerHTML = '<button data-level="easy" title="Easy: a few big, simple tools (great for kids and first-timers)">Easy</button><button data-level="pro" title="Pro: every brush, cut and setting">Pro</button><button data-lathe="1" id="chisel-lathe" class="chisel-lathe-btn" title="Turn a body or a wood blank on a virtual lathe">Lathe</button><button data-carve="1" id="chisel-carve" class="chisel-lathe-btn" title="Chip carve a board or a shape with knives">Chip carve</button><button data-sglass="1" id="chisel-sglass" class="chisel-lathe-btn" title="Turn the sculpture into stained glass: coloured glass pieces in a lead frame">Stained glass</button>';
+      levelBar.setAttribute("role", "menu"); levelBar.setAttribute("aria-label", "Chisel level and workshop");
+      levelBar.innerHTML = '<div class="cl-head">Level</div>'
+        + '<button role="menuitemradio" data-level="easy" title="Easy: a few big, simple tools (great for kids and first-timers)"><b>Easy</b><small>A few big, simple tools</small></button>'
+        + '<button role="menuitemradio" data-level="pro" title="Pro: every brush, cut and setting"><b>Pro</b><small>Every brush, cut and setting</small></button>'
+        + '<div class="cl-head">Workshop</div>'
+        + '<button role="menuitem" data-lathe="1" id="chisel-lathe" class="chisel-lathe-btn" title="Turn a body or a wood blank on a virtual lathe"><b>Lathe</b><small>Turn a body or a wood blank</small></button>'
+        + '<button role="menuitem" data-carve="1" id="chisel-carve" class="chisel-lathe-btn" title="Chip carve a board or a shape with knives"><b>Chip carve</b><small>Carve a board with knives</small></button>'
+        + '<button role="menuitem" data-sglass="1" id="chisel-sglass" class="chisel-lathe-btn" title="Turn the sculpture into stained glass: coloured glass pieces in a lead frame"><b>Stained glass</b><small>Glass pieces in a lead frame</small></button>';
+      levelBar.hidden = true;
       levelBar.addEventListener("click", async (e) => {
         const b = e.target.closest("button"); if (!b) return;
+        menuOpen(false);
         if (b.dataset.lathe) { await sync(); app.lathe.open(); return; } // your sculpting is saved first
         if (b.dataset.carve) { await sync(); app.carve.open(); return; }
         if (b.dataset.sglass) { await sync(); app.stainedGlass.open(); return; }
         setLevel(b.dataset.level);
       });
+      levelBar.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { menuOpen(false); document.getElementById("mode-chisel")?.focus(); }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { const bs = [...levelBar.querySelectorAll("button")], i = bs.indexOf(document.activeElement); bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus(); e.preventDefault(); }
+      });
       document.body.append(levelBar);
+      // clicking the Chisel button while in Chisel opens the menu (instead of switching modes)
+      const mb = document.getElementById("mode-chisel");
+      mb.setAttribute("aria-haspopup", "menu");
+      mb.addEventListener("click", (e) => { if (!mb.classList.contains("has-level")) return; e.stopImmediatePropagation(); e.preventDefault(); menuOpen(levelBar.hidden); }, true);
+      document.addEventListener("pointerdown", (e) => { if (!levelBar.hidden && !levelBar.contains(e.target) && !mb.contains(e.target)) menuOpen(false); }, true);
       addEventListener("resize", placeLevel);
+      addEventListener("blur", () => menuOpen(false));
       setLevel(level);
     }
-    levelBar.hidden = !on;
-    placeLevel();
+    if (!on) menuOpen(false);
+    syncCaret(on);
   }
   let host = null, ifr = null, readyP = null, readyRes = null, docId = null, busySync = null;
   const win = () => ifr && ifr.contentWindow && ifr.contentWindow.__chisel;
@@ -98,6 +135,10 @@ export function initChisel(app) {
   // what the Chisel frame can ask of the design
   const bridge = window.__JS3D_CHISEL__ = {
     ready: () => readyRes && readyRes(),
+    // motion capture: the pose model lives here (loaded on first use) and works on plain pixels
+    pose: { load: (cb) => loadPose(cb), detect: (img) => detectPose({ data: img.data, width: img.width, height: img.height }) },
+    // Game Studio: the sculpts went to the game
+    toGame: (list) => app.gameStudio && app.gameStudio.receive(list, "Chisel"),
     // bodies that can be brought in to sculpt (not sculpts themselves, not holes)
     bodies: () => store.doc.bodies.filter((b) => !b.sculpt && !b.hole && !b.hidden && app.scene.views.get(b.id)?.data).map((b) => ({ id: b.id, name: b.name || "Body" })),
     // a body's triangles in the design's space (mm, Z up)
@@ -124,6 +165,9 @@ export function initChisel(app) {
     // "Convert": the body leaves the design (undo in Beginner / Advanced brings it back)
     removeBody(id) { store.update((doc) => { doc.bodies = doc.bodies.filter((b) => b.id !== id); }, "Convert to sculpt"); },
     save: (name, bytes) => app.projects.saveModel(name, bytes),
+    toolSearch: () => app.toolSearch && app.toolSearch.open(),
+    // Expandable: a sculpt (triangles in mm, Z up) made into sliding rings, in the design's window
+    expandable: (tris, name) => { const I = new Uint32Array(tris.length / 3); for (let i = 0; i < I.length; i++) I[i] = i; return openExpandable(app, { V: tris, I, name, fromChisel: true }); },
     sync: () => sync(),
     // Easy (kids, first time) or Pro (everything)
     level: () => level,
@@ -243,6 +287,8 @@ export function initChisel(app) {
       readyRes(false); readyRes = null;
       if (app.mode === "chisel") { app.toast(helperFailText("Chisel", e), "err"); app.switchMode("beginner"); }
     });
+    // tool previews inside Chisel too
+    ifr.addEventListener("load", () => { try { app.toolPreview && app.toolPreview.attach(ifr.contentDocument, ifr); } catch (e) {} });
     host.append(note, ifr);
     document.body.append(host);
     return readyP;
@@ -431,6 +477,8 @@ export function initChisel(app) {
   window.addEventListener("beforeunload", (e) => { if (app.mode === "chisel" && win() && win().dirty()) { e.preventDefault(); e.returnValue = ""; } });
   return {
     enter, leave, sync, load,
+    // the sculpts (with skeletons and animations) for Game Studio
+    gameAssets: () => { const w = ifr && ifr.contentWindow; return w && w.__chiselGame ? w.__chiselGame() : null; },
     undo: () => win() && win().undo(),
     redo: () => win() && win().redo(),
     setLevel, get level() { return level; },

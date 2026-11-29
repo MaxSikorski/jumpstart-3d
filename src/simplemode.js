@@ -51,7 +51,7 @@ function initPlate(app) {
   }
   shapes.innerHTML = '<h2>Shapes and parts</h2><p>Basic shapes and holes are in the strip at the bottom</p><div class="simple-grid"><button type="button" data-dock="objects">Shapes</button><button type="button" data-dock="holes">Holes</button></div>';
   group(shapes, "Parts", PARTS); group(shapes, "Makers", MAKERS);
-  more.innerHTML = '<input id="simple-find" type="search" placeholder="Find a tool" aria-label="Find a tool"><p id="simple-empty" hidden>No tool by that name</p>';
+  more.innerHTML = '<input id="simple-find" type="search" placeholder="Find a tool" aria-label="Find a tool"><p id="simple-empty" hidden>No tool by that name here. <button type="button" id="simple-find-all">Search every tool</button></p>';
   const ai = group(more, "AI", [], "simple-ai");
   group(more, "Arrange", ["align", "fillet", "measure"], "simple-arrange");
   group(more, "Shape it", ["sketch3d", "extrude", "facebox", "pattern", "mirror", "shell"]);
@@ -132,6 +132,10 @@ function initPlate(app) {
   function toolKeys(e) { if (e.key !== "Enter" && e.key !== " ") return; if (app.command) e.preventDefault(); else e.stopPropagation(); }
   rail.addEventListener("keydown", toolKeys);
   rail.addEventListener("click", activate);shapes.addEventListener("click", activate); more.addEventListener("click", activate);
+  // jumpstart-3d: when this panel has no match, Search tools (Ctrl+K, J.Siwek 3.0.x) looks through every mode and app
+  function searchAll() { const q = find.value.trim(); close(); app.toolSearch?.open(q); }
+  document.addEventListener("toolsearch-open", () => close());
+  $("simple-find-all").onclick = e => { e.stopPropagation(); searchAll(); };
   footer.onclick = () => app.setFace("original"); find.addEventListener("input", filter);
   work.addEventListener("keydown", (e) => {
     const panel = !more.hidden ? more : !shapes.hidden ? shapes : null; if (!panel) return;
@@ -139,7 +143,7 @@ function initPlate(app) {
     if (e.key === "Tab") { setTimeout(() => { if (!panel.contains(document.activeElement) && document.activeElement !== (panel === more ? moreButton : shapeButton)) close(); }, 0); return; }
     if (e.key === "/" && panel === more && e.target !== find) { e.preventDefault(); find.focus(); return; }
     const buttons = [...panel.querySelectorAll("button")].filter((b) => b.getClientRects().length && !b.disabled);
-    if (e.key === "Enter" && e.target === find) { e.preventDefault(); e.stopPropagation(); buttons.find((b) => b.dataset.for)?.click(); return; }
+    if (e.key === "Enter" && e.target === find) { e.preventDefault(); e.stopPropagation(); const hit = buttons.find((b) => b.dataset.for); if (hit) hit.click(); else if (find.value.trim()) searchAll(); return; }
     if (e.target === find && ["ArrowLeft", "ArrowRight", "ArrowUp"].includes(e.key)) return;
     if (e.target === find && e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); buttons.find(b => b.dataset.for)?.focus(); return; }
     if (["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); const i = buttons.indexOf(document.activeElement), step = ["ArrowDown", "ArrowRight"].includes(e.key) ? 1 : -1; buttons[(i + step + buttons.length) % buttons.length]?.focus(); }

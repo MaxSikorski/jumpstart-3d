@@ -278,8 +278,12 @@ export class Viewport {
     const v = this.view;
     const el = Math.max(-Math.PI / 2 + 1e-4, Math.min(Math.PI / 2 - 1e-4, v.el));
     const dir = new THREE.Vector3(Math.cos(el) * Math.cos(v.az), Math.cos(el) * Math.sin(v.az), Math.sin(el));
+    // The orthographic camera sits far back along the same line (what it shows doesn't depend on
+    // its distance): a click's ray starts at the camera, and a camera zoomed in close could sit
+    // inside the model, so clicks went to faces behind the ones you see.
+    const back = this.orthoBack = Math.max(v.dist * 20, 4000);
     for (const cam of [this.persp, this.ortho]) {
-      cam.position.copy(v.target).addScaledVector(dir, v.dist);
+      cam.position.copy(v.target).addScaledVector(dir, v.dist + (cam === this.ortho ? back : 0));
       cam.lookAt(v.target);
       if (v.roll) cam.rotateZ(v.roll);
     }
@@ -287,7 +291,7 @@ export class Viewport {
     const aspect = this.w / this.h;
     this.ortho.left = -hh * aspect; this.ortho.right = hh * aspect;
     this.ortho.top = hh; this.ortho.bottom = -hh;
-    this.ortho.near = -v.dist * 50; this.ortho.far = v.dist * 50;
+    this.ortho.near = Math.max(0.1, back - v.dist * 50); this.ortho.far = back + v.dist * 50;
     this.ortho.updateProjectionMatrix();
     this.persp.near = Math.max(0.05, v.dist / 500);
     this.persp.far = v.dist * 200;

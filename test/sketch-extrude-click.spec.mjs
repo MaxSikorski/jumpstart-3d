@@ -299,6 +299,7 @@ test("beginner: closing a shape no longer opens Extrude; a note says to finish t
     window.__toastText = "";
     new MutationObserver(() => { window.__toastText += document.getElementById("toasts").textContent + "|"; }).observe(document.getElementById("toasts"), { childList: true, subtree: true });
   });
+  await page.click("#bb-dd-draw"); // his 3.0 Beginner toolbar keeps Sketch in the Draw menu
   await page.click("#bb-sketch");
   await page.locator("#plane-seg button").first().click();
   await page.waitForSelector("#sk-rect");

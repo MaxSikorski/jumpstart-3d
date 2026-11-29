@@ -431,6 +431,8 @@ export function initProjects(app) {
     app.toast("This view can't save ." + filename.split(".").pop() + " files directly, so it's inside a .zip. The downloaded JumpStart 3D file saves it unzipped.");
     return (await offer(filename.replace(/\.[^.]+$/, "") + ".zip", makeZip([{ name: filename, data: bytes }]))) ? "zip" : false; // jumpstart-3d: send to slicer
   }
+  // for other tools (the Notebook): save any file the same way
+  app.offerFile = (filename, data) => offer(filename, data);
   async function offer(filename, data) {
     if (!downloads) {
       // running outside claude.ai (the downloaded file): use a normal browser download
@@ -853,6 +855,8 @@ export function initProjects(app) {
   folderPick.type = "file"; folderPick.id = "file-folder"; folderPick.webkitdirectory = true; folderPick.hidden = true;
   document.body.append(folderPick);
   folderPick.onchange = (e) => { const l = [...e.target.files]; e.target.value = ""; restoreFolder(l); };
+  // for tools that make parts to print (the Puzzlefier): the selection straight to a file
+  app.exportSelected = (fmt) => { exportScope = "sel"; if (fmt === "stl") exportSTL(); else export3MF(); };
   const menu = $("menu-export");
   $("btn-export").onclick = () => {
     // files hold the finished design: leave the stepped-back timeline view first

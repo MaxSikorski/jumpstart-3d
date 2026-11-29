@@ -58,7 +58,7 @@ function normalizeHM(hm){
 const tri = t => 1 - 2 * Math.abs(fract(t) - .5);
 const SQ3 = Math.sqrt(3);
 
-export const TEX_CATS = [['all', 'All'], ['geo', 'Geometric'], ['nature', 'Nature'], ['wood', 'Wood'], ['build', 'Building'], ['fabric', 'Fabric'], ['skin', 'Skin & fur'], ['mat', 'Materials'], ...THEME_CATS, ['mine', 'My images']];
+export const TEX_CATS = [['all', 'All'], ['geo', 'Geometric'], ['nature', 'Nature'], ['wood', 'Wood'], ['build', 'Building'], ['fabric', 'Fabric'], ['skin', 'Skin & fur'], ['mat', 'Materials'], ['metal', 'Metal'], ...THEME_CATS, ['mine', 'My images']];
 function buildLibrary(){
   const n4 = periodicNoise(4, 7), n8 = periodicNoise(8, 11), n16 = periodicNoise(16, 3), n32 = periodicNoise(32, 5), n64 = periodicNoise(64, 9);
   const hexPts = [[0, 0], [.5, SQ3 / 2]];
@@ -74,6 +74,7 @@ function buildLibrary(){
   const woodFine = periodicNoise(64, 9, false, 16), w3 = periodicNoise(3, 51), w6 = periodicNoise(6, 52), n12 = periodicNoise(12, 53), n24 = periodicNoise(24, 54);
   const poreN = periodicNoise(10, 71, false, 120), slub = periodicNoise(4, 72, false, 64), bur1 = periodicNoise(6, 73), bur2 = periodicNoise(6, 74);
   const KNOTS = [[.3, .3, .13], [.78, .72, .1]], rowOff = rnd(75).slice(0, 7), shR = rnd(76).concat(rnd(77)).slice(0, 128), leafPts = pts(160, 78);
+  const galvPts = pts(28, 81), galvA = rnd(82);
   const mudPts = pts(26, 61), mudR = rnd(62), cobPts = pts(5, 63, .7), cobR = rnd(64), hamPts = pts(60, 65), snakePts = pts(7, 66, .35);
 
   const defs = [
@@ -155,8 +156,8 @@ function buildLibrary(){
     { key: 'leather', name: 'Pebble leather', cat: 'skin', fn: (x, y) => { const v = voronoi(leatherPts, 1, 1, x, y); return Math.pow(smooth(0, .03, v[1] - v[0]), .7) * (.85 + .15 * n16(x, y)); } },
     // Materials
     { key: 'paper', name: 'Crinkled paper', cat: 'mat', fn: (x, y) => .45 * ridged(L6(x, y)) + .3 * ridged(L12(x, y)) + .17 * ridged(L24(x, y)) + .08 * L48(x, y) },
-    { key: 'hammered', name: 'Hammered metal', cat: 'mat', fn: (x, y) => { const f = voronoi(hamPts, 1, 1, x, y)[0]; return 1 - Math.pow(1 - Math.min(1, f / .085), 2) + .04 * n32(x, y); } },
-    { key: 'brushed', name: 'Brushed metal', cat: 'mat', fn: (x, y) => .6 * brush1(x, y) + .4 * brush2(x, y) },
+    { key: 'hammered', name: 'Hammered metal', cat: 'metal', fn: (x, y) => { const f = voronoi(hamPts, 1, 1, x, y)[0]; return 1 - Math.pow(1 - Math.min(1, f / .085), 2) + .04 * n32(x, y); } },
+    { key: 'brushed', name: 'Brushed metal', cat: 'metal', fn: (x, y) => .6 * brush1(x, y) + .4 * brush2(x, y) },
     { key: 'carbon', name: 'Carbon fiber', cat: 'mat', fn: (x, y) => {
       const N = 8, i = Math.floor(N * x), j = Math.floor(N * y), a = fract(N * x), b = fract(N * y);
       const over = (((i - j) % 4) + 4) % 4 < 2, across = over ? b : a, along = over ? a : b;
@@ -209,9 +210,9 @@ function buildLibrary(){
       return edge ? .25 + .75 * (1 - t) : .15 * (1 - t); } },
     { key: 'siding', name: 'Clapboard siding', cat: 'build', size: 24, fn: (x, y) => { const t = fract(8 * y); return (.2 + .8 * t) * smooth(0, .03, t) + .06 * woodFine(x, y); } },
     { key: 'barrel', name: 'Barrel roof tiles', cat: 'build', size: 24, fn: (x, y) => { const c = fract(4 * x), t = fract(5 * y); return Math.pow(Math.abs(Math.sin(Math.PI * c)), .7) * (.75 + .25 * (1 - t)) * smooth(0, .04, t); } },
-    { key: 'corrugated', name: 'Corrugated metal', cat: 'build', size: 16, fn: (x, y) => .5 + .45 * Math.sin(TAU * 8 * x) + .05 * brush2(y, x) },
+    { key: 'corrugated', name: 'Corrugated metal', cat: 'metal', size: 16, fn: (x, y) => .5 + .45 * Math.sin(TAU * 8 * x) + .05 * brush2(y, x) },
     { key: 'tiles', name: 'Floor tiles', cat: 'build', size: 24, fn: (x, y) => { const u = fract(4 * x), v = fract(4 * y), e = Math.min(u, 1 - u, v, 1 - v); return smooth(.015, .06, e) * (.9 + .1 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v)); } },
-    { key: 'tread', name: 'Tread plate', cat: 'build', size: 16, fn: (x, y) => {
+    { key: 'tread', name: 'Tread plate (diamond plate)', cat: 'metal', size: 16, fn: (x, y) => {
       const N = 6, i = Math.floor(N * x), j = Math.floor(N * y), a = fract(N * x) - .5, b = fract(N * y) - .5;
       const s = (i + j) & 1 ? -1 : 1, along = (a + s * b) / Math.SQRT2, across = (a - s * b) / Math.SQRT2;
       const L = .44, W = .13, end = Math.max(0, Math.abs(along) - (L - W)) ;
@@ -259,6 +260,51 @@ function buildLibrary(){
     { key: 'coffered', name: 'Coffered ceiling', cat: 'build', size: 80, fn: (x, y) => { const u = fract(2 * x), v = fract(2 * y), e = Math.min(u, 1 - u, v, 1 - v); return e < .08 ? 1 : e < .16 ? 1 - (e - .08) / .08 * .5 : e < .2 ? .5 : e < .23 ? .62 : .45; } },
     { key: 'wainscot', name: 'Raised panels (wainscot)', cat: 'build', size: 80, fn: (x, y) => { const u = fract(2 * x), v = fract(y), e = Math.min(u, 1 - u, v, 1 - v); return e < .07 ? .75 : e < .1 ? .55 : e < .18 ? .55 + (e - .1) / .08 * .45 : 1; } },
     { key: 'stucco', name: 'Stucco', cat: 'mat', fn: (x, y) => .8 * smooth(.42, .72, .6 * n16(x, y) + .4 * n32(x, y)) + .2 * n64(x, y) },
+    // ---- metal (v2.9.9.9.21)
+    { key: 'perforated', name: 'Perforated metal (round holes)', cat: 'metal', size: 8, h: 443, fn: (x, y) => { const f = voronoi(hexPts, 1, SQ3, x, y * SQ3)[0]; return smooth(.3, .36, f); } },
+    { key: 'perfsquare', name: 'Perforated metal (square holes)', cat: 'metal', size: 8, fn: (x, y) => { const u = Math.abs(fract(5 * x) - .5), v = Math.abs(fract(5 * y) - .5); return smooth(.3, .34, Math.max(u, v)); } },
+    { key: 'perfslot', name: 'Perforated metal (slots)', cat: 'metal', size: 10, fn: (x, y) => { const r = Math.floor(6 * y), u = fract(3 * x + (r & 1) * .5) - .5, v = fract(6 * y) - .5; const d = Math.hypot(Math.max(0, Math.abs(u) - .22), v * 1.1); return smooth(.13, .17, d); } },
+    { key: 'expanded', name: 'Expanded metal mesh', cat: 'metal', size: 14, fn: (x, y) => { const d = Math.min(tri(2 * x + 4 * y), tri(2 * x - 4 * y)); return (1 - smooth(.1, .2, d)) * (.8 + .2 * (.5 + .5 * Math.sin(TAU * (2 * x + 4 * y)))); } },
+    { key: 'grating', name: 'Bar grating', cat: 'metal', size: 24, fn: (x, y) => { const e = (t) => Math.min(fract(t), 1 - fract(t)); const bear = 1 - smooth(.07, .1, e(8 * x)), cross = .7 * (1 - smooth(.035, .055, e(3 * y))); return Math.max(bear, cross); } },
+    { key: 'rivets', name: 'Riveted panels', cat: 'metal', size: 40, fn: (x, y) => {
+      const u = fract(2 * x), v = fract(2 * y), seam = smooth(0, .015, Math.min(u, 1 - u, v, 1 - v));
+      const along = (a, b) => Math.hypot(Math.min(Math.abs(a - .07), Math.abs(a - .93)), (fract(5 * b) - .5) / 5);
+      const d = Math.min(along(u, v), along(v, u)), r = .032, dome = d < r ? Math.sqrt(1 - (d / r) ** 2) : 0;
+      return .55 * seam + .45 * dome + .03 * brush2(x, y); } },
+    { key: 'engineturn', name: 'Engine-turned (jeweled)', cat: 'metal', size: 18, fn: (x, y) => {
+      // overlapping swirls of fine circles, each laid over the one before (like a watch case)
+      const N = 5, R = .78 / N; let top = null;
+      for (let j = -1; j <= N; j++) for (let i = -1; i <= N; i++) {
+        const cx = (i + .5 + (j & 1) * .5) / N, cy = (j + .5) / N;
+        let dx = x - cx, dy = y - cy; dx -= Math.round(dx); dy -= Math.round(dy);
+        const d = Math.hypot(dx, dy); if (d < R) top = d;
+      }
+      return top == null ? .5 : .5 + .5 * Math.sin(TAU * 22 * top); } },
+    { key: 'sandblast', name: 'Sandblasted', cat: 'metal', size: 3, fn: (x, y) => .55 * n64(x, y) + .45 * (hash2(Math.floor(x * 256), Math.floor(y * 256)) / 4294967296) },
+    { key: 'galvanized', name: 'Galvanized (spangle)', cat: 'metal', size: 30, fn: (x, y) => {
+      const v = voronoi(galvPts, 1, 1, x, y), k = v[2], a = galvA[k] * TAU, p = galvPts[k];
+      let dx = x - p[0], dy = y - p[1]; dx -= Math.round(dx); dy -= Math.round(dy);
+      return .55 + 1.6 * (Math.cos(a) * dx + Math.sin(a) * dy) * .5 - .25 * (1 - smooth(0, .006, v[1] - v[0])) + .05 * Math.sin(TAU * 18 * (Math.cos(a + 1) * dx + Math.sin(a + 1) * dy)); } },
+    { key: 'chainmail', name: 'Chain mail', cat: 'metal', size: 12, fn: (x, y) => {
+      const N = 4, R = .3 / N, T = .075 / N; let h = 0;
+      for (const [ox, oy, lift] of [[0, 0, 1], [.5, .5, .85]]) for (let j = -1; j <= N; j++) for (let i = -1; i <= N; i++) {
+        let dx = x - (i + ox) / N, dy = y - (j + oy) / N; dx -= Math.round(dx); dy -= Math.round(dy);
+        const q = Math.abs(Math.hypot(dx * 1.15, dy) - R * 1.6); if (q < T) h = Math.max(h, lift * Math.sqrt(1 - (q / T) ** 2));
+      }
+      return h; } },
+    { key: 'weld', name: 'Weld beads', cat: 'metal', size: 16, fn: (x, y) => { const dy = (fract(3 * y) - .5) / .36; if (Math.abs(dy) >= 1) return 0; return Math.sqrt(1 - dy * dy) * (.78 + .22 * Math.pow(fract(12 * x + 1.6 * dy * dy), .6)); } },
+    { key: 'louvers', name: 'Louvered vents', cat: 'metal', size: 20, fn: (x, y) => { const t = fract(7 * y), u = fract(2 * x), frame = Math.min(u, 1 - u) < .06 ? 1 : 0; return Math.max(frame, smooth(0, .04, t) * (.25 + .75 * t)); } },
+    { key: 'heatsink', name: 'Heat-sink fins', cat: 'metal', size: 12, fn: (x) => { const e = Math.min(fract(6 * x), 1 - fract(6 * x)); return 1 - smooth(.1, .14, e); } },
+    { key: 'filed', name: 'File teeth (crosscut)', cat: 'metal', size: 6, fn: (x, y) => Math.max(fract(14 * x + 8 * y), .75 * fract(14 * x - 10 * y)) },
+    { key: 'castiron', name: 'Cast iron', cat: 'metal', size: 10, fn: (x, y) => .5 * n32(x, y) + .3 * n64(x, y) + .2 * n16(x, y) - .45 * smooth(.72, .82, n24(x, y)) * smooth(.6, .7, n64(x, y)) },
+    { key: 'straightknurl', name: 'Straight knurl', cat: 'metal', size: 2, fn: (x) => Math.pow(tri(x), .8) },
+    { key: 'spunrings', name: 'Spun rings', cat: 'metal', size: 30, fn: (x, y) => { let dx = x - .5, dy = y - .5; const d = Math.hypot(dx, dy); return .5 + .35 * Math.sin(TAU * 18 * d) + .15 * brush2(d * 3, Math.atan2(dy, dx) / TAU); } },
+    // ---- more geometric and nature (v2.9.9.9.21)
+    { key: 'triangles', name: 'Triangles', cat: 'geo', size: 10, h: 443, fn: (x, y) => { const e = (t) => Math.min(fract(t), 1 - fract(t)); return smooth(.03, .1, Math.min(e(4 * y), e(2 * x + 2 * y), e(2 * x - 2 * y))); } },
+    { key: 'zigzag', name: 'Zigzag', cat: 'geo', size: 10, fn: (x, y) => smooth(.3, .55, tri(4 * y + tri(3 * x))) },
+    { key: 'targets', name: 'Concentric circles', cat: 'geo', size: 14, fn: (x, y) => { const d = Math.hypot(fract(3 * x) - .5, fract(3 * y) - .5); return d < .5 ? .5 + .5 * Math.cos(TAU * 6 * d) : 0; } },
+    { key: 'squares', name: 'Stepped squares', cat: 'geo', size: 12, fn: (x, y) => { const d = Math.max(Math.abs(fract(3 * x) - .5), Math.abs(fract(3 * y) - .5)); return Math.floor((.5 - d) * 8) / 4 + .1 * smooth(.47, .5, d); } },
+    { key: 'beecomb', name: 'Honeycomb (bee cells)', cat: 'nature', size: 8, h: 443, fn: (x, y) => { const v = voronoi(hexPts, 1, SQ3, x, y * SQ3); return 1 - smooth(.025, .06, (v[1] - v[0]) / 2) * (.75 + .25 * (v[0] / .58)); } },
     ...themeDefs(),
   ];
   // Height maps are generated the first time they are needed.

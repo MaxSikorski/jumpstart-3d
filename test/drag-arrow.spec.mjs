@@ -172,3 +172,23 @@ test("Offset face: head grab corridor and a 60 px drag change the offset", async
   await page.mouse.up();
   expect(Number(await page.locator("#of-d").inputValue())).toBeGreaterThan(before);
 });
+
+// J.Siwek 3.0 "Extrude on faces like Fusion 360" with our shared arrow: press on a flat face and drag pulls it; a second face on the same plane is added
+test("Press Pull: with Extrude open, a press on a body's top face and a drag up pulls that face", async () => {
+  await loadDoc(page, newDoc("Press pull", "advanced", { bodies: [box()] }));
+  await page.evaluate(() => { const v = window.__app.vp; v.view.az = -0.5; v.view.el = 0.65; window.__app.fit(); });
+  await settle();
+  await page.evaluate(() => window.__app.advanced.extrude());
+  await expect(page.locator("#cmd")).toContainText("Extrude");
+  const [x, y] = await page.evaluate(() => { const v = window.__app.vp, r = v.canvas.getBoundingClientRect(), s = v.project(v.camera.position.clone().set(-4, 4, 20)); return [r.left + s[0], r.top + s[1]]; });
+  await page.mouse.move(x, y); await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(x, y - i * 8);
+  await page.mouse.up();
+  const dist = Number(await page.locator("#ex-dist").inputValue());
+  expect(dist).toBeGreaterThan(2);
+  await page.click("#cmd-ok");
+  await expect.poll(() => page.evaluate(() => !window.__app.command)).toBe(true);
+  await waitIdle(page);
+  const [b] = await bodies(page);
+  expect(b.volume).toBeCloseTo(8000 + 400 * dist, -1); // the 20 x 20 top face went up by the dragged distance, on the same body
+});

@@ -36,6 +36,9 @@ import { evalExpr, exprScope } from "./params.js"; // jumpstart-3d: parameters
 import { getUnit, setUnit, onUnit, toU, fromU, showLen, parseLen, unitName, SNAP_SIZES } from "./units.js";
 import { setThemeColors, theme, sketchStyle, SKETCH_WIDTHS, SKETCH_COLORS } from "./theme.js";
 import { ICON } from "./icons.js";
+import { initToolPreview } from "./toolpreview.js";
+import { initMechLab } from "./mechlab.js";
+import { initNotebook } from "./notebook.js";
 import { initBeginner } from "./beginner.js";
 import { initAdvanced } from "./advanced.js";
 import { initProjects } from "./projects.js";
@@ -64,6 +67,12 @@ import { initPerfPanel } from "./perfpanel.js"; // jumpstart-3d: perf panel
 import { initInsertPart } from "./insertpart.js";
 import { initDropImport } from "./dropimport.js"; // jumpstart-3d: drop import
 import { initSimpleMode } from "./simplemode.js"; // jumpstart-3d: Simple | Original switch
+import { initGameStudio } from "./gamestudio.js";
+import { initChatBuilder } from "./chatbuilder.js";
+import { initFeatureLabels } from "./featurelabels.js";
+import { initXRay } from "./xray.js";
+import { initToolSearch } from "./toolsearch.js";
+import { openFlowers } from "./flowerui.js";
 
 /* global __WASM_PARTS__ */
 const WASM_PARTS = typeof __WASM_PARTS__ !== "undefined" ? __WASM_PARTS__ : [{ url: "occt.wasm.gz", gz: true }];
@@ -171,6 +180,7 @@ function boot() {
   app.moreFonts = initMoreFonts(app, { helperAsset, helperFailText }); // jumpstart-3d: extra fonts on first use
   kernel.start();
   const scene = (app.scene = new SceneSync(vp, kernel));
+  scene.onNotes = (b, notes) => { notes = notes.filter((n) => !n.startsWith("ℹ")); if (notes.length) app.toast(`${b.name}: ${notes.join(" ")}`, "err"); };
   vp.zoomTargets = () => scene.meshes();
   app.sketcher = new Sketcher(app);
   scene.onRefresh = () => { app.onSceneRefresh && app.onSceneRefresh(); app.plateView && app.plateView.update(); }; // jumpstart-3d: printer plate. overhang shading follows the shapes
@@ -219,8 +229,14 @@ app.voxel = initVoxel(app);
   app.neon = initNeon(app);
   app.layerscape = initLayerscape(app);
   app.cosforge = initCosForge(app);
+  app.flowers = { open: () => openFlowers(app) };
   app.chisel = initChisel(app);
+  app.gameStudio = initGameStudio(app);
+  app.toolSearch = initToolSearch(app);
   app.arch = initArch(app);
+  app.labels = initFeatureLabels(app, app.vp, app.scene);
+  app.xray = initXRay(app, app.vp, app.scene);
+  app.chatBuilder = initChatBuilder(app);
   app.cam = initCam(app);
   app.plateView = initPrinterPreview(app); // jumpstart-3d: printer plate. Printer plate… in the Settings menu, overhang shading
 
@@ -233,6 +249,8 @@ app.voxel = initVoxel(app);
     if (app.sketcher.active && !doc.sketches.some((s) => s.id === app.sketcher.active)) app.exitSketch();
     scene.state.hideSketch = app.sketcher.active;
     app.kernel.keepAlso = store.preview ? new Set(store.doc.bodies.map((b) => b._key).filter(Boolean)) : null; // jumpstart-3d: STEP parts (#173). while a preview is open, the saved bodies' meshes stay too (baseOf reads them)
+    // a picked face belongs to the design as it was: after a change it's dropped
+    if (app.selFace && app.selFace.doc !== store.doc) { app.selFace = null; scene.state.faces = new Map(); }
     scene.sync(doc);
     // jumpstart-3d: replacement and Undo remove sessions without waiting for a poll.
     if (kind === "load") app.stepProgress.clear(); else app.stepProgress.reconcile();
@@ -318,6 +336,19 @@ app.voxel = initVoxel(app);
   // theme menu
   const tmenu = $("menu-theme");
   $("btn-theme").onclick = () => { tmenu.hidden = !tmenu.hidden; if (!tmenu.hidden) app.syncMeshDetailUI(); }; // jumpstart-3d: mesh detail
+  // Help: tool previews (a short animation after resting on a tool for three seconds)
+  app.toolPreview = initToolPreview(app);
+  // the Project Notebook: beside the design in every mode
+  app.notebook = initNotebook(app);
+  app.mechlab = initMechLab(app);
+  $("btn-notebook").addEventListener("click", () => app.notebook.toggle());
+  // (the Notebook button sits at the left of the status bar, in Beginner and Advanced)
+  // (older browsers without overflow: clip) the page never stays scrolled sideways
+  for (const sc of [document.body, document.documentElement]) sc.addEventListener("scroll", () => { if (sc.scrollLeft || sc.scrollTop) { sc.scrollLeft = 0; sc.scrollTop = 0; } }, { passive: true });
+  const tpBtn = $("tm-previews");
+  const syncTp = () => tpBtn && tpBtn.setAttribute("aria-checked", app.toolPreview.on ? "true" : "false");
+  syncTp();
+  if (tpBtn) tpBtn.addEventListener("click", (e) => { e.stopPropagation(); app.toolPreview.set(!app.toolPreview.on); syncTp(); app.toast(app.toolPreview.on ? "Tool previews on: rest the pointer on a tool for three seconds to see what it does." : "Tool previews off."); });
   tmenu.addEventListener("click", (e) => { const b = e.target.closest("button"); const t = b?.dataset.theme, pf = b?.dataset.perf, md = b?.dataset.detail, ly = b?.dataset.layout, dv = b?.dataset.device; if (t) { app.setTheme(t); tmenu.hidden = true; } else if (md) { app.setMeshDetail(md); tmenu.hidden = true; } else if (pf) { app.setPerf(pf); tmenu.hidden = true; } else if (ly) { app.setLayout(ly); tmenu.hidden = true; } else if (dv) { app.setTabletMode(!app.tabletOn); tmenu.hidden = true; } }); // jumpstart-3d: mesh detail (md)
   window.addEventListener("pointerdown", (e) => { if (!tmenu.hidden && !tmenu.contains(e.target) && !e.target.closest("#btn-theme")) tmenu.hidden = true; });
   // sketch line width and colour (the menu stays open so choices can be compared)
@@ -499,12 +530,15 @@ app.enterSketch = function (id) {
 };
 app.exitSketch = function (keepSlice = false) {
   if (!app.sketcher.active) return;
+  const leaving = app.sketcher.active;
   if (!keepSlice) app.setSketchSlice(false);
   app.sketcher.exit();
   app.scene.state.hideSketch = null;
   app.scene.syncSketches(store.view);
   app.vp.handler = app.mode === "beginner" ? app.beginner.handler : app.advanced.handler;
   app.refreshUI("sketch");
+  // what to do with the sketch next (Extrude it, cut it in, revolve it), one click away
+  if (!keepSlice && app.mode === "advanced" && app.advanced && app.advanced.nextStep) app.advanced.nextStep(leaving);
 };
 
 // ------------------------------------------------------------------ selection
@@ -616,6 +650,8 @@ app.setPerf = function (pref, quiet) {
   app.perfLevel = level;
   app.vp.setPerf(level);
   app.chiselPerf && app.chiselPerf(level);
+  app.gameStudio && app.gameStudio.setPerf && app.gameStudio.setPerf(level);
+  app.labels && app.labels.refresh && app.labels.refresh();
   document.querySelectorAll("#menu-theme button[data-perf]").forEach((b) => b.setAttribute("aria-checked", b.dataset.perf === pref));
   const note = document.getElementById("perf-auto-note"); if (note) note.textContent = "now " + PERF_NAMES[autoLevel];
   if (!quiet) { try { localStorage.setItem(PERF_KEY, pref); } catch (e) {} app.toast(PERF_NAMES[level] + (pref === "auto" ? " (Auto)" : "") + ": " + (level === "ultra" ? "the sharpest picture, for powerful computers." : level === "high" ? "lighter drawing while you move the view, for most laptops and Chromebooks." : "the lightest drawing, for slower computers.")); }
@@ -853,7 +889,8 @@ app.checkForUpdates = checkForUpdates; // jumpstart-3d: Simple's About calls the
 
 // keyboard shortcuts sheet
 app.showAbout = function () {
-  const sec = (title, items) => el("section", {}, el("h3", {}, title), el("ul", {}, ...items.map(([b, t]) => el("li", {}, el("b", {}, b), " " + t))));
+  // (an item is [bold heading, text], or a plain sentence)
+  const sec = (title, items) => el("section", {}, el("h3", {}, title), el("ul", {}, ...items.map((it) => (typeof it === "string" ? el("li", {}, it) : el("li", {}, el("b", {}, it[0]), " " + it[1])))));
   const back = el("div", { class: "modal-back", onclick: (e) => { if (e.target === back) back.remove(); } });
   const logo = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5 12 21l9-4.5L12 12z" fill="#2d63c8"/><path d="M3 12 12 16.5 21 12 12 7.5z" fill="#6f98d8"/><path d="M3 7.5 12 12l9-4.5L12 3z" fill="#c9d3df"/></svg>';
   const modal = el("div", { class: "modal about", role: "dialog", "aria-label": "About JumpStart 3D" },
@@ -872,6 +909,238 @@ app.showAbout = function () {
         el("a", { class: "btn", id: "ab-support", href: "https://buy.stripe.com/28E4gydyeetR0S9aNb0gw08", target: "_blank", rel: "noopener" }, "Support"),
         el("a", { class: "btn", id: "ab-site", href: SITE_URL, target: "_blank", rel: "noopener" }, "J.Siwek's site")),
       el("p", { class: "ab-upmsg", id: "ab-upmsg", role: "status", hidden: true }),
+      sec("New in version 3.0.6.13", [
+        ["Feature labels are the same every time:", "faces, edges and holes are numbered by where they are on the body (top to bottom, front to back, left to right, then biggest first), not by the order the geometry engine lists them. Everyone who builds the same design, such as a tutorial project, sees the same names (A-F1 is the same face for the whole class), on any computer, at any performance setting, and wherever the body has been moved or turned. Which tags show still depends on the zoom and the Fewer ↔ More slider, but a feature's name doesn't change."],
+      ]),
+      sec("New in version 3.0.6.12", [
+        ["Feature labels, lighter and smarter:", "they start with the biggest features only and name more as you zoom in toward smaller ones, so only a handful of tags are worked out at a time. A Fewer ↔ More slider on the labels bar sets how many; it starts at Fewer, as if on a slower computer, and the performance setting (Normal, High, Ultra) sets how far it can go."],
+      ]),
+      sec("New in version 3.0.6.1", [
+        ["Feature labels:", "small floating tags name every body, face, edge and hole in the view (A · Box 1, A-F3 for a face, A-E2 for an edge, A-H1 ⌀5 for a hole with its size), so a teacher can point out exactly where to edit and a student can say exactly what they mean. Hover a tag to light up its feature; click it to flash it. Tags behind other faces stay hidden, and a bar picks which kinds show. Theme menu (◐) → Feature labels, under High contrast; Beginner and Advanced."],
+        ["X-Ray:", "in Advanced → Inspect, next to Section Analysis. Walls in front of the point the view turns around fade as the view moves, so you can see inside a design and work there: zoom toward a spot inside and the walls in the way go see-through, and clicks pass through them, so faces, edges and holes behind can be picked, sketched on and changed with any tool. Depth sets how far in front things fade. Only the view changes."],
+      ]),
+      sec("New in version 3.0.6", [
+        "Game Studio has the Theme and Performance menu (◐ in its top bar), like the other modes: Match my device, Light, Dark or High contrast, and Auto, Normal, High or Ultra drawing. A choice made there applies across the whole app.",
+      ]),
+      sec("New in version 3.0.5", [
+        "A broken step no longer breaks the whole body: when an earlier change means a later step can't be made (a fillet whose edge has moved, a hole whose face is gone), that step is skipped, everything after it still builds, and it is marked with a red ! in the timeline. Double-click it to fix it or delete it. While you edit, the panel warns you if your change would break a later step.",
+        "Finish sketch shows what to do next: a small bar with Extrude, Cut in, Revolve and Edit sketch, with your shapes already picked. Extrude from the ribbon also starts with the shapes of the sketch you just finished.",
+        "Several shapes in one sketch are picked the way they are drawn: a circle inside a rectangle is a hole in the plate, a separate square comes along too. Click any profile to pick just that one instead.",
+        "Small gaps closed for you: when a line nearly meets another (a near miss while drawing, up to about 1% of the sketch's size), Finish sketch joins them so the shape is closed and ready to extrude.",
+      ]),
+      sec("New in version 3.0.4", [
+        "Picking profiles like Fusion 360: in Extrude (and Revolve, Sweep) a click inside a shape you drew picks the whole shape, even where the face's projected outline or a construction line splits it into pieces; the hover shows exactly what a click will take. Sketch profiles behind a face no longer take a click meant for the face.",
+        "A slow body that is still being built (shown see-through meanwhile) can now be clicked: its faces work for Sketch, Shell, Extrude and the other tools instead of the click falling through to a body behind it.",
+        "Orthographic view: clicks always reach the face you see, even zoomed right in (before, a click could land on a face behind it).",
+        "STL and 3MF files are watertight for slicers: flat zero-thickness leftovers of cuts (the stray see-through sheets some bodies showed) are removed, pieces of a body that only touch are fused, and the seams where two faces meshed a shared curved edge differently are closed. No more open edges, non-manifold edges or reversed faces from these.",
+        "Shell on busy bodies (patterns, text, many holes, swept sides): the hollow is made in seconds with the distance-field method, keeping the outside exact, instead of minutes of trying (and often stopping with \"took too long\"). Shell also gets more time before it is stopped.",
+      ]),
+      sec("New in version 3.0.3", [
+        "Hide or show everything at once: the eye in the Bodies and Sketches headers of the browser hides every body (or sketch), and shows them all again.",
+        "Picking faces from underneath (and anywhere) is more reliable: a slow body that is still being built (shown see-through) no longer lets a click fall through to a body behind it; you are told to wait instead. Where two bodies have a face in the same place (flush bottoms), the selected body wins, otherwise the larger face, so the same click always picks the same face.",
+        "Symmetric extrude: a negative total distance, or the arrow dragged into the body, now cuts (Automatic chooses Cut), and the dialog shows how far it goes each way.",
+        "Insert SVG / DXF on a face: drag the drawing on the face to move it, type where it goes, nudge it with the arrow buttons, turn it, or re-center it.",
+        "Wrap SVG / DXF on a curved face (Insert → Wrap, or select a curved face and insert an SVG or DXF): the drawing is laid round the surface like a label round a can, raised or cut in, sized, shifted, turned and mirrored. Round a cylinder it bends exactly with the surface; on spheres, fillets and other curved faces it follows the curve in small pieces. It is a feature in the timeline: double-click to edit.",
+      ]),
+      sec("New in version 3.0.2", [
+        "Insert SVG, Image or DXF onto a face: select a flat face of a body first, then Insert. The picture or drawing is placed in a new sketch on that face, sized to fit and centred. With nothing selected you are asked to pick a face (or use the workplane).",
+        "Game Maker particle effects: fire, smoke, snow, rain, bubbles, fireflies, fountains, sparkles and portals, plus bursts for coins, hits, jumps, landings, defeats, explosions and wins. Add the new Particle emitter behaviour to anything, turn on Weather in the Game tab, or switch effects off for slower devices.",
+        "Game Maker logic: new rule triggers (every N seconds, counter reaches, key pressed, enemy defeated, player hurt, player jumps, random chance), new actions (play effect, effect on tag, counter add/set, teleport, toggle, screen shake, slow motion, gravity) and an \"Only if\" condition on any rule.",
+        "New Effects and Logic asset groups: campfire, torch, smoke vent, snow and rain clouds, bubbles, fireflies, sparkle fountain, fountain spray, portal swirl, teleporter pads, invisible trigger zones, lever, saw blade and treasure pile.",
+      ]),
+      sec("New in version 3.0.1", [
+        ["Smart Remove (Advanced → Modify):", "click any face of a hole, pocket, bump, pin, tab, notch, rounded or bevelled edge and it is removed, with the body healed: no booleans to set up. It works out the whole feature on its own (a hole with its countersink, a boss with its rounded base) and says what it found. Options: remove the whole feature or just the picked faces, feature size (small, medium, large) and method (Automatic, Exact: rebuild the faces around it, or Fill / cut: extend the flat faces next to it). It is a feature in the timeline, so it can be edited or undone."],
+        ["Browser panel:", "Bodies, Sketches, Construction and Joints fold away with a click on their heading (remembered on this device)."],
+        ["Isolate:", "a new button next to each body's eye shows only that body (or all the selected bodies). Click it again, or Show all, to see everything. It only changes the view: nothing in the design is hidden or changed."],
+      ]),
+      sec("New in version 3.0", [
+        ["Game Studio:", "a game engine built into JumpStart 3D (the 🎮 Game button). Drag and drop characters, blocks, items and goals into a 2D or 3D world, give them behaviours (player, enemy, collectible, moving, locked door, switch, ball, score zone…) and press ▶ Play. Simple \"when … do …\" rules add story and challenge."],
+        ["24 complete templates:", "RPG, action, adventure, platformer, sports, racing and puzzle games in 2D and 3D, each in the style of a popular kind of game (a block world, a dungeon crawler, a 3D star-hopping platformer, an arena brawler, basketball, street racing, a haunted manor, a maze chase, road crossing, cave exploring, tower climbing, top-down RPG and racing, and more). Filter them by genre or 2D / 3D. All are original."],
+        ["51 tutorials with XP and trophies:", "Beginner, Intermediate, Advanced and Remix tracks teach game design step by step (planning, cameras, mood, difficulty, checkpoints, bosses, waves, power-ups, storytelling, polish). Steps tick themselves off; finished tutorials give XP and unlock trophies, saved on this device only."],
+        ["116 free assets:", "characters, items, blocks, nature, buildings, sports gear and vehicles, all drawn by code so games stay small and work offline. Import your own too: pictures, model files, and designs from Beginner, Advanced, Chisel and Architect (walk through your Architect house!)."],
+        ["Smooth character animation:", "characters are rigged automatically, so legs, arms, heads and wings move in step with their speed, blend between walk and run, tuck in the air and squash on landing; 2D sprites step, bob and lean."],
+        ["Play anywhere:", "keyboard, game controllers (detected when plugged in) and on-screen touch controls on iPad and phones, with nothing to set up."],
+        ["Save and export:", "save and open game projects; export a single HTML file that plays in any web browser, even offline, or a desktop package ready for Steam (with a step-by-step README)."],
+        ["Motion capture:", "in Chisel → Animate → Puppet Animator, record 5 seconds of yourself with a web camera. A rig follows your body and the moves become an animation for your own character, which can go straight into Game Studio."],
+      ]),
+      sec("New in version 2.9.9.9.21", [
+        ["Undo, one step at a time:", "pressing Undo while a tool's window was open closed the tool (throwing away its preview) and also undid the step before it, so it went back two. Now the first Undo just closes the tool and says so; the next Undo takes back the last step."],
+        ["Metal textures:", "the Texture tool has a new Metal group with 21 finishes: perforated metal (round holes, square holes and slots), expanded metal mesh, bar grating, riveted panels, engine-turned (jeweled), sandblasted, galvanized spangle, chain mail, weld beads, louvered vents, heat-sink fins, file teeth, cast iron, straight knurl and spun rings, plus hammered, brushed and corrugated metal and diamond tread plate moved in from other groups."],
+        ["More textures:", "triangles, zigzag, concentric circles and stepped squares (Geometric), and bee honeycomb (Nature)."],
+        ["More face patterns:", "Pattern on face has 11 new patterns: squares, checkerboard, bricks, basket weave, octagons, stars, crosses, chevrons, waves, pills (rounded slots) and dots in rows. All can be raised or cut, and all but waves work on curved faces too. They also work as Architect finishes; hexagon, circle and triangle finishes there now repeat without a seam."],
+      ]),
+      sec("New in version 2.9.9.9.20", [
+        ["Click an edge to measure it:", "in Advanced, with no tool open, an edge lights up as the pointer comes near it; click it and a small card shows its size. A straight edge: its length, how far it runs in X, Y and Z, and its angle to the ground. A circle: diameter, radius and circumference. An arc: radius, arc length, angle and the distance end to end. Other curves: their length. Click another edge to measure that one; click empty space or press Esc to close the card."],
+      ]),
+      sec("New in version 2.9.9.9.19", [
+        ["Sketch sizes, easy to reach:", "when you go back to edit a sketch, every line, circle and arc that has no dimension shows its size in a small dashed tag (one for each pair of equal sides of a rectangle; none on construction lines). Click a tag to type a size: it becomes a dimension. One click on a dimension now opens its size box (it was a double-click); Shift-click a dimension to select it, then Delete to remove it."],
+        ["Tool previews:", "the browser's own hover text no longer pops up over the preview; it is set aside while the pointer rests on a tool (the preview shows the same words) and comes back when you move away."],
+        ["Extrude → Cut, more reliable:", "when the geometry engine can't make a cut at the first try (faces that line up exactly, a cut that only grazes a body), it now tries again with small tolerances, a tiny nudge and a repaired copy of the shapes. If it still can't, the message says what to change instead of “[object WebAssembly.Exception]”."],
+      ]),
+      sec("New in version 2.9.9.9.18", [
+        ["Previews for tool options:", "inside a tool's window, rest the pointer on an option for 3 seconds to see what that variation does: Fillet or Chamfer; Constant, Chord, Variable and Freeform radius; Round all edges; Tangent chain; Add set; the chamfer types; Pattern's Rectangular, Circular and Path (Follow path or Same direction); Offset's Faces, Whole objects, Change the body and New body; Extrude's One side, Symmetric and Two sides; Join, Cut and Intersect; Hole's Simple, Counterbore, Countersink, Tapped and Through all; and Shell's Openings, Hollow, Inside, Outside and Both. The preview opens beside the tool's window, never over it."],
+      ]),
+      sec("New in version 2.9.9.9.17", [
+        ["MechLab, 50 tutorials:", "MechLab now has 50 tutorials (13 Easy, 13 Proficient, 12 Advanced, 12 Expert): the 27 principles, 16 practice tutorials that give the simulators new goals (balance the moments, design a wheelchair ramp, a bench vise, a clock train, a steering rack, a wiper linkage…), and 7 Build challenges, ending with a capstone that links a gear train to a rack. Lessons can have several questions, and all must be answered to master one."],
+        ["XP and trophies:", "every checked step earns 10 XP, every question 15, and mastering a lesson a bonus (Easy 50, Proficient 75, Advanced 100, Expert 150; Build challenges 1.5×). Ranks run from Apprentice to Master Engineer, and 18 trophies mark milestones: lessons mastered, each level complete, the six simple machines, Gear Guru, Motion Converter, Bench Builder and XP totals. The trophy case is on the Tutorials page."],
+        ["The six simple machines and moments:", "the lever, wheel and axle and pulley lessons use the Fulcrum, Effort (F_E) and Resistance (F_R) and show the moments (τ = d × F), with balance when the clockwise and counterclockwise moments are equal. Every simple machine shows its IMA, AMA and efficiency, with a friction setting. The Principles page groups them into the lever family and the inclined plane family."],
+        ["More MechLab:", "the wheel and axle lets the effort go on the wheel (force) or the axle (speed); the screw uses threads per inch, pitch = 1 ÷ TPI and C = π d; a new IMA, AMA and efficiency lab; gear ratio shows GR = n_out ÷ n_in = d_out ÷ d_in = ω_in ÷ ω_out = τ_out ÷ τ_in; idler and compound trains explain shared shafts; belts slip under overload (on the bench too); chains turn the same way as meshed gears do not; new Bevel gears and Motion conversion lessons (rotary, linear, reciprocating, oscillating); and a Formulas tab with the whole formula sheet."],
+        ["MechLab button:", "MechLab is now only in Advanced → Simulate (and the Tutorials window's MechLab tab)."],
+        ["Tool previews:", "now appear after 3 seconds, always beside the tool and to the side of any open menu, so drop-downs never hide them. In Chisel, every brush and cut has a new preview showing a real block of clay being changed: built up, dug, smoothed, flattened, pulled, pinched, raked, masked, painted, holed, cut, sliced, hollowed and more."],
+        ["Chisel level menu:", "Easy, Pro, Lathe, Chip carve and Stained glass no longer hang over Chisel's tools. The Chisel button shows its level (EASY ▾); click it for a small menu."],
+        ["Notebook:", "the Notebook button is now at the bottom left (in the status bar) in Beginner and Advanced. Quick pictures: the 🖼 and 📋 buttons in the note box insert or paste a picture, and anything you've typed becomes its caption. Pictures can be pasted anywhere in the notebook."],
+      ]),
+      sec("New in version 2.9.9.9.16", [
+        ["MechLab:", "a new studio for learning how machines work, made for grades 7 to 10 (Advanced → MechLab, Simulate → MechLab, Beginner → Makers, and Tutorials → MechLab). 25 basic principles, each with its own live simulator: the three classes of lever, the inclined plane, wedge, wheel and axle, fixed and movable pulleys, the screw, block and tackle, gear ratio, idler gears, compound gear trains, belts and pulleys, chain and sprocket, rack and pinion, torque and speed, work and efficiency, cams, crank and slider, worm gears, four-bar linkages, planetary gears, ratchet and pawl, and compound machines. Move the sliders and watch forces, speeds, ratios and directions change, with the idea in plain words, its formula and where you meet it."],
+        ["MechLab tutorials:", "the principles as a course in four levels, Easy, Proficient, Advanced and Expert. Each lesson has steps the simulator checks as you do them, then a question; get both and the lesson is mastered (a star, kept between visits). Build challenges ask you to make a working machine on the Build bench."],
+        ["MechLab Build bench:", "put a machine together: motors and hand cranks, gears (on two layers, so a big and a small gear can share an axle), pulleys and belts (open or crossed), sprockets and chains, racks and winches with a load. Parts snap onto axles and into mesh; run it to see every axle's speed and direction, rack speeds, and whether the motor is strong enough. Gears that overlap jam, and the bench says why."],
+        ["Bring into JumpStart:", "a machine from the bench (or a principle's set-up) becomes real parts in your design, in a folder: gears from the gear library with their teeth meshing, pulleys, drums, axles and a base plate with a hole at every axle, with joints linked by the right ratios so Simulate → Motion study runs it. Then design around it."],
+        ["Project Notebook:", "a small notepad for any project (the Notebook button at the top). Type notes, use the prompts (What I did, What I learned, A problem I solved, What I'd change, Next steps), snap a picture of the view, paste or drop in pictures and attach files. Pop it out into a presentation: slides are made from your notes and pictures, with layouts and themes to pick, a present mode, and downloads as a PDF, a slideshow page or pictures. It is kept with each design, so you can jump back into JumpStart and carry on."],
+        ["Tool previews:", "in Beginner, Advanced and Chisel, rest the pointer on a tool for 4 seconds (3 from version 2.9.9.9.17) and a short animation shows what it does, with its description. Moving on closes it straight away, so it never gets in the way. Turn it off in ◐ → Help → Tool previews (on to start)."],
+        ["Makers tab:", "Advanced now has a Makers tab between Inspect and Workshop, with one menu for Bin/Box Maker, Storage from Shape, Fasteners, Hinges, Gears, Puzzlefier, Layerscape, FlexiGen, Voxel Studio, Jump Brick Builder, Flower Studio, CosForge, Helmet Maker, Neon Sign Builder and Stained Glass. Simulate uses the same menu in place of its row of maker groups, which tidies the ribbon. Puzzlifier is now spelled Puzzlefier."],
+        ["Fixed:", "on narrower windows the top bar could be wider than the window, so opening a menu near the edge slid the whole page sideways. The top bar now fits at every width."],
+      ]),
+      sec("New in version 2.9.9.9.15", [
+        ["Puzzlefier:", "turn any object into a 3D puzzle (Advanced → Advanced Modify and Simulate → Makers, and Beginner → Makers). Cut it into blocks, jigsaw columns, layers (along X, Y or Z) or wedges, choose how many pieces and turn the cuts. The pieces lock with jigsaw knobs, dovetails or pegs, with a print clearance you set, and every lock goes together the same way, so the puzzle can always be built from the bottom up. Each piece is its own body in its own color (the original is hidden, not lost); Spread apart pulls them out, and Export 3MF or STL saves them."],
+        ["Offset face, New body:", "a new Result choice makes the offset a body of its own and leaves the original alone: on faces, the slab between the face and its offset (pushed out: the added material; pulled in: the layer that would be cut away), and on a whole body, a grown or shrunk copy. Handy for skins, pads, gaskets, liners, covers and molds."],
+        ["Pipe channel:", "a hollow pipe can now be a Channel: split lengthwise down the middle with one half taken away, like a marble run or ball track. Open on top (or bottom), level with the ground even where the path climbs or drops, or on the outside or inside of the bends. Closed rings are now made exactly too."],
+      ]),
+      sec("New in version 2.9.9.9.14", [
+        ["Lattice on curved surfaces:", "a new Lattice shell choice (the default on a curved face): a solid body is hollowed to a skin you choose and the cells go through the skin only, following the surface, so a solid cylinder becomes a lattice vase or lamp shade with solid ends. A body already thin there (a tube, a shelled part) is left as it is. Cut right through is still there."],
+        ["Lattice on spheres:", "balls, domes and hollow spheres get a geodesic lattice, even all over like a football: honeycomb (hexagons with twelve pentagons), triangles, circles or a square mesh, centered where you click and turned by Direction. Every rib stays the same width right through the skin, and on a dome the cells are trimmed cleanly at the frame round its edge."],
+      ]),
+      sec("New in version 2.9.9.9.13", [
+        ["Views to 3D:", "add up to six pictures of an object (front, back, left, right, top, bottom): photos, scans or your own drawings, with or without dimensions. Each outline is traced into a sketch on the right plane (lines where it is straight, smooth curves where it bends, true circles for round holes), sized to the width, depth and height you type, or worked out from the pictures. Make the 3D object straight away, or make the sketches first, fix them with the sketch tools (the picture stays behind each one), then Build from my view sketches. The object stays linked to the sketches: change one and it follows. Advanced → Advanced Create, and Beginner → Draw."],
+        ["Freehand sketch tool (H):", "draw with a finger, Apple Pencil or other stylus, or the mouse. Smart shapes turns a nearly straight stroke into a line, a round one into a circle, a rough box into a rectangle (with its constraints) and a few straight strokes into clean lines; anything else becomes a smooth spline you can reshape by its points. Light, Medium or Strong smoothing. Strokes that start or end on a point join it. In Tablet & Pencil mode, once the pencil is used, fingers move the view."],
+        ["Freehand Router:", "cut a groove into any face, flat or curved, from any side, by drawing on it with a finger, pen or mouse. Ball (round bottom), flat or V / scalpel bit, any width and depth; the depth can stay the same, follow pen pressure, or taper from one depth to another. SMART clean-up evens out the hand and, on a flat face, makes true lines, circles and rectangles. Undo stroke, turn the view between strokes, edit it later from the timeline. Advanced → Advanced Modify, and Beginner → Shape it."],
+        ["Freeform fillet:", "a new Freeform radius type: click along the picked edges to drop radius points, then drag each one along the edge or drag its handle (or type) to set the radius there. The fillet blends smoothly from point to point, round corners and along whole tangent chains, so one edge can be thin in one place and wide in another. Spread 3 or Spread 5 places points evenly. Constant, Chord length and Variable stay as they were."],
+        ["Fillet refinements:", "when a fillet can't be made in one go, the edges that can be rounded are rounded and a note says which were left sharp and why (before, nothing was rounded); results that come out broken are caught and never kept; the radius type has a row of its own."],
+        ["Circular pattern fixes:", "copies now go around a round edge or face you click (the side of a cylinder or cone, a circular edge, a round flat face), and features on a round body find its center line by themselves, so a ring of holes on a flange that isn't at the origin lands in the right place. Origin and the object's own center are still there, and a warning shows when every copy would land on top of the original."],
+      ]),
+      sec("New in version 2.9.9.9.12", [
+        ["G-code made for each printer:", "Export G-code now writes each printer's own start, end and tool changes, under the model name its firmware and screen check (for example Snapmaker U1, Prusa MK4S, Creality K1). Before, every printer of a kind got the same generic start, and the file named the printer by JumpStart's own label, so a Snapmaker U1 said it wasn't the right machine."],
+        ["Snapmaker U1:", "Snapmaker's PRINT_START and PRINT_END, feeding, flow calibration and nozzle cleaning for each head the print uses, its tool change (lift, heat the next head, swap, prime), the layer counter, and the filaments, colours, nozzles and flow types its screen reads, written the way OrcaSlicer writes them. Checked with Snapmaker's own Moonraker file reader."],
+        ["Other printers:", "Prusa printers check the nozzle and (where the name is certain) the model with M862; MK3 printers level with G80. Voron calls PRINT_START (not START_PRINT), Creality K1 / K2 end with END_PRINT, Elegoo Centauri Carbon files carry the model line its firmware reads, and the Flashforge Adventurer 5M's G-code is centred on its bed (its 0, 0 is in the middle). Tool changers heat the next tool first, and Klipper printers get SET_VELOCITY_LIMIT instead of M201."],
+        ["Pictures and details on the printer's screen:", "the G-code carries pictures of the plate in the sizes each printer's screen shows, and the time, layers and filament per colour at the end, like OrcaSlicer. Bed sizes now match the printers' official profiles (Bambu Lab P1S / X1 250 mm tall, Voron 2.4 350 325 mm, FLSUN QQ-S 260 mm)."],
+      ]),
+      sec("New in version 2.9.9.9.11", [
+        ["Two new Beginner tutorials for the JumpStart 3D curriculum:", "Get it ready to print (Easy): build a small wall shelf, then use the 3D Print Sim like a maker: find the overhang, compare tree supports with Auto orient, set wall loops and layer height, read the time and filament, and save a 3MF project with every setting. Clearance test gauge (Proficient): a plate with five holes from 10.2 to 11.0 mm and a 10 mm peg, to find how much clearance your printer needs for parts that fit together."],
+        ["Plant marker tutorial:", "the stake now sits at Y -22, so it overlaps the sign by 2 mm and joins it (at Y -24 it only touched)."],
+      ]),
+      sec("New in version 2.9.9.9.10", [
+        ["Helmet Maker → Photos takes as many photos as you have:", "up to 24, from any angle: the front, the back, both sides, the corners in between, from above. Add several at once (or take them with the camera); each one's angle is guessed, and you set it with a tap (Front, Front-left, Left side … Top) or exactly with the Round the helmet and Camera height sliders."],
+        ["A more accurate helmet:", "the photos together carve the helmet's shape (everything that looks right from every photo), and between them each slice is filled in smoothly from how far the helmet reaches in each photo, so it's round where the helmet is round and flat or pointed where the photos say so. In tests against a known helmet shape, eight photos round it came out about 40% closer than front, side and back alone (within 1.5% of its height), and twelve with some from above within 1.2%."],
+        ["Auto-align and matching:", "photos from above are lined up and sized to what the others agree on, and a side photo marked as the wrong side is turned round. Same on both sides (on by default) counts each photo mirrored too, so one side photo covers both sides. Forgiving sets how far out a photo must be before it trims the helmet. After building, each photo shows how well it matches; a low match means its angle or cut-out needs a look."],
+        ["Auto trace is more accurate:", "outlines are placed where the picture's edge really is, to a fraction of a pixel, instead of on the pixel steps (about three times closer on curves), and the picture is read bigger (up to 1400 pixels at High detail)."],
+        ["Auto trace → Each colour:", "a logo or drawing with several colours is traced colour by colour (2 to 8 colours): each colour's shapes become their own outlines, ready to extrude to different heights or print in different filaments; the background colour is left out."],
+      ]),
+      sec("New in version 2.9.9.9.9", [
+        ["3D Print Sim works like Orca Slicer:", "Save project (.3mf) keeps the plate as it prints (objects turned, scaled, moved and copied), every filament, the colour painting and every setting. Open it again here and it comes back exactly as you left it, brush strokes and all; open it in Orca Slicer or Bambu Studio and it has the objects, the painting and the settings under Orca's own names (layer height, walls, infill, supports, brim, seam, ironing and the rest)."],
+        ["Export plate as STL:", "everything on the plate as one STL, placed as it prints. (STL has no colours or settings: save the project for those.)"],
+        ["Opening a slicer project:", "3MF projects from Orca Slicer and Bambu Studio now bring their settings into the sim as well as their models and colours."],
+        ["More Orca settings, in the same tabs:", "Quality: first layer height, seam position (Aligned, Nearest, Back, Random), ironing (type, flow, line spacing, speed) and wall generator. Strength: thin walls, top and bottom surface patterns, one wall on top. Support: top Z distance and raft. Others: skirt loops, distance and height, brim type (Auto, Mouse ear, Outer only, No brim), brim width and gap, plate type, print sequence, spiral vase and fuzzy skin."],
+        ["In the G-code too:", "first layer height, seam position, ironing (;TYPE:Ironing), brims with mouse ears, skirt distance and height, and spiral vase (one wall climbing smoothly, no seam) are printed, timed and shown; the file ends with Orca's CONFIG_BLOCK of settings. Settings the sim can't draw are saved for Orca and say so."],
+      ]),
+      sec("New in version 2.9.9.9.8", [
+        ["3D Print Sim: Open STL / 3MF:", "open model files straight into the sim to slice them, like a slicer, without adding them to your design (or drop them on the view). Several STL files are set out side by side. 3MF projects from Bambu Studio, Orca Slicer and PrusaSlicer keep their objects, their filament colours, each part's filament and their colour painting; plain 3MF files keep their colours. Back to my design returns to your own model."],
+        ["Paint can:", "pour a filament over the area you click: it spreads over everything of that colour and stops exactly at other colours, even half way across a triangle. Outline a detail (an eye, a stripe, a logo) with the Brush, then pour inside it. It can also stop at sharp edges."],
+        ["A more precise brush:", "Circle (now the default) paints only the surfaces facing you, so it no longer bleeds through ears, fins and thin walls; Sphere still paints right through. Sizes go down to 0.2 mm, and Alt + scroll changes the size as you paint."],
+        ["Smart fill for rounded shapes:", "it stops at other colours, and can measure the angle from the spot you click so it stays on one side of an organic shape instead of running all the way round."],
+        ["Painting is easier to fix:", "Ctrl+Z (or Undo) takes back the last stroke or fill, and Pick colour (or Ctrl-click) picks up the filament already on the model."],
+      ]),
+      sec("New in version 2.9.9.9.7", [
+        ["All 40 new tutorials checked step by step:", "each one was followed through in the app, exactly as written, and every step that can tick itself does. Steps that didn't match the app were rewritten: Beginner's Fillet, Shell, Hinge, Mirror and Pattern are found under their menus (Shape it ▾, Arrange ▾), Shell uses Type: Openings, text becomes a hole with the Hole button, the Line tool draws one line at a time, and Extrude from a sketch picks the shape for you."],
+        ["Some projects changed so they work for real:", "a Lighthouse (Paraboloid and a ring of window holes) instead of a second rocket, a Flower pot with a rolled lip, a Hollow egg (Chisel's Hollow keeps the inside closed), a Hex charm (Chisel's Sketch draws rectangles, circles and polygons) and a Fidget capsule (Expandable needs fewer rings on a small shape). The tablet stand's plane angle, the Advanced primitive sizes (Width, Depth, Height), the gear settings, the porch (drag its outline), the stairs (start on Level 1) and the roofs (Cover the whole level) now match the app."],
+        ["Pipe:", "the Start from the other end option now appears as soon as you set Distance below 1."],
+      ]),
+      sec("New in version 2.9.9.9.6", [
+        ["40 new tutorials:", "ten more in each section (Beginner, Advanced, Chisel and Architect), each built round tools the others didn't teach: the Pyramid, Gem, Arrow, Round roof and Paraboloid, Mirror, Copy and Paste, Fillet, Shell, Measure and Lock, Sketch and Extrude, the Hinge maker; Pipe and Sweep round bodies, Gears, Quick Hinge, Plane at angle, Offset face, Pattern on face, Split face and Appearance, Torus and 3D text; the polyhedron dice, Bunny, Fish, Tentacle and Cyclops aliens, Hollow, Sketch, Expandable, Torus knot and the Head; Floor hole, Stairs, Railing, Porch, Furniture, the Staging camera, Finishes, the Wall tool, Floor plan drawings and an island in the Landscape."],
+        ["Pipe, like Fusion 360:", "Chain selection (one click takes the sketch curves, or the body edges that run on smoothly from the one clicked), click a face to run round its whole outer edge, Distance to go only part of the way (and from either end), and Section thickness for hollow pipes."],
+        ["Around a body:", "Pipe and Sweep can follow any body's outline at the height you click, pushed out or in with Offset: rims, bands, bumpers and grips round mugs, bowls and odd shapes."],
+        ["Sweep along nearly anything:", "click a face for its outline, take whole chains of edges in one click, and Snap the profile to the path so a profile drawn anywhere jumps to the start of the path, square to it. When the geometry engine can't sweep a tight or wobbly path, the sweep is now built another way instead of failing."],
+      ]),
+      sec("New in version 2.9.9.9.5", [
+        ["3D Print Sim: color painting like Orca Slicer 2.5:", "new Brush (pick the size), Smart fill (fills a surface up to a sharp edge), Height range (a band all the way round, great for stripes), as well as Faces, Whole body and Erase. Hold Shift to erase with any tool. Paint stays on the part when you turn, scale or copy it, and the layer preview, filament use, changes and G-code follow it."],
+        ["Mixed filaments:", "blend new colors from the filaments you have loaded, as in Orca Slicer 2.5. Pick two or three filaments and a ratio (or a gradient from bottom to top); the mix gets its own F number to paint or print with, and prints as its filaments in alternating layers. Recommended mixes and Decompose color (the closest mix to any color) help you choose."],
+        ["Auto color mix:", "one click matches every body's color to the filaments loaded in the printer, and makes a mix when none is close (on a two-nozzle printer, a purple part becomes a red and blue mix)."],
+        ["Process > Multimaterial:", "filament for walls, sparse infill and solid infill (Default prints with the object's own filament, as in Orca 2.5), prime tower on or off and its width, a flush multiplier and the table of flushing volumes between your filaments."],
+      ]),
+      sec("New in version 2.9.9.9.3", [
+        ["Extrude picks exactly the face you click:", "its outline now comes from that face's own edges (and, if those don't close it exactly, from the face itself), not from every edge that happens to lie in the same plane, which made wrong or oversized outlines on designs with many cuts. A flat face left in pieces by earlier cuts or joins, with no edge you can see between them, is picked whole, like Fusion 360."],
+        ["Faces win over hidden sketches:", "a sketch profile behind a body (say a sketch on the bottom face, seen from above) no longer takes the click from the face in front of it. A visible sketch lying right on a face is still picked first, as in Fusion 360."],
+        ["The view stays put:", "clicking a face or profile in Extrude no longer tilts the camera, so your next click lands where you aimed. (It still tilts once when Extrude opens on a sketch you're looking straight down on.)"],
+        ["Checked on a real design:", "on a real jig design with 20 sketches and 17 cuts, every visible flat face from six views (72 clicks) picks the right face, up from 21; faces pushed in 1 mm remove exactly their area."],
+      ]),
+      sec("New in version 2.9.9.9.2", [
+        ["Extrude and Sketch on faces, like Fusion 360 and Inventor:", "click a flat face of a body (it turns blue), then press E to push or pull it straight away, or S to start a sketch on it."],
+        ["Press and drag:", "in Extrude, press on a flat face (or a sketch profile) and drag: it pulls out or pushes in as you move, no hunting for the arrow. A click without dragging just picks it. The arrow is bolder, easier to grab along its whole length, and stands out even before you've dragged."],
+        ["Several faces at once:", "click more faces of the same body on the same plane to add them (they all move together); click a picked face again to drop it. Clicking another body's face picks that one instead. Extruding up to a face is now only in Extent → To object, so a click never changes the extent by surprise."],
+        ["Quicker sketching:", "snapping is worked out once per change instead of on every pointer move, crossings are found without testing every line against every other, and the sketch redraws only what follows the pointer. In a sketch with 2,500 lines, moving the Line tool went from almost a second per move to under a millisecond. Very big sketches show constraint badges only for what's selected."],
+        ["Snappier picking:", "faces under the pointer are found without re-reading every body's recipe on each move, and Create sketch only redraws its highlight when the face under the pointer changes."],
+      ]),
+      sec("New in version 2.9.9.9.1", [
+        ["Flower Studio, in pieces: everything snaps together.", "Stems and leaves are flat strips with a springy two-prong fork at each end that clicks through a slot (0.2 mm fit). Heads sit on a flat star and snap onto their stem; petal layers slide sideways onto the head's neck and a lip holds them. Stands and holders print upside down, the basket handle snaps into the rim."],
+        ["No supports in pieces:", "every piece lies on a flat side and nothing hangs out more than 45 degrees (only short bridges over slots), so pieces print faster and cleaner. Stems lean at most 30 degrees and are spaced so each goes in on its own."],
+        ["Miniature trees:", "a new tab in Flower Studio for model scenery and tabletop games: 22 trees (oak, maple, birch, beech, elm, willow, baobab, pine, spruce, fir, cedar, cypress, cherry blossom, apple, orange, palm, bushes, topiary, dead, spooky, crystal and a giant mushroom), lifelike or mechanical, in all four seasons, at 28 mm, 32 mm, 15 mm, 6 mm, OO, HO and N scales or any size, on round, square, hex or rocky bases. Make one tree or a grove."],
+        ["Trees in pieces:", "the trunk stands on its base with branches leaning no more than 45 degrees; flat foliage layers (or conifer tiers and palm fronds) snap onto necks on the branches. No supports. Export as 3MF or STL with PDF instructions, or send to the 3D Print Sim."],
+      ]),
+      sec("New in version 2.9.9.9", [
+        ["Assembly instructions (PDF):", "Flower Studio now saves a PDF with every 3MF export (and puts one in the STL .zip): what you'll need and the filament colours, how to print it, and each step with a picture of the flower or arrangement so far. There's also an Assembly instructions button."],
+        ["Petals are always one piece:", "every petal is now one closed solid. A mechanical petal's rib and studs are part of its surface, and a snap-in petal and its tab are one shape (mechanical ones get two rivet holes), so a slicer can't split them into little parts. Checked on all 1,120 petal shapes."],
+        ["3MF files load as whole pieces:", "each printable piece is one object made of its coloured parts (a whole flower is one object), so nothing comes apart when you move it in the slicer."],
+        ["About:", "the lists of what's new show in full again."],
+      ]),
+      sec("New in version 2.9.9.8", [
+        ["Flower Studio, snap-in petals:", "each petal prints flat (1.6 mm, no supports) with a two-prong tab; the flower's hub is a crown of slotted panels. Push a tab into its slot (0.2 mm bigger all round) until it clicks. Print petals in any colours, or replace one that breaks. Checked on every flower that can take them: each petal clears the hub and its neighbours."],
+        ["Flower Studio, wreaths:", "choose Wreath as the container (or an Autumn, Spring or Robot wreath idea): a flat ring that prints lying down with a loop to hang it by, flowers snug on the ring and greenery lying along it, as a full ring or a crescent. In pieces, the ring has a socket for every stem and the flowers are spaced (and sized) so none touch as you push them in."],
+      ]),
+      sec("New in version 2.9.9.7", [
+        ["Flower Studio → Print & export:", "print a flower (or a whole arrangement) whole, or in pieces that push together. Pieces lie flat on the plate the way they print best; stems have 3 mm pegs that go into sockets 0.2 mm bigger all round. Arrangements get a holder that drops into the container, with a socket for every stem."],
+        "Export flowers as 3MF (each part in its own colour) or STL (one file, or one per piece in a .zip with how to put it together), or send them straight to the 3D Print Sim.",
+        ["Hinged petals really swing now:", "the hinges were remade and checked flower by flower: 0.4 mm round every pin and knuckle, 0.5 mm between petals, nothing touching the hub. Every hinged petal swings at least 12° (most 25–60°)."],
+        ["3D Print Sim:", "right on the Beginner toolbar. New printers: Prusa i3 MK3, MK3S, MK3S+, MK3.5, MK3.5S, MK3.9 and MK3.9S, and the FLSUN QQ-S / QQ-S Pro delta (round bed, G-code from the bed's centre)."],
+        ["3D Print Sim:", "shells that overlap inside one part are joined into one solid (like Orca Slicer) instead of leaving gaps or walls inside."],
+      ]),
+      sec("New in version 2.9.9.6", [
+        ["Search tools finds everything now:", "every Beginner menu item, the Chisel action figure builder, Flower Studio's flowers, print sim settings and the maker tools."],
+        ["3D Print Sim follows Orca Slicer 2.5.1:", "sparse infill patterns (rectilinear, aligned, grid, triangles, cross hatch), the sparse infill smooth factor, and Space opens tool search."],
+        ["New printer:", "Bambu Lab H3C with its 9-tool Swaptek changer (tool 9 takes 2.85 mm TPU)."],
+        ["A tidier Beginner toolbar:", "similar tools sit in Draw, Arrange, Shape it, Check and Makers drop-down menus. Lattice and Expandable are now in Beginner too."],
+        ["Flower Studio (Makers menu):", "62 flowers, realistic or mechanical, with fixed, hinged (print-in-place) or flexible petals, a bloom animation, and arrangements in vases and pots."],
+        ["Sketch:", "the line tool draws one line, then stops. Press L again for the next one."],
+        ["9 new project tutorials (25-35 min) for ages 7 to 13+:", "tic-tac-toe, rubber-band racer, bobble-head robot, Ferris wheel, stretchy ghost, honeycomb lantern, flower pot, robot bouquet and a basketball catapult."],
+      ]),
+      sec("New in version 2.9.9.5", [
+        ["Smoother Expandable rings:", "the rings' surfaces are cleaned up: the outside of each ring now sits exactly on the original shape's surface (so a sphere stays a smooth sphere), the inside surfaces are smoothed and put back on their true positions, and stray specks from the shape's mesh are removed. The cut edges, lips and tabs come out clean instead of jagged."],
+      ]),
+      sec("New in version 2.9.9.4", [
+        ["Patterns and lattices on curved faces:", "Pattern on face and Lattice now work on curved faces as well as flat ones: the sides of cylinders, tubes and cones, spheres and domes, fillets and freeform surfaces. The shapes follow the surface and wrap all the way round with no seam (the cell size is nudged so a whole number fits round). Turn the side of a tube into a honeycomb, circle or screen-mesh lattice, or raise hexagons on a sphere. Ribs and “lines between” stay for flat faces."],
+      ]),
+      sec("New in version 2.9.9.3", [
+        ["Expandable fidget toys:", "the Expandable tool has new Motion choices: Slide, Twist (tabs on each ring run in spiral grooves in the next, so the rings screw out as you pull; set the twist per ring and the number of tabs) and Slide & spin (every ring also spins freely all the way round, like fidget rings)."],
+        ["Parts that come apart:", "choose Stay together, Snap apart (a small ridge stops the rings; pull harder and they pop past it, and push back together the same way) or Come apart freely (the rings slide or unscrew right off)."],
+        ["Fidget styles and more settings:", "one-click styles (Classic stretch, Slanted bands, Twist fidget, Spinner rings, Snap apart, Unscrew apart) and Ring heights (even, or taller toward the wide end). The simulation shows the twisting and spinning, and for rings that come apart the slider goes past 100% to take them apart."],
+      ]),
+      sec("New in version 2.9.9.2", [
+        ["Search tools:", "a Search tools button in the top bar (or Ctrl+K / Cmd+K, or / when you aren't typing). Type what you want to do, like fillet, round edges, honeycomb, helmet or stretch, and press Enter to start the tool. It finds every tool in Advanced (Design, 3D Print Sim and Simulate), Beginner, Architect and Chisel's brushes and tools, and switches mode or workspace for you."],
+        ["Expandable:", "Advanced → Modify → Advanced Modify → Expandable (and the Expandable tool in Chisel, Easy and Pro) turns a solid into a hollow stack of rings that slide out of each other and catch, printed in one piece, like the expandable ghosts. Choose the rings, wall, clearance, how far they stretch, tilted cuts for slanted bands, and an open or closed bottom. Its window plays a simulation of the rings stretching out and folding back (Play, a slider to stretch it by hand, and a cut-away view that shows the lips and feet), then adds the rings to the design."],
+        ["Lattice:", "Advanced → Modify → Advanced Modify → Lattice turns a solid body into a honeycomb, triangle, circle or screen-mesh lattice right through it, inside a solid frame. Set the cell size, rib width, frame width, direction and whether cells are trimmed at the frame or only whole cells are kept. It stays editable in the timeline."],
+        ["32 new helmets:", "the Helmet Maker has two new libraries inspired by today's popular cosplay builds (all original designs): Space explorers (16, from EVA and exploration helmets to void marines, knights and miners) and Future military (16, from drop troopers and recon to heavy siege and medic helmets), with six new visor shapes: Narrow V, Hexagon, Triangle, Twin lenses, Split slits, and Slit and grille."],
+      ]),
+      sec("New in version 2.9.9.1", [
+        ["Honeycomb cells that lock together:", "separate honeycomb cells (Bin & Box Maker → Honeycomb → Separate cells) now join with Dovetail slides (rails on three sides slide into grooves on the next cell from the open end and stop flush) or Pegs (two pegs on three sides press into holes in the next cell), as well as Screw holes. The walls get thick enough to hold the grooves or holes, and Fit clearance sets how tight they are."],
+      ]),
+      sec("New in version 2.9.9", [
+        ["Bin & Box Maker styles always show:", "the Style choices are a grid of buttons that wraps onto more rows, so Carousel, Round drawers, Swivel trays and Honeycomb are never cut off in a narrow window or on a phone or tablet."],
+      ]),
+      sec("New in version 2.9.8.9.9", [
+        ["Chamfer by angle:", "Chamfer now has three types: Equal distance, Distance and angle (type the angle in degrees; 45° is the same as equal), and Two distances. The distance runs along the upper face at each edge; Flip measures it from the other face."],
+        ["Bin & Box Maker → Carousel:", "wedge bins round a centre cup on a round tray, with hand holes, and a base the tray spins on."],
+        ["Bin & Box Maker → Round drawers:", "round cases that stack (each one's foot sits in the case below), each with a curved drawer whose front is part of the cylinder and a round finger hole, and a top to close the stack."],
+        ["Bin & Box Maker → Swivel trays:", "a tower of D-shaped trays that swing out of the front on a rod at the front-left corner, in a case with a rounded back, with a label panel on each tray."],
+        ["Bin & Box Maker → Honeycomb:", "hexagon cells as honeycomb shelves lying on their side (open at the front) or upright cups, in one piece or as separate cells with a hole in each side to join them."],
+        ["Storage from Shape:", "turn any solid into storage that keeps its outside: stacked bins that lock together with a lip (the top piece can be a lid, or open), or a case with shelves and drawers that pull out of the front, each drawer's front being the shape's own front with a finger hole. In Advanced (Simulate → Makers) and Beginner (Shape Storage)."],
+      ]),
       sec("New in version 2.9.8.9.8", [
         ["Layerscape → 3D building kit → From my design:", "turn your own JumpStart 3D design into a building kit. Boxes become buildings with walls and a roof, cylinders and prisms become round towers, a cone or pyramid on top becomes a spire and a roof shape on top a pitched roof; anything else (a dome, a wedge, text...) is cut as stacked layers in wood or folded as a low-poly shell in card. It uses the selected objects, or all that are shown."],
         ["Looks:", "print it in each object's own colour, or as a stone castle, a brick town, modern glass or a cottage, with or without windows and a door, in wood (tabs, slots and living hinges) or card (fold and glue)."],
@@ -1303,7 +1572,7 @@ app.showShortcuts = function () {
     el("header", {}, el("h2", {}, "Keyboard shortcuts"), el("button", { class: "xbtn", "aria-label": "Close", html: ICON.close, onclick: () => back.remove() })),
     el("div", { class: "mbody keys-grid" },
       rows("Sketching (both modes)", [["L", "Line"], ["R", "Rectangle (last type used; ▾ for 2-point, 3-point, center)"], ["C", "Circle"], ["A", "Arc"], ["P", "Polygon"], ["Shift T", "Text"], ["Enter / dbl-click", "Finish a spline"], ["T", "Trim"], ["D", "Dimension"], ["X", "Construction line"], ["S", "Select"], ["E", "Finish and extrude"], ["Tab", "Next typed value"], ["Esc", "Stop / finish sketch"]]),
-      rows("Advanced", [["L R C", "Start a sketch with that tool"], ["Arrows", "Nudge the selection, the way it looks on screen (Ctrl ↑↓: up / down)"], ["S", "Create sketch"], ["E", "Extrude"], ["Shift R", "Revolve"], ["Q", "Offset face (press pull)"], ["H", "Hole"], ["F", "Fillet"], ["Shift C", "Chamfer"], ["M", "Move / copy"], ["A", "Align"], ["P", "Pattern"], ["B", "Combine"], ["T", "Texture"], ["I", "Measure"], ["Shift F", "Fit all"], ["Drag right / left", "Window / crossing select"]]),
+      rows("Advanced", [["L R C", "Start a sketch with that tool"], ["Arrows", "Nudge the selection, the way it looks on screen (Ctrl ↑↓: up / down)"], ["S", "Create sketch (on the face you clicked, if any)"], ["E", "Extrude (pushes or pulls the face you clicked, if any)"], ["Press + drag a face", "In Extrude: pull it out or push it in"], ["Shift R", "Revolve"], ["Q", "Offset face (press pull)"], ["H", "Hole"], ["F", "Fillet"], ["Shift C", "Chamfer"], ["M", "Move / copy"], ["A", "Align"], ["P", "Pattern"], ["B", "Combine"], ["T", "Texture"], ["I", "Measure"], ["Shift F", "Fit all"], ["Drag right / left", "Window / crossing select"]]),
       rows("Beginner", [["L R C", "Sketch a line, rectangle or circle"], ["E", "Extrude"], ["A", "Align"], ["P", "Pattern"], ["M", "Mirror"], ["H", "Make hole"], ["S", "Make solid"], ["D", "Drop to workplane"], ["T", "Texture"], ["F", "Fit all"], ["Arrows", "Nudge by the snap step, the way it looks on screen (Shift ×10, Alt finer)"], ["Alt while dragging", "Move freely: no grid, objects or faces for a moment"], ["Ctrl ↑↓", "Lift / lower by the snap step"], [", .", "Turn 1° after a rotation arc (Shift 15°)"], ["Ctrl G", "Group (Shift: ungroup)"], ["Ctrl D", "Duplicate"], ["Tab", "Type sizes on the selected shape (Shift Tab: back)"], ["I", "Measure"]]),
       rows("Architect", [["W", "Wall (click each corner)"], ["R", "Room (drag corner to corner)"], ["E", "Raise walls"], ["D", "Door"], ["N", "Window"], ["O", "Roof"], ["G", "Floor"], ["T", "Finishes (textures, colours, patterns)"], ["L", "Landscape (ground, water, plants)"], ["S", "Simulate (weather, flood test)"], ["Arrows", "Nudge the selected roof, door or window"], ["V", "Select"], ["0-9 Enter", "While drawing a wall: type its exact length (12' 6\" or 3600)"], ["Enter", "Finish the walls you are drawing"], ["Shift", "Draw at any angle"], ["Alt", "Turn snapping off for a moment"], ["P", "Plan view / 3D"], ["X", "See-through on or off"], ["Delete", "Delete the selection"], ["Esc", "Stop drawing, back to Select"]]),
       rows("Chisel (Pro)", [["D", "Standard brush"], ["C", "Clay"], ["S", "Smooth"], ["T", "Flatten"], ["G", "Move brush"], ["N", "Snakehook"], ["Q", "Mask"], ["J", "Paint"], ["M", "Select & move"], ["[ ]", "Brush size"], ["Shift drag", "Smooth"], ["Alt drag", "Invert brush"], ["Ctrl drag", "Mask"], ["X", "Mirror X"], ["F", "Frame"], ["Drag right / left", "Window / crossing select (Select & move)"], ["Tab", "Type sizes (Select & move)"], ["R C P", "Rectangle, circle, polygon (Sketch)"], ["E", "Extrude the sketch"], ["Esc", "Cancel the shape / sketch"]]),
@@ -1343,6 +1612,8 @@ app.onShapeClosed = function (skId, regionKeys) {
 app.select = function (ids) {
   app.sel = [...new Set(ids)];
   app.pivot && app.pivot.selection(app.sel); // jumpstart-3d: pivot. a different set of bodies starts from its middle again
+  // (a face picked with the last click: forgotten when the selection changes)
+  if (app.selFace) { app.selFace = null; app.scene.state.faces = new Map(); }
   app.scene.setSelected(app.sel);
   app.refreshUI("select");
 };
@@ -1357,14 +1628,24 @@ app.fit = function () {
 app.undo = function () {
   if (app.mode === "chisel") { app.chisel.undo(); return; }
   if (app.simLock) { app.toast("Undo is off in the 3D Print Sim: it doesn't change your design."); return; }
-  if (app.command) app.command.cancel();
+  // one press, one step: with a tool open, Undo first closes the tool (dropping its preview);
+  // the next press undoes the last step (doing both at once took two steps back)
+  if (app.command) {
+    const name = (document.querySelector("#cmd header h4")?.textContent || "the tool").trim();
+    app.command.cancel();
+    if (store.preview) store.setPreview(null);
+    const top = store.undoStack[store.undoStack.length - 1];
+    app.toast(`Closed ${name}.` + (top ? ` Undo again to undo ${top.label.toLowerCase()}.` : ""));
+    return;
+  }
+  if (store.preview) { store.setPreview(null); return; }
   const l = store.undo();
   if (l) app.toast("Undid " + l.toLowerCase());
 };
 app.redo = function () {
   if (app.mode === "chisel") { app.chisel.redo(); return; }
   if (app.simLock) return;
-  if (app.command) app.command.cancel();
+  if (app.command) { app.command.cancel(); if (store.preview) store.setPreview(null); return; }
   const l = store.redo();
   if (l) app.toast("Redid " + l.toLowerCase());
 };
@@ -1471,9 +1752,10 @@ app.sketchHint = function () {
   const t = app.sketcher.tool, st = app.sketcher.state;
   const typing = " Type a number to set it exactly, Tab for the next value.";
   return {
-    line: st ? "Click the next point. Click the start point to close, Esc to stop." + typing : "Click to start a line.",
+    line: st ? "Click where the line ends (or type its length and angle)." + typing + " Then press L for the next line." : "Click to start a line.",
     rect: st ? "Click the opposite corner." + typing : "Click the first corner.",
     rectc: st ? "Click a corner." + typing : "Click the center.",
+    freehand: app.vp.touchMode ? "Draw with your finger or pen. Smart shapes turns a straight stroke into a line, a round one into a circle, a rough box into a rectangle; other strokes become smooth curves you can reshape by their points. Start or stop on a point to join it." : "Drag to draw. Smart shapes turns a straight stroke into a line, a round one into a circle, a rough box into a rectangle; other strokes become smooth curves you can reshape by their points. Start or stop on a point to join it.",
     spline: st ? `Click more points (${st.fit ? st.fit.length : 1} so far). Click the first point to close it; double-click, Enter or Esc to finish.` : "Click the first point of the spline.",
     rect3: st ? (st.step === 1 ? "Click the end of the first side." + typing : "Click to set the width." + typing) : "Click the first corner.",
     circle: st ? "Click to set the size." + typing : "Click the center.",
@@ -1632,7 +1914,7 @@ function onKey(e) {
     if (e.key === "Enter") { if (app.sketcher.state) app.sketcher.commitTyped(); else app.exitSketch(); return; }
     if (e.key === "Delete" || e.key === "Backspace") { app.sketcher.deleteSelection(); e.preventDefault(); return; }
     if (/^Arrow/.test(e.key) && !mod && app.sketcher.nudge(e)) { e.preventDefault(); return; }
-    const map = { l: "line", r: "rect*", c: "circle", a: "arc3", p: "polygon", t: "trim", d: "dim", s: "select" };
+    const map = { l: "line", r: "rect*", c: "circle", a: "arc3", p: "polygon", h: "freehand", t: "trim", d: "dim", s: "select" };
     if (!mod && (k === "e" || k === "q")) { e.preventDefault(); app.quickExtrude(); return; }
     if (!mod && e.shiftKey && k === "t") { app.sketcher.setTool("text"); return; }
     if (!mod && map[k]) { app.sketcher.setTool(map[k]); return; }
