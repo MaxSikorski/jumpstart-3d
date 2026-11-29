@@ -1887,7 +1887,7 @@ function rememberFillReport(key, report) {
 const fillKey = (node) => stableKey(node) + qualityKey(node);
 // The report of every Fill openings feature of a built body, on both routes (OpenCascade and Manifold).
 function attachFillReports(node, mesh) {
-  for (const [i, mod] of (node.mods || []).entries()) if (mod.t === "fillopen") {
+  for (const [i, mod] of (node.mods || []).entries()) if (mod.t === "fillopen" && !NOTES.includes("ℹskip:" + (mod.id || ""))) { // jumpstart-3d: skipped steps must not get reports
     const prefix = { ...node, mods: node.mods.slice(0, i + 1) }, key = fillKey(prefix);
     let report = fillReports.get(key);
     if (!report) {

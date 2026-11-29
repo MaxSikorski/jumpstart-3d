@@ -38,16 +38,22 @@ export function cleanSimMetadata(js, triangleCounts = [], choices = {}) {
     const ops = [];
     for (const op of Array.isArray(p.ops) ? p.ops : []) {
       if (!op || !slot(op.s)) continue;
-      if (op.k === 'ball' && vec(op.p) && Number.isFinite(op.r) && op.r > 0 && (!op.v || vec(op.v))) ops.push(op);
-      else if (op.k === 'band' && vec(op.n) && [op.o, op.z0, op.z1].every(Number.isFinite)) ops.push(op);
-      else if ((op.k === 'tris' || op.k === 'fill') && Array.isArray(op.t) && op.t.every(tri) && (op.k !== 'fill' || slot(op.keep))) {
-        const clean = { ...op }, triangles = new Set(op.t);
-        if (op.k === 'fill' && Array.isArray(op.sub)) clean.sub = op.sub.filter((v) => {
-          if (!Array.isArray(v) || !tri(v[0]) || !triangles.has(v[0]) || !Number.isInteger(v[1]) || v[1] < 1 || v[1] > 64 || !Array.isArray(v[2])) return false;
-          const size = 2 * v[1] * v[1];
-          if (size > budget || !v[2].every((q) => Number.isInteger(q) && q >= 0 && q < size)) return false;
-          budget -= size; return true;
-        }); else delete clean.sub;
+      if (op.k === 'ball' && vec(op.p) && Number.isFinite(op.r) && op.r > 0 && (op.v == null || vec(op.v))) ops.push({ k: op.k, s: op.s, p: op.p.slice(), r: op.r, ...(op.v != null ? { v: op.v.slice() } : {}) });
+      else if (op.k === 'band' && vec(op.n) && [op.o, op.z0, op.z1].every(Number.isFinite)) ops.push({ k: op.k, s: op.s, n: op.n.slice(), o: op.o, z0: op.z0, z1: op.z1 });
+      else if ((op.k === 'tris' || op.k === 'fill') && Array.isArray(op.t) && op.t.length <= count && op.t.every(tri) && (op.k !== 'fill' || slot(op.keep))) {
+        const clean = { k: op.k, s: op.s, t: op.t.slice(), ...(op.k === 'fill' ? { keep: op.keep } : {}) }, triangles = new Set(op.t);
+        if (op.k === 'fill' && op.sub != null) {
+          if (!Array.isArray(op.sub) || op.sub.length > count) continue;
+          clean.sub = []; let valid = true, used = 0;
+          for (const v of op.sub) {
+            if (!Array.isArray(v) || v.length !== 3 || !tri(v[0]) || !triangles.has(v[0]) || !Number.isInteger(v[1]) || v[1] < 1 || v[1] > 64 || !Array.isArray(v[2])) { valid = false; break; }
+            const size = 2 * v[1] * v[1];
+            if (v[2].length > size || !v[2].every((q) => Number.isInteger(q) && q >= 0 && q < size) || used + size > budget) { valid = false; break; }
+            used += size; clean.sub.push([v[0], v[1], v[2].slice()]);
+          }
+          if (!valid) continue;
+          budget -= used;
+        }
         ops.push(clean);
       }
     }

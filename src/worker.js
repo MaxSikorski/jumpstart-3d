@@ -114,6 +114,7 @@ self.onmessage = async (ev) => {
       // Puzzlefier: cut the shape into pieces (kept for the piece bodies) and say how many
       await ready;
       await fontsReady();
+      await manifoldReady(); // jumpstart-3d: Manifold, as the other geometry requests
       self.postMessage({ type: "puzzleInfo", req: msg.req, results: puzzleInfo(msg.node) });
     } else if (msg.type === "asset") {
       setAsset(msg.id, msg.kind, new Uint8Array(msg.bytes));

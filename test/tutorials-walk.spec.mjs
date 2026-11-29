@@ -599,7 +599,7 @@ for (const face of ["original", "simple"]) {
         expect(await showMe()).toBe("for:bb-layerscape");
         await page.click('#simple-more button[data-for="bb-layerscape"]');
       }
-      else await openMenuFor(page, "#bb-layerscape"); await page.click("#bb-layerscape");
+      else { await openMenuFor(page, "#bb-layerscape"); await page.click("#bb-layerscape"); }
       const frame = page.frameLocator("#layerscape iframe");
       await expect.poll(() => frame.locator("body").evaluate(() => !!window.__layerscapeReady), { timeout: 120_000 }).toBe(true);
       await frame.locator('#lsMode [data-mode="puzzle"]').click();

@@ -16,9 +16,10 @@ test('unsafe game fields are neutralised', () => {
   assert.equal(game.entities[0].color, ''); assert.equal(game.entities[0].sx, 1); assert.equal(game.entities[0].b.key.color, 'gold'); assert.equal(game.entities[0].b.enemy.speed, 1.5);
 });
 
-test('entities without IDs survive for the editor to assign them', () => {
-  const game = { entities: [{ asset: 'hero' }, { id: '', asset: 'hero' }] };
-  cleanGame(game); assert.equal(game.entities.length, 2);
+test('missing entity IDs are unique and valid', () => {
+  const game = { entities: [{ asset: 'hero' }, { id: null, asset: 'hero' }, { id: '', asset: 'hero' }, { id: '<bad>', asset: 'hero' }] };
+  cleanGame(game); assert.equal(game.entities.length, 3);
+  const ids = game.entities.map(e => e.id); assert.equal(new Set(ids).size, 3); assert.ok(ids.every(id => /^[\w-]{1,40}$/.test(id)));
 });
 
 test('rules, image sizes, skeletons and clips are validated', () => {

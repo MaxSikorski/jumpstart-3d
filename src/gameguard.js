@@ -1,6 +1,6 @@
 // Clean games before their values reach the editor or player.
 import { isSafeMediaSrc } from "./safeurl.js";
-import { BEHAVIOURS, WIN_RULES, SKIES, GROUNDS, MUSIC, CAMERAS, WEATHER } from "./gameruntime.js";
+import { BEHAVIOURS, WIN_RULES, SKIES, GROUNDS, MUSIC, CAMERAS, WEATHER, newId } from "./gameruntime.js";
 
 const obj = (v) => v && typeof v === "object" && !Array.isArray(v);
 const id = (v) => typeof v === "string" && /^[\w-]{1,40}$/.test(v);
@@ -72,8 +72,10 @@ export function cleanGame(game) {
     if (a.size && (!Array.isArray(a.size) || a.size.length !== 3 || !a.size.every((v) => typeof v === 'number' && Number.isFinite(v)))) a.size = [1, 1, 1];
     if (a.name != null && typeof a.name !== 'string') a.name = '';
   }
+  const entityIds = new Set((Array.isArray(game.entities) ? game.entities : []).filter(obj).map((e) => e.id).filter(id));
   if (Array.isArray(game.entities)) game.entities = game.entities.filter((e) => {
-    if (!obj(e) || (e.id !== undefined && e.id !== "" && !id(e.id)) || typeof e.asset !== 'string' || !(id(e.asset) || (e.asset.startsWith('mine:') && id(e.asset.slice(5)) && Object.hasOwn(game.assets, e.asset.slice(5))))) return false;
+    if (!obj(e) || (e.id != null && e.id !== "" && !id(e.id)) || typeof e.asset !== 'string' || !(id(e.asset) || (e.asset.startsWith('mine:') && id(e.asset.slice(5)) && Object.hasOwn(game.assets, e.asset.slice(5))))) return false;
+    if (e.id == null || e.id === '') { do { e.id = newId(); } while (entityIds.has(e.id)); entityIds.add(e.id); }
     for (const key of ['x', 'y', 'z', 'sx', 'sy', 'sz', 'ry']) if (key in e) e[key] = finite(e[key], key[0] === 's' ? 1 : 0);
     if (e.color && !hex(e.color)) e.color = '';
     for (const key of ['name', 'tag', 'anim']) if (key in e && typeof e[key] !== 'string') e[key] = '';
