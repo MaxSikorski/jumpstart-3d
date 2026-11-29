@@ -64,7 +64,9 @@ const screen = () => run(() => {
   return {
     badges: glyphs.map((g) => ({ rect: rect(g), text: g.textContent, on: g.classList.contains("on"), pair: g.classList.contains("pair") })),
     corners: sk.pts.map((p) => toScreen(p.x, p.y)),
-    labels: [...document.querySelectorAll(".dimlabel:not(.preview)")].map(rect),
+    labels: [...document.querySelectorAll(".dimlabel:not(.preview)")].map(rect), // dimension labels and his 3.0.6 size tags: badges keep off both
+    dims: document.querySelectorAll(".dimlabel:not(.preview):not(.sizetag)").length,
+    tags: [...document.querySelectorAll(".dimlabel.sizetag")].map((e) => ({ eid: (e._id || "").replace(/^__tag/, ""), rect: rect(e) })),
   };
 });
 const ownMids = async () => { // where each badge's own line (or point) is on screen: glyphSpots says where each badge belongs, in sketch units
@@ -82,7 +84,7 @@ const centre = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2];
 async function checkLayout(info, shot, labelCount) {
   const sc = await screen();
   expect(sc.badges.length, "1 H + 5 Equal x 2 ends").toBe(11);
-  expect(sc.labels.length, "dimension labels").toBe(labelCount);
+  expect(sc.dims, "dimension labels").toBe(labelCount);
   const all = sc.badges.map((b, i) => ({ ...b, i }));
   for (const a of all) for (const b of all) if (a.i < b.i) expect(overlapped(a.rect, b.rect, 1), `badge ${a.i} (${a.text}) on badge ${b.i} (${b.text}): ${JSON.stringify(ov(a.rect, b.rect))}`).toBe(false);
   for (const b of all) for (const [x, y] of sc.corners) expect(x > b.rect[0] + 1 && x < b.rect[2] - 1 && y > b.rect[1] + 1 && y < b.rect[3] - 1, `badge ${b.i} (${b.text}) covers a corner at ${Math.round(x)},${Math.round(y)}`).toBe(false);
@@ -191,7 +193,10 @@ test("a plain rectangle's badges stay by their own lines, on the outside", async
     const r = near.g.rect, [bx, by] = centre(r);
     const along = (bx - m[0]) * u[0] + (by - m[1]) * u[1], off = out * ((bx - m[0]) * nrm[0] + (by - m[1]) * nrm[1]);
     const half = (Math.abs(nrm[0]) * (r[2] - r[0]) + Math.abs(nrm[1]) * (r[3] - r[1])) / 2;
-    expect(Math.abs(along), `${letter} badge centred along its line`).toBeLessThan(4);
+    // J.Siwek 3.0.6: Select shows a size tag by each undimensioned line (one per pair of rectangle sides), near the middle: a badge may slide along its line to keep clear of it
+    const tag = sc.tags.find((t) => t.eid === "e" + a);
+    if (tag) expect(overlapped(r, tag.rect, 1), `${letter} badge on its line's size tag`).toBe(false);
+    expect(Math.abs(along), `${letter} badge centred along its line`).toBeLessThan(tag ? 18 : 4);
     expect(off - half, `${letter} badge sits 8-20 px off its line, on the outside`).toBeGreaterThanOrEqual(7);
     expect(off - half, `${letter} badge sits 8-20 px off its line, on the outside`).toBeLessThanOrEqual(20);
     for (const [x, y] of cs) expect(x > r[0] + 1 && x < r[2] - 1 && y > r[1] + 1 && y < r[3] - 1, `${letter} badge covers a corner`).toBe(false);

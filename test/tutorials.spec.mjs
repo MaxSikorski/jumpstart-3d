@@ -233,11 +233,22 @@ async function checkShowMe(tutId, i, show, mode) {
   }
   if (show.via && spot.isVia && !spot.isSel) { // the menu is closed: Show me points at its button; open it, and Show me must now point at the item
     await page.click(show.via);
-    await expect(page.locator("#ribbon-menu, #menu-export:not([hidden]), #menu-theme:not([hidden])"), `${at}: ${show.via} opens no menu`).toBeVisible();
+    await expect(page.locator(`#ribbon-menu, #menu-export:not([hidden]), #menu-theme:not([hidden]), ${show.via}-menu.bb-menu:not([hidden])`).first(), `${at}: ${show.via} opens no menu`).toBeVisible(); // J.Siwek 3.0.6: or a Beginner drop-down (bb-dd-*) menu
     const inside = await showMe();
     expect(inside && inside.isSel, `${at}: with ${show.via} open, Show me does not highlight ${show.sel}`).toBe(true);
     await page.keyboard.press("Escape");
-    await page.evaluate(() => { document.getElementById("menu-export").hidden = true; document.getElementById("menu-theme").hidden = true; }); // the top bar's Export menu does not close on Escape
+    await page.evaluate(() => { document.getElementById("menu-export").hidden = true; document.getElementById("menu-theme").hidden = true; document.querySelectorAll(".bb-menu").forEach((m) => { m.hidden = true; }); }); // the top bar's Export menu (and his Beginner drop-downs) do not close on Escape
+    stats.menuItems++;
+    return;
+  }
+  // J.Siwek 3.0.6: Beginner tools live in his drop-down menus (bb-dd-*): with the menu closed Show me points at its button; open it, and Show me must now point at the item
+  const opener = !spot.isSel && show.sel ? await page.evaluate((sel) => { const b = document.querySelector(sel), m = b && b.closest(".bb-menu"); return m && m.hidden && m.id.endsWith("-menu") ? m.id.slice(0, -5) : null; }, show.sel.split(",")[0].trim()) : null;
+  if (opener && spot.id === opener) {
+    await page.click("#" + opener);
+    await expect(page.locator(`#${opener}-menu`), `${at}: #${opener} opens no menu`).toBeVisible();
+    const inside = await showMe();
+    expect(inside && inside.isSel, `${at}: with #${opener} open, Show me does not highlight ${show.sel}`).toBe(true);
+    await page.evaluate((id) => { const m = document.getElementById(id + "-menu"); if (m) m.hidden = true; document.getElementById(id)?.setAttribute("aria-expanded", "false"); }, opener);
     stats.menuItems++;
     return;
   }
@@ -332,13 +343,15 @@ test.describe("walk every tutorial", () => {
 
 // ids from the data files, read as text so the tests can be declared before the browser is up
 function idsOf(mode) {
-  const src = ["tutorial_data.js", "tutorial_data_more.js", "tutorial_pro.js", "tutorial_lamps.js", "tutorial_arch.js", "tutorial_data_community.js"].map((f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8")).join("\n");
-  return [...src.matchAll(/^\s*id: "([\w-]+)", mode: "(\w+)"/gm)].filter((m) => m[2] === mode).map((m) => m[1]);
+  const src = ["tutorial_data.js", "tutorial_data_more.js", "tutorial_pro.js", "tutorial_lamps.js", "tutorial_arch.js", "tutorial_data_community.js", "tutorial_projects.js"].map((f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8")).join("\n");
+  // J.Siwek 3.0.6: tutorial_tools.js declares its lessons as B({ id }), A({ id }), H({ id }) (C({ id }) for Chisel)
+  const tools = readFileSync(new URL("../src/tutorial_tools.js", import.meta.url), "utf8"), W = { beginner: "B", advanced: "A", arch: "H", chisel: "C" }[mode];
+  return [...[...src.matchAll(/^\s*id: "([\w-]+)", mode: "(\w+)"/gm)].filter((m) => m[2] === mode).map((m) => m[1]), ...[...tools.matchAll(/^\s*([BAHC])\(\{ id: "([\w-]+)"/gm)].filter((m) => m[1] === W).map((m) => m[2])];
 }
 function BEGINNER_IDS() { return idsOf("beginner"); }
 function ADVANCED_IDS() { return idsOf("advanced"); }
 function ARCH_IDS() { return idsOf("arch"); }
-function CHISEL_IDS() { return [...readFileSync(new URL("../src/tutorial_chisel.js", import.meta.url), "utf8").matchAll(/^\s*easy\(\{ id: "([\w-]+)"/gm)].map((m) => m[1]); }
+function CHISEL_IDS() { return [...readFileSync(new URL("../src/tutorial_chisel.js", import.meta.url), "utf8").matchAll(/^\s*easy\(\{ id: "([\w-]+)"/gm)].map((m) => m[1]).concat(idsOf("chisel")); }
 
 test("the walk reached every tutorial the app lists", () => {
   expect([...startedIds].sort()).toEqual(tutorials.filter((t) => t.mode !== "chisel").map((t) => t.id).filter((id) => !quarantined.has(id)).sort());
@@ -363,7 +376,12 @@ async function ribbonButtons(group, containerSel, { menus = true } = {}) {
   const found = {};
   for (const b of await page.evaluate(scanIn, { container: containerSel, prefix: group })) {
     found[b.key] = group;
-    if (menus && b.popup) { // a ribbon drop-down: open it, read the items, close it
+    if (menus && b.popup && (await page.locator(`#${b.popup}-menu.bb-menu`).count())) { // J.Siwek 3.0.6: a Beginner drop-down (bb-dd-*) has its own menu: open it, read the items, close it
+      await page.click("#" + b.popup);
+      await expect(page.locator(`#${b.popup}-menu`)).toBeVisible();
+      for (const item of await page.evaluate(scanIn, { container: `#${b.popup}-menu`, prefix: group })) found[item.key] = group;
+      await page.evaluate((id) => { document.getElementById(id + "-menu").hidden = true; document.getElementById(id).setAttribute("aria-expanded", "false"); }, b.popup);
+    } else if (menus && b.popup) { // a ribbon drop-down: open it, read the items, close it
       await page.click("#" + b.popup);
       await expect(page.locator("#ribbon-menu")).toBeVisible();
       for (const item of await page.evaluate(scanIn, { container: "#ribbon-menu", prefix: group })) found[item.key] = group;
@@ -421,6 +439,7 @@ async function collectUniverse() {
 function referenced() {
   const ids = new Set();
   for (const t of tutorials) for (const s of t.steps) {
+    if (!s.show) continue; // a step with no target (his 3.0.6 lessons have some; the data test lists them)
     if (s.show.tile) ids.add((s.show.hole ? "hole-tile:" : "tile:") + s.show.tile);
     if (s.show.sel === "#btn-export") ids.add("export:stl"); // the step says "choose STL for 3D printing", and the walk checks that item is in the menu
     for (const part of (s.show.sel || "").split(",").map((x) => x.trim())) { const m = /^#([\w-]+)$/.exec(part); if (m) ids.add(m[1]); }

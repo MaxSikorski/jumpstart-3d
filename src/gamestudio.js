@@ -916,7 +916,7 @@ export function initGameStudio(app) {
 
   // the top bar button
   const btn = document.createElement("button");
-  btn.className = "tb-btn gs-tb"; btn.id = "btn-game"; btn.title = "Game Studio: make 2D and 3D games with your designs, houses and characters";
+  btn.className = "tb-btn gs-tb"; btn.id = "btn-game"; btn.title = "Game Studio: make 2D and 3D games with your designs, houses and characters"; btn.setAttribute("aria-label", "Game Studio"); // jumpstart-3d: named when its label is hidden on narrower screens
   btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="15.5" cy="12" r="1"/><circle cx="18" cy="13.5" r="1"/></svg><span class="gs-tbl">Game Studio</span>`;
   btn.onclick = () => (open ? close() : openStudio(false));
   const ms = document.querySelector(".modeswitch");

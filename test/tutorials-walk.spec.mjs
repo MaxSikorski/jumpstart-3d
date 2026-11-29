@@ -317,10 +317,13 @@ test("c4-screen-looks: material, appearance, lighting, sketches and media switch
 test("c4-sketch-constraints: a crooked box becomes a rectangular plate with two equal holes", async () => {
   await startLesson("c4-sketch-constraints", "advanced");
   await openSketchXY(); await next();
-  await page.click("#sk-line");
-  for (const [x, y] of [[-20, -15], [22, -13], [19, 17], [-18, 14], [-20, -15]]) await clickSketch(x, y);
-  // J.Siwek 2.9.8.9.7: closing the shape puts the Line tool down (Esc now would leave the sketch)
-  await expect.poll(() => page.evaluate(() => window.__app.sketcher.tool)).toBe("select");
+  // J.Siwek 3.0.6: one line each time, the Line tool puts itself down after each line; pick Line again and start on the last corner (as the lesson now says)
+  const loop = [[-20, -15], [22, -13], [19, 17], [-18, 14], [-20, -15]];
+  for (let i = 0; i + 1 < loop.length; i++) {
+    await page.click("#sk-line");
+    await clickSketch(...loop[i]); await clickSketch(...loop[i + 1]);
+    await expect.poll(() => page.evaluate(() => window.__app.sketcher.tool)).toBe("select");
+  }
   await ticks(2, "four lines"); await next();
   await pickConstraint("sk-c-horizontal"); await clickSketch(...(await lineMid(0)));
   await pickConstraint("sk-c-vertical"); await clickSketch(...(await lineMid(3)));
