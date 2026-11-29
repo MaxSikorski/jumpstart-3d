@@ -283,6 +283,8 @@ test('round 7 plane distance rejects wedges and uses precise centroids',()=>{
  // A wide tolerance does not hide the wedge: one end is 0.35 mm off the centre reading.
  r=checkItems({checks:[{...c,value:7.3,tol:.4}]},data,I,topo,select)[0];assert.equal(r.status,'unverified');
  r=checkItems({checks:[{...c,value:7.02,tol:.5}]},data,I,topo,select)[0];assert.equal(r.status,'pass');
+ // A tiny tilt still counts when the tolerance is tighter than the spread.
+ {const t2=5e-7,d2=structuredClone(data),p2=structuredClone(topo);p2.faces[1].normal=[Math.sin(t2),0,Math.cos(t2)];r=checkItems({checks:[{...c,value:7.02,tol:2e-5}]},d2,I,p2,select)[0];assert.equal(r.status,'unverified');}
  topo.faces[1].normal=[0,0,1];data.vertices=new Float32Array(data.vertices);r=checkItems({checks:[c]},data,I,topo,select)[0];assert.equal(r.status,'pass');assert.ok(Math.abs(r.measured-7.02)<1e-6);
 });
 test('round 6 Cursor C3 missing solid count is unverified',()=>{
