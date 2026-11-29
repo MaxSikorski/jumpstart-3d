@@ -2807,7 +2807,11 @@ function sdfShell(shape, t, open, dir, detail = 1) {
     let keptA = 0;
     for (const f of shape.faces) { if (!open.has(f.hashCode)) try { keptA += R.measureArea(f); } catch (e) {} f.delete(); }
     const sane = (w) => { if (!w) return false; const v = safeVolume(w); return v > 1e-6 && v < safeVolume(shape) * 0.999 && (!busy || !(keptA > 0) || (v > keptA * t * 0.6 && v < keptA * t * 1.5)); };
-    if (dir === "in") { const c = part("cavity"); if (c) { try { walls = shape.cut(c); } catch (e) { walls = null; } if (walls && !sane(walls)) { walls.delete(); walls = null; } } if (!walls && simple) return null; }
+    // jumpstart-3d: a few curved faces that are not flat or round (a torus, a sphere) keep the field wall: cutting a full-detail
+    // cavity (about 9000 triangles) out of them took 140 s for a 40 mm torus; busy bodies cut a lighter cavity, which is quick
+    const tryCut = simple || busy;
+    if (!tryCut) { /* the wall straight from the field, below */ }
+    else if (dir === "in") { const c = part("cavity"); if (c) { try { walls = shape.cut(c); } catch (e) { walls = null; } if (walls && !sane(walls)) { walls.delete(); walls = null; } } if (!walls && simple) return null; }
     else if (dir === "out") { const o = part("outer"); if (o) { try { walls = o.cut(shape); } catch (e) { walls = null; } if (walls && !(safeVolume(walls) > 1e-6)) { walls.delete(); walls = null; } } if (!walls && simple) return null; }
     if (walls) { /* exact outside */ }
     else { walls = part(dir === "in" ? "win" : dir === "out" ? "wout" : "wboth"); if (!walls) return null; gc.splice(gc.indexOf(walls), 1); }

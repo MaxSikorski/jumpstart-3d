@@ -178,6 +178,7 @@ test("a body edited into another number of faces loses its face paint in the sim
   await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await page.selectOption("#ps-printer", "p1s");
   await page.click("#ps-frow-1");
+  await page.click("#ps-paint button:has-text(\"Faces\")"); // since J.Siwek's 3.0 picking a filament arms the Brush, not Faces
   await clickSide(page, "top");
   expect(await page.evaluate(() => window.__app.advanced.printSim.st.paint.get("b1").size)).toBe(1);
   await page.click("#cmd-ok");
@@ -190,6 +191,7 @@ test("a body edited into another number of faces loses its face paint in the sim
   await page.waitForSelector("#ps-printer");
   expect(await page.evaluate(() => window.__app.advanced.printSim.st.paint.has("b1")), "the sim drops it too").toBe(false);
   await page.click("#ps-frow-1");
+  await page.click("#ps-paint button:has-text(\"Faces\")");
   await clickSide(page, "top");
   await page.click("#cmd-ok");
   expect(await page.evaluate(() => window.__app.advanced.printSim.st.paint.get("b1").size)).toBe(1);

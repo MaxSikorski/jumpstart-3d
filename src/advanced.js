@@ -151,7 +151,8 @@ export function initAdvanced(app) {
     const shown = vp.raycaster.intersectObjects(scene.meshes((b) => !b.hole && !b.cmdPreview && (!filter || filter(b))), false)[0];
     if (shown) {
       const sv = shown.object.userData.bodyView;
-      if (findBody(store.doc, sv.body.id) && !baseOf(sv.body.id) && (!hits.length || shown.distance < hits[0].distance - 1e-3)) { buildingPick(sv.body); return null; }
+      const bd = findBody(store.doc, sv.body.id), done = bd && bd._key && scene.kernel.get(bd._key); // jumpstart-3d: a body whose build failed is not "still being built" (its old drawing stays on screen)
+      if (bd && !done && !baseOf(sv.body.id) && (!hits.length || shown.distance < hits[0].distance - 1e-3)) { buildingPick(sv.body); return null; }
     }
     if (!hits.length) return null;
     const h = scene.preferHit(hits, (x) => x.object.userData.base.body.id, (x) => faceIndexOf(x.object.userData.base, x.faceIndex), (x) => x.object.userData.base.data);

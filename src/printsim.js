@@ -2270,6 +2270,7 @@ export function initPrintSim(app, X) {
       for (const i of mixSlots()) removeMix(i);
       // v2.9.9.9.11: and so do the plate turn and the objects' places (they turned the next design too)
       st.R = new THREE.Matrix4(); st.inst = []; st.osel.clear(); st.copyN = 0; st.undo = []; st.pickFace = false; st.refit = true;
+      if (!EXT.size) unpackPaint(store.doc.printPaint, st); // jumpstart-3d: painted 3MF. The design's own filaments and face paint (doc.printPaint) belong to it: a reopened design keeps them
     }
     st.ids = targetIds();
     dropStalePaint(); // jumpstart-3d: painted 3MF
