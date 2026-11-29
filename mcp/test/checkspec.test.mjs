@@ -21,10 +21,10 @@ test('check_spec checks the open-box recipe and accepts JSON text', async () => 
   const textResult = await invoke('check_spec', { spec: JSON.stringify(spec) });
   assert.deepEqual(textResult, objectResult);
   const wrong = structuredClone(spec);
-  wrong.checks.find(c => c.kind === 'size').value[2] = 24;
+  wrong.checks.find(c => c.id === 'size').value[2] = 24;
   const failed = await invoke('check_spec', { spec: wrong });
   assert.equal(failed.ok, false);
-  assert.ok(failed.items.some(item => item.status === 'fail' && item.note));
+  assert.deepEqual(failed.items.filter(item => item.status === 'fail').map(item => item.id), ['size']);
   const bad = await call(client, 'check_spec', { spec: { spec: 2, checks: [] } });
   assert.equal(bad.isError, true);
   assert.match(bad.content[0].text, /spec/i);

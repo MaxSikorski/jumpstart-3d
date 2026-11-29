@@ -130,7 +130,7 @@ test('asymmetric depth and counterbore boundaries and opening side',()=>{
 });
 
 test('half cylinder coverage must be complete at every depth',()=>{
- function halves(spans){const x=bore(spans.map(([lo,hi])=>[1,lo,hi]));for(let f=0;f<spans.length;f++)for(let layer=0;layer<2;layer++)for(let i=0;i<48;i++){const p=(f*96+layer*48+i)*3,angle=i*2*Math.PI/48/2+f*Math.PI;x.data.vertices[p]=Math.cos(angle);x.data.vertices[p+1]=Math.sin(angle);}return x;}
+ function halves(spans){const x=bore(spans.map(([lo,hi])=>[1,lo,hi]));for(let f=0;f<spans.length;f++)for(let layer=0;layer<2;layer++)for(let i=0;i<48;i++){const p=(f*96+layer*48+i)*3,angle=i*Math.PI/47+f*Math.PI;x.data.vertices[p]=Math.cos(angle);x.data.vertices[p+1]=Math.sin(angle);}return x;}
  const same=halves([[0,2],[0,2]]),different=halves([[0,2],[2,4]]);
  assert.equal(findHoles(same.data,I,same.topo).length,1);
  assert.equal(findHoles(different.data,I,different.topo).length,0);
@@ -145,4 +145,57 @@ test('history records explicit tolerance, additions, removals and actual evictio
  for(let i=0;i<50;i++)history(`new${i}`,base,'body');
  assert.deepEqual(history('new0',{...base,checks:[]},'body'),['removed a']);
  assert.deepEqual(history('first',{...base,checks:[]},'body'),[]);
+});
+
+test('round 3 rejects filename variants and non-string kinds',()=>{
+ for(const name of ['drawings/01-plate.png','drawings/plate.final.png','drawings\\plate.png']) assert.throws(()=>validateSpec({...sample(),name}),/path/);
+ for(const kind of [['size'],{toString:'size'}]) assert.throws(()=>validateSpec({spec:1,checks:[{id:'x',kind}]}),/kind must be a string/);
+});
+test('round 3 tracks hole centre tolerance changes',()=>{
+ const h=makeHistory(),s={name:'photo',source:{kind:'photo'},checks:[{id:'h',kind:'holes',dia:2,count:1,axis:'z',through:true,at:[[100,0]]}]};
+ h('d',s,'b');assert.ok(h('d',{...s,tol:1},'b').some(x=>x.includes('h')&&x.includes('2')&&x.includes('1')));
+});
+test('round 3 charges wall collection to the hole budget',()=>{
+ const x=bore([[1,0,4]]);assert.equal(findHoles(x.data,I,x.topo,10),null);
+});
+test('round 3 chooses the largest counterbore before checking the end',()=>{
+ const x=bore([[2,0,1],[1,1,2],[3,2,3],[1,3,4]]);
+ const c={id:'h',kind:'holes',dia:2,count:1,axis:'z',through:true,cbore:{dia:4,depth:1}};
+ assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'fail');
+});
+test('round 3 reports asymmetric size and radius proximity notes',()=>{
+ const x=bore([[1,0,4]]), size={id:'s',kind:'size',value:[2,2,3],tol:{minus:.1,plus:.2}}, radius={id:'r',kind:'radius',near:[100,100,100],value:1};
+ assert.match(checkItems({checks:[size]},x.data,I,x.topo,()=>[])[0].note,/-0.1.*\+0.2/);
+ assert.match(checkItems({checks:[radius]},x.data,I,x.topo,()=>[])[0].note,/radius/);
+});
+test('round 3 treats manifold B-rep volume as mesh-derived',()=>{
+ const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0],volume:24,meshEngine:'manifold-brep'};
+ const r=checkItems({checks:[{id:'v',kind:'volume',value:24,tol:0}]},data,I,null,()=>[])[0];assert.equal(r.method,'mesh');assert.equal(r.status,'unverified');
+});
+test('round 3 refuses same-ID edits while waiting',async()=>{
+ const {specCalls}=await import('../src/bridgespec.js');const {store}=bridge();let resolve;const ready=new Promise(r=>resolve=r);
+ const pending=specCalls({}, {ready:()=>ready}).checkSpec(sample());store.update(d=>{d.name='changed';});resolve();await assert.rejects(pending,/design changed/);
+});
+test('round 3 rejects a notch in one axial slice of one cylinder face',()=>{
+ const x=bore([[1,0,1],[1,1,2],[1,2,3]]), all=[];
+ for(let f=0;f<3;f++){const [start,count]=x.data.faceGroups[f];for(let i=0;i<count;i+=3)if(f!==1||i< count/2)all.push(...x.data.triangles.slice(start+i,start+i+3));}
+ x.data.triangles=all;x.data.faceGroups=[[0,all.length]];x.data.faceInfo=[{o:[0,0,0]}];x.topo.faces=[x.topo.faces[0]];
+ assert.equal(findHoles(x.data,I,x.topo).length,0);
+});
+test('round 3 recognizes split cone faces with shared seam edges',()=>{
+ const x=bore([[1,0,4]]),n=24;
+ for(let part=0;part<2;part++){const base=x.data.vertices.length/3,start=x.data.triangles.length;for(let i=0;i<=n;i++){const a=(part*n+i)*Math.PI/n;x.data.vertices.push(Math.cos(a),Math.sin(a),0);}x.data.vertices.push(0,0,-.6);for(let i=0;i<n;i++)x.data.triangles.push(base+i,base+i+1,base+n+1);x.data.faceGroups.push([start,x.data.triangles.length-start]);x.data.faceInfo.push({});x.topo.faces.push({index:part+1,type:'cone',edges:[part,2]});}
+ x.topo.edges=[{index:0,faces:[0,1]},{index:1,faces:[0,2]},{index:2,faces:[1,2]}];assert.equal(findHoles(x.data,I,x.topo)[0].through,false);
+});
+test('round 3 measures tilted hole centres perpendicular to the axis',()=>{
+ const x=bore([[1,0,4]]),a=.49*Math.PI/180,axis=[Math.sin(a),0,Math.cos(a)];
+ for(let i=0;i<x.data.vertices.length;i+=3){const [px,y,z]=x.data.vertices.slice(i,i+3);x.data.vertices.splice(i,3,px*Math.cos(a)+z*Math.sin(a),y,-px*Math.sin(a)+z*Math.cos(a));}
+ x.topo.faces[0].axis=axis;x.data.vertices.push(-2,-2,0);
+ const boxLow=Math.min(...x.data.vertices.filter((_,i)=>i%3===2)),crossing=boxLow*Math.tan(a),c={id:'h',kind:'holes',dia:2,count:1,axis:'z',through:true,at:[[crossing+2+.100001,2]],tol:.1};
+ const r=checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0];assert.equal(r.status,'pass');assert.ok(Math.abs(r.measured.at[0][0]-(crossing+2))<1e-9);
+});
+test('round 3 carries imported mesh provenance into volume verdict',async()=>{
+ const {specCalls}=await import('../src/bridgespec.js');const {store}=bridge();store.update(d=>d.bodies.push({id:'b',node:{t:'mesh'},m:I}));
+ const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0],volume:24};const result=await specCalls({}, {ready:async()=>{},built:()=>({data})}).checkSpec({spec:1,checks:[{id:'v',kind:'volume',value:24,tol:0}]});
+ assert.equal(result.items[0].method,'mesh');assert.equal(result.items[0].status,'unverified');
 });
