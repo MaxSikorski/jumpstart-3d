@@ -13,6 +13,10 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+def validate_intersection_records(found):
+    require(found is None or all(isinstance(c, tuple) and len(c) == 4 for c in found), 'invalid FreeCAD intersection record')
+
+
 def stl_triangles(filename):
     data = Path(filename).read_bytes()
     require(len(data) >= 84, 'truncated binary STL header')
@@ -215,9 +219,16 @@ def check_meshes(item, Mesh, details):
                 # Each crossing is (facet, facet, segment start, segment end). The measurements are only reported here; the Node side
                 # decides (tools/judge-exports.mjs, classifyCrossings) so that an empty or nonfinite report can never pass.
                 found = submesh.getSelfIntersections() if hasattr(submesh, 'getSelfIntersections') else None
+                validate_intersection_records(found)
                 lengths = [(c[2] - c[3]).Length for c in found] if found is not None else []
                 finite_lengths = all(math.isfinite(x) for x in lengths)
-                details['crossings'].append({'mesh': len(details['meshes']) - 1, 'component': number, 'count': None if found is None else len(found), 'longest_mm': max(lengths) if lengths and finite_lengths else None, 'finite': finite_lengths, 'first': [repr(x)[:240] for x in (found or [])[:3]]})
+                # Facet indices are local to the component mesh. Send the corresponding
+                # original coordinates, before FreeCAD's single-precision conversion.
+                pairs = []
+                for c in found or []:
+                    require(all(isinstance(i, int) and 0 <= i < len(component) for i in c[:2]), 'invalid FreeCAD facet index')
+                    pairs.append({'facets': list(c[:2]), 'triangles': [triangles[component[i]] for i in c[:2]]})
+                details['crossings'].append({'mesh': len(details['meshes']) - 1, 'component': number, 'count': None if found is None else len(found), 'longest_mm': max(lengths) if lengths and finite_lengths else None, 'finite': finite_lengths, 'pairs': pairs, 'first': [repr(x)[:240] for x in (found or [])[:3]]})
     details['failures'] = reasons
     require(not reasons, '; '.join(reasons))
     details['rawTopology'] = 'OK'
