@@ -1,4 +1,4 @@
-// Where are we, in one call: the live release, main and its CI, open PRs, worktrees (merged? pushed? dirty?), test runs and free slots, RAM and swap,
+// Where are we, in one call: the live release, main and its CI, open PRs, worktrees (merged? pushed? dirty? would merging main conflict?), test runs and free slots, RAM and swap,
 // the GitHub API budget, the agent map (check-map) and the ready backlog items. About 25 lines, then the WARN lines (each with its next step) and a last line.
 // Read-only except `git fetch -q --prune --no-auto-maintenance origin` (20 s limit). --offline uses no fetch and no gh at all; --no-fetch skips only the fetch.
 // A failed gh call prints one FAIL line in place of its section (the other sections still print) and the exit code is 1. Exit 2 = bad usage.
@@ -223,10 +223,15 @@ export async function worktreeStates({ root, run }) {
     ]);
     const ahead = Number(count.stdout);
     const [mine, theirs] = remote?.code === 0 ? remote.stdout.trim().split(/\s+/).map(Number) : [];
+    const state = mergedTips.has(w.head) ? "merged" : ahead === 0 ? "new" : "ahead";
+    // Would merging main into this branch conflict? git merge-tree (git 2.38+) answers without touching the worktree: exit 1 = conflicts, and with
+    // --name-only the lines after the tree id are the conflicting files. Any other answer (an older git, an error) leaves conflicts out.
+    const mt = state === "ahead" ? await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", base, w.head]) : null;
+    const conflicts = mt?.code === 1 ? [...new Set(lines(mt.stdout).slice(1))] : null;
     return {
-      ...info, ...dirty, age: age.stdout.trim(), ahead,
-      state: mergedTips.has(w.head) ? "merged" : ahead === 0 ? "new" : "ahead",
+      ...info, ...dirty, age: age.stdout.trim(), ahead, state,
       remote: mine === undefined ? null : { new: mine, behind: theirs },
+      ...(conflicts?.length ? { conflicts } : {}),
     };
   }));
 }
@@ -248,6 +253,7 @@ export function describeWorktree(w) {
   const parts = [w.state === "new" ? "new, no commits" : `ahead ${w.ahead}`];
   if (w.state === "ahead" && w.branch) parts.push(pushText(w.remote));
   if (w.pr) parts.push(`PR #${w.pr}`);
+  if (w.conflicts?.length) parts.push(`conflicts with main: ${plural(w.conflicts.length, "file")}`);
   parts.push(changes, w.age);
   return parts.join(" · ");
 }
@@ -476,6 +482,9 @@ export function render(data, { ramLimit } = {}) {
   out.push(data.worktrees.length ? `Worktrees: ${data.worktrees.length}` : "Worktrees: none besides the main checkout",
     ...table(capped(data.worktrees.map((w) => [w.branch ?? "(detached)", describeWorktree(w), w.rel]), 10)));
   // Only a branch that is merged and has nothing in its folder that is not in the repo gets the removal advice.
+  for (const w of data.worktrees.filter((x) => x.conflicts?.length)) {
+    warn(`${w.branch} would conflict with main in ${w.conflicts.slice(0, 3).join(", ")}${w.conflicts.length > 3 ? ` and ${w.conflicts.length - 3} more` : ""}`, `merge origin/main into ${w.rel} and resolve before landing`);
+  }
   for (const w of data.worktrees.filter((x) => x.state === "merged" && changesText(x) === "clean")) {
     warn(`worktree ${w.branch} is merged`, `git worktree remove ${w.rel} && git branch -D ${w.branch}`);
   }
