@@ -161,7 +161,7 @@ test('round 3 charges wall collection to the hole budget',()=>{
 test('round 3 chooses the largest counterbore before checking the end',()=>{
  const x=bore([[2,0,1],[1,1,2],[3,2,3],[1,3,4]]);
  const c={id:'h',kind:'holes',dia:2,count:1,axis:'z',through:true,cbore:{dia:4,depth:1}};
- assert.equal(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].status,'fail');
+ const r=checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0];assert.equal(r.measured.count,1);assert.equal(r.status,'fail');assert.match(r.note,/counterbore/);
 });
 test('round 3 reports asymmetric size and radius proximity notes',()=>{
  const x=bore([[1,0,4]]), size={id:'s',kind:'size',value:[2,2,3],tol:{minus:.1,plus:.2}}, radius={id:'r',kind:'radius',near:[100,100,100],value:1};
@@ -199,3 +199,29 @@ test('round 3 carries imported mesh provenance into volume verdict',async()=>{
  const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0],volume:24};const result=await specCalls({}, {ready:async()=>{},built:()=>({data})}).checkSpec({spec:1,checks:[{id:'v',kind:'volume',value:24,tol:0}]});
  assert.equal(result.items[0].method,'mesh');assert.equal(result.items[0].status,'unverified');
 });
+test('round 4 keeps separated diameter segments in one counterbored hole',()=>{
+ const x=bore([[3,0,1],[2,1,9],[3,9,10]]),h=findHoles(x.data,I,x.topo);assert.equal(h.length,1);assert.equal(h[0].segments.length,3);
+});
+test('round 4 accepts two walls trimmed at an open end',()=>{
+ const x=bore([[2,0,8],[2,8,10]]);for(let i=0;i<48;i++){const p=(96+48+i)*3;x.data.vertices[p+2]+=x.data.vertices[p]*Math.tan(15*Math.PI/180);}
+ const y=structuredClone(x),offset=x.data.vertices.length/3,tri=x.data.triangles.length;for(let i=0;i<y.data.vertices.length;i+=3)y.data.vertices[i]+=10;y.data.faceInfo.forEach(f=>f.o[0]+=10);x.data.vertices.push(...y.data.vertices);x.data.triangles.push(...y.data.triangles.map(i=>i+offset));x.data.faceGroups.push(...y.data.faceGroups.map(([a,b])=>[a+tri,b]));x.data.faceInfo.push(...y.data.faceInfo);x.topo.faces.push(...y.topo.faces.map((f,i)=>({...f,index:i+2})));
+ assert.equal(findHoles(x.data,I,x.topo).length,2);
+});
+test('round 4 charges apex scans before examining cap triangles',()=>{
+ const x=bore([[1,0,4]],[[0,true]]);x.topo.faces[1].edges=[0,1];const [start]=x.data.faceGroups[1];for(let i=0;i<1000;i++)x.data.triangles.push(...x.data.triangles.slice(start,start+3));x.data.faceGroups[1][1]=3003;assert.equal(findHoles(x.data,I,x.topo,400),null);
+});
+test('round 4 accepts a rounded drill apex at large coordinates',()=>{
+ const x=bore([[4,0,4]]),n=24,base=x.data.vertices.length/3,start=x.data.triangles.length;
+ for(let i=0;i<n;i++)x.data.vertices.push(1e6+4*Math.cos(i*2*Math.PI/n),4*Math.sin(i*2*Math.PI/n),0);x.data.vertices.push(1e6+.025,0,-2);
+ for(let i=0;i<n;i++)x.data.triangles.push(base+i,base+(i+1)%n,base+n);x.data.faceGroups.push([start,x.data.triangles.length-start]);x.data.faceInfo.push({});x.topo.faces.push({index:1,type:'cone',edges:[0,1]});x.topo.edges=[{faces:[0,1]}];
+ for(let i=0;i<base;i++)x.data.vertices[3*i]+=1e6;x.data.faceInfo[0].o[0]=1e6;assert.equal(findHoles(x.data,I,x.topo)[0].through,false);
+});
+test('round 4 history compares bounds and labels targets',()=>{
+ const h=makeHistory(),s={name:'n',checks:[{id:'s',kind:'size',value:[2,3,4],tol:{minus:.2,plus:.3}},{id:'h',kind:'holes',dia:2,count:1,axis:'z',through:false,at:[[1,2]],depth:4,cbore:{dia:4,depth:1},tol:{minus:.2,plus:.3}}]};h('d',s,'b');const reordered=structuredClone(s);for(const c of reordered.checks)c.tol={plus:.3,minus:.2};assert.deepEqual(h('d',reordered,'b'),[]);for(const c of reordered.checks)c.tol={minus:.4,plus:.5};const changes=h('d',reordered,'b').join('\n');for(const label of ['size.x','holes.at[0]','holes.depth','holes.cbore.dia'])assert.match(changes,new RegExp(label.replaceAll('.','\\.').replace('[','\\[').replace(']','\\]')));
+});
+test('round 4 radius note contains coordinates once',()=>{const x=bore([[1,0,4]]),c={id:'r',kind:'radius',near:[100,100,100],value:1};assert.match(checkItems({checks:[c]},x.data,I,x.topo,()=>[])[0].note,/no radius face near \[100, 100, 100\]/);});
+test('round 4 follows snapshot and live mirror mesh provenance',async()=>{
+ const {specCalls}=await import('../src/bridgespec.js');for(const node of [{t:'mirror',src:{t:'placed',src:{t:'mesh'}}},{t:'mirror',srcBody:'source'}]){const {store}=bridge();store.update(d=>{d.bodies.push({id:'source',hidden:true,node:{t:'mesh'},m:I},{id:'b',node,m:I});});const data={vertices:[0,0,0,2,3,4],triangles:[0,1,0],volume:24};const r=await specCalls({}, {ready:async()=>{},need:id=>store.doc.bodies.find(b=>b.id===id),built:()=>({data})}).checkSpec({spec:1,body:'b',checks:[{id:'v',kind:'volume',value:24,tol:0}]});assert.equal(r.items[0].method,'mesh');assert.equal(r.items[0].status,'unverified');}
+});
+
+test('round 4 sweeps only triangles spanning each slice',()=>{const x=bore(Array.from({length:60},(_,i)=>[1,i,i+1]));x.data.faceGroups=[[0,x.data.triangles.length]];x.data.faceInfo=[x.data.faceInfo[0]];x.topo.faces=[x.topo.faces[0]];assert.equal(findHoles(x.data,I,x.topo,30000)?.length,1);});
