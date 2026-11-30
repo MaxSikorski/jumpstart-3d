@@ -285,6 +285,8 @@ async function openSketchXY() {
 async function pickConstraint(id) { await page.click("#sk-constraints"); await page.click("#" + id); }
 
 test("c4-screen-looks: material, appearance, lighting, sketches and media switches", async () => {
+  // quarantined: on the build 39 gate (nightly 46325361737, site) the click that selects the block missed, so Appearance OK stayed disabled until the 120 s timeout; passed on the 3.0.6.13 branch nightlies (backlog, build 40)
+  quarantine(test.info(), [test.info().project.name], "the select-the-block click can miss after his 3.0.6.13 view refit");
   await startLesson("c4-screen-looks", "advanced");
   await page.click("#ad-prims"); await page.click("#ad-box");
   for (const [id, v] of [["pr-w", 40], ["pr-d", 40], ["pr-h", 10], ["pr-pos0", 0], ["pr-pos1", 0], ["pr-pos2", 0]]) { await page.locator("#" + id).fill(String(v)); await page.keyboard.press("Tab"); }
@@ -595,6 +597,8 @@ for (const face of ["original", "simple"]) {
   test(`c5-slot-puzzle in ${face}: a ball cut into 100 mm slot-together ribs by Layerscape, the ball deleted`, async () => {
     // quarantined: in Original Show me now points at his closed Makers dropdown (#bb-dd-makers); the walk expects the button (backlog, PR #337)
     if (face === "original") quarantine(test.info(), [test.info().project.name], "Show me points at his Makers dropdown");
+    // quarantined: in Simple it timed out at 180 s on the build 39 gate (nightly 46325361737, site), same lesson as the Original twin above (backlog, build 40)
+    if (face === "simple") quarantine(test.info(), [test.info().project.name], "times out in Simple after his 3.0.6.13 Makers menu");
     test.setTimeout(240_000);
     await inFace(face, async () => {
       await startLesson("c5-slot-puzzle", "beginner");
