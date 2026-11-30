@@ -31,6 +31,7 @@ import { initSimulate } from "./simulate.js";
 import { readMeshFile, simplify, packMesh, meshBounds, toB64, contentId, MESH_LIMIT } from "./meshimport.js";
 import { previewWorldBox } from "./meshpreview.js"; // jumpstart-3d: import preview
 import { importsAtOnce, showImportToast } from "./importtoast.js"; // jumpstart-3d: import units
+import { holesText } from "./meshimport.js"; // jumpstart-3d: import repair
 import { readLayerscape, addMeshBodies } from "./lsimport.js";
 import { initMeasure } from "./measure.js";
 import { commitCombine, hasLaterKeepPiece } from "./combinesplit.js"; // jumpstart-3d: separate Combine pieces
@@ -3839,7 +3840,6 @@ export function initAdvanced(app) {
     if (rep.flipped) fixes.push(`turned ${rep.flipped.toLocaleString()} inside-out triangle${rep.flipped > 1 ? "s" : ""} the right way`);
     if (rep.dupes) fixes.push(`removed ${rep.dupes.toLocaleString()} duplicate triangle${rep.dupes > 1 ? "s" : ""}`);
     if (rep.degenerate) fixes.push(`removed ${rep.degenerate.toLocaleString()} squashed triangle${rep.degenerate > 1 ? "s" : ""}`);
-    if (rep.filled) fixes.push(`closed ${rep.filled} small hole${rep.filled > 1 ? "s" : ""}`);
     const def = {
       title: "Import " + (info.format || "STL"),
       valid: () => true,
@@ -3856,7 +3856,9 @@ export function initAdvanced(app) {
         body.append(row("File units", seg([["mm", "mm"], ["cm", "cm"], ["in", "inches"]], st.unit, (v) => { st.unit = v; def.render(); }, "imp-unit")));
         const s = b.size.map((v) => v * K[st.unit]);
         hint(`Size: ${s.map((v) => showLen(v, 1)).join(" × ")} ${getUnit()}`);
-        if (fixes.length) hint("Repaired: " + fixes.join(", ") + ".");
+        // jumpstart-3d: import repair. the size of what was closed, in mm at the chosen file units (it follows the unit buttons), not "small hole"
+        const k = K[st.unit], fx = rep.filled ? [...fixes, holesText({ ...rep, holes: (rep.holes || []).map((h) => ({ w: h.w * k, h: h.h * k, area: h.area * k * k })) }, "mm")] : fixes;
+        if (fx.length) hint("Repaired: " + fx.join(", ") + ".");
         // jumpstart-3d: OBJ cannot be opened directly in the Mesh to STEP helper.
         if (rep.open) hint(el("b", {}, "Not closed: "), `${rep.open.toLocaleString()} open edge${rep.open > 1 ? "s" : ""}. It will come in as a surface you can see and export, but not cut or fillet. ${info.format === "OBJ" ? "Try fixing the file." : "Try fixing the file, or the Mesh to STEP Helper."}`);
         else hint(el("b", {}, "Closed solid ✓ "), "It comes in as a solid you can move, scale, group and cut holes in.");

@@ -1,0 +1,33 @@
+{
+ "app": "layerscape",
+ "version": 1,
+ "name": "LS XSS proof (harmless)",
+ "W": 16,
+ "H": 16,
+ "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGklEQVR42mOoWHDiPyWYYdSAUQNGDRguBgAAdPzfH4YHN5MAAAAASUVORK5CYII=",
+ "owner": "-1:256",
+ "nextId": 3,
+ "horizon": 0.6,
+ "pieces": [
+  {
+   "id": 1,
+   "name": "Normal piece",
+   "type": "standee",
+   "color": "#c08a4a",
+   "auto": true,
+   "depth": 0.5,
+   "flatBase": true,
+   "scale": 1
+  },
+  {
+   "id": "x\"><img src=x onerror=\"document.title='LS-XSS-PROOF';try{localStorage.setItem('ls-xss-proof','fired on '+location.hostname)}catch(e){}\">",
+   "name": "Crafted piece",
+   "type": "standee",
+   "color": "#c08a4a",
+   "auto": true,
+   "depth": 0.5,
+   "flatBase": true,
+   "scale": 1
+  }
+ ]
+}

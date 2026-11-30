@@ -313,6 +313,20 @@ function fillHoles(V, I) {
   const Vout = Array.from(V), Iout = Array.from(I);
   const used = new Set();
   let filled = 0;
+  const holes = []; // jumpstart-3d: import repair. each closed hole's size, so the note says how much was added, not just "small"
+  const measure = (loop) => {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const v of loop) for (let k = 0; k < 3; k++) { const x = V[v * 3 + k]; if (x < mn[k]) mn[k] = x; if (x > mx[k]) mx[k] = x; }
+    const ext = [0, 1, 2].map((k) => mx[k] - mn[k]).sort((a, b) => b - a);
+    return { w: ext[0], h: ext[1] };
+  };
+  // jumpstart-3d: also use the triangle normals to check a flat four-sided opening before splitting it.
+  const triNormal = (a, b, c) => {
+    const ux = Vout[b * 3] - Vout[a * 3], uy = Vout[b * 3 + 1] - Vout[a * 3 + 1], uz = Vout[b * 3 + 2] - Vout[a * 3 + 2];
+    const vx = Vout[c * 3] - Vout[a * 3], vy = Vout[c * 3 + 1] - Vout[a * 3 + 1], vz = Vout[c * 3 + 2] - Vout[a * 3 + 2];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  };
+  const triArea = (a, b, c) => Math.hypot(...triNormal(a, b, c)) / 2;
   for (const start of next.keys()) {
     if (used.has(start) || clash.has(start)) continue;
     const loop = [start];
@@ -324,15 +338,31 @@ function fillHoles(V, I) {
     }
     loop.forEach((v) => used.add(v));
     if (!ok || loop.length < 3) continue;
-    if (loop.length === 3) { Iout.push(loop[0], loop[1], loop[2]); filled++; continue; }
+    if (loop.length === 3) { Iout.push(loop[0], loop[1], loop[2]); filled++; holes.push({ ...measure(loop), area: triArea(loop[0], loop[1], loop[2]) }); continue; }
+    // jumpstart-3d: two triangles cover a flat quad. Keep the fan if the diagonal already exists,
+    // either half has no area, or their normals disagree about the plane or winding.
+    if (loop.length === 4) {
+      const [a, b, c, d] = loop;
+      const u = triNormal(a, b, c), v = triNormal(a, c, d);
+      const lu = Math.hypot(...u), lv = Math.hypot(...v);
+      const dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+      if (!count.has(ek(a, c)) && dot > (1 - 1e-12) * lu * lv) {
+        Iout.push(a, b, c, a, c, d);
+        filled++;
+        holes.push({ ...measure(loop), area: (lu + lv) / 2 });
+        continue;
+      }
+    }
     let cx = 0, cy = 0, cz = 0;
     for (const v of loop) { cx += V[v * 3]; cy += V[v * 3 + 1]; cz += V[v * 3 + 2]; }
     const c = Vout.length / 3;
     Vout.push(cx / loop.length, cy / loop.length, cz / loop.length);
-    for (let i = 0; i < loop.length; i++) Iout.push(loop[i], loop[(i + 1) % loop.length], c);
+    let area = 0;
+    for (let i = 0; i < loop.length; i++) { Iout.push(loop[i], loop[(i + 1) % loop.length], c); area += triArea(loop[i], loop[(i + 1) % loop.length], c); }
     filled++;
+    holes.push({ ...measure(loop), area });
   }
-  return filled ? { V: new Float64Array(Vout), I: new Uint32Array(Iout), filled } : { V, I, filled: 0 };
+  return filled ? { V: new Float64Array(Vout), I: new Uint32Array(Iout), filled, holes: holes.sort((a, b) => b.area - a.area) } : { V, I, filled: 0, holes: [] };
 }
 // raw corners (9 numbers per triangle) -> clean indexed mesh + what was fixed
 export function repairMesh(pos) {
@@ -354,15 +384,34 @@ export function repairMesh(pos) {
   let V = w.V, I = tris.I;
   const o = orient(V, I);
   // 3) small holes: patch them so the model can still be a closed solid
-  let filled = 0;
+  let filled = 0, holes = [];
   if (ec.open > 0) {
     const h = fillHoles(V, I);
-    if (h.filled) { V = h.V; I = h.I; filled = h.filled; ec = edgeCounts(I, V.length / 3); }
+    if (h.filled) { V = h.V; I = h.I; filled = h.filled; holes = h.holes; ec = edgeCounts(I, V.length / 3); }
   }
   return {
     mesh: { V: new Float32Array(V), I },
-    report: { corners: nCorners, vertices: V.length / 3, triangles: I.length / 3, dupes: tris.dupes, degenerate: tris.degenerate, flipped: o.flipped, pieces: o.pieces, open: ec.open, nonManifold: ec.nonManifold, filled, weldTol: tol },
+    report: { corners: nCorners, vertices: V.length / 3, triangles: I.length / 3, dupes: tris.dupes, degenerate: tris.degenerate, flipped: o.flipped, pieces: o.pieces, open: ec.open, nonManifold: ec.nonManifold, filled, holes, weldTol: tol },
   };
+}
+
+// jumpstart-3d: import repair. what closing the holes added, in the file's own numbers (mm unless the user picks other units):
+// "closed 1 opening, about 30 × 30 (900 square units)". Never "small": the size is measured, the user decides.
+export function holesText(rep, unit = "mm") {
+  const n = rep && rep.filled;
+  if (!n) return "";
+  const big = (rep.holes || [])[0], r = (x) => (x >= 10 ? Math.round(x) : +x.toFixed(1)), sq = unit === "mm" ? "mm²" : "square " + unit;
+  const total = (rep.holes || []).reduce((s, h) => s + h.area, 0);
+  const size = big ? `, ${n > 1 ? "largest " : ""}about ${r(big.w)} × ${r(big.h)} ${unit}` : "";
+  return `closed ${n} opening${n > 1 ? "s" : ""}${size} (${r(total)} ${sq} of surface added)`;
+}
+
+// jumpstart-3d: keep the import decision beside the repair report so it can run without the toast UI.
+export function importsAtOnce(mesh, info) {
+  const rep = info.report || {};
+  if (rep.open || rep.nonManifold || rep.filled) return false;
+  if (!info.unitFromFile && Math.max(...meshBounds(mesh).size) < 6) return false;
+  return true;
 }
 
 export function meshBounds({ V }) {

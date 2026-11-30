@@ -7,7 +7,7 @@ import { el } from "./util.js";
 import { store, findBody } from "./store.js";
 import { getUnit, showLen, withUnit } from "./units.js";
 import { deleteBodies } from "./ops.js";
-import { meshBounds } from "./meshimport.js";
+import { meshBounds, holesText } from "./meshimport.js";
 
 const SHOW_MS = 10000;
 const UNITS = ["mm", "cm", "in"];
@@ -24,13 +24,7 @@ const CSS = `
 @media (pointer: coarse) { .imp-toast button { min-height: 34px; min-width: 46px; } }
 `;
 
-// true when the mesh needs no question: closed, no shared edges, and the units are known (3MF) or plausible (STL of 6 mm or more)
-export function importsAtOnce(mesh, info) {
-  const rep = info.report || {};
-  if (rep.open || rep.nonManifold) return false;
-  if (!info.unitFromFile && Math.max(...meshBounds(mesh).size) < 6) return false;
-  return true;
-}
+export { importsAtOnce } from "./meshimport.js"; // jumpstart-3d: the dialog and Node tests share the same import decision.
 
 function repairs(rep) {
   const n = (v) => v.toLocaleString();
@@ -38,7 +32,7 @@ function repairs(rep) {
   if (rep.flipped) out.push(`${n(rep.flipped)} inside-out triangle${rep.flipped > 1 ? "s" : ""} turned`);
   if (rep.dupes) out.push(`${n(rep.dupes)} duplicate${rep.dupes > 1 ? "s" : ""} removed`);
   if (rep.degenerate) out.push(`${n(rep.degenerate)} squashed triangle${rep.degenerate > 1 ? "s" : ""} removed`);
-  if (rep.filled) out.push(`${n(rep.filled)} small hole${rep.filled > 1 ? "s" : ""} closed`);
+  if (rep.filled) out.push(holesText(rep));
   return out;
 }
 
