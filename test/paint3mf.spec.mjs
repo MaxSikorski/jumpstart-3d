@@ -5,7 +5,7 @@
 // the slicer-side decoder is rewritten independently below, so the app's own table is not the oracle.
 import { test, expect } from "@playwright/test";
 import { paintCode } from "../src/paint3mf.js";
-import { boot, watchErrors, loadDoc, waitIdle, newDoc, body, prim, exportBytes, reload } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, newDoc, body, prim, exportBytes, reload, openMenuFor } from "./helpers.mjs";
 
 const NS = "http://schemas.slic3r.org/3mf/2017/06";
 
@@ -76,7 +76,7 @@ test.afterEach(async () => { await page.close(); });
 // paint four sides of the cube with F2..F5 in the real 3D Print Sim, with real clicks
 async function paintTheCube() {
   await loadDoc(page, cube());
-  await page.click("#bb-printsim");
+  await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await page.waitForSelector("#ps-printer");
   await page.selectOption("#ps-printer", "p1s"); // an AMS: up to 16 filaments, 4 shown at first
   await page.click("#ps-addfil"); // F5 becomes the brush, but its row shows only once it is used
@@ -141,7 +141,7 @@ test("a cube painted with four filaments exports a 3MF that carries them", async
   await waitIdle(page);
   expect(modelText((await exportBytes(page, "3mf")).bytes)).toBe(painted3mf);
   // and the sim shows the same paint again
-  await page.click("#bb-printsim");
+  await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await page.waitForSelector("#ps-printer");
   expect(await page.evaluate(() => [...window.__app.advanced.printSim.st.paint.get("b1").values()].sort())).toEqual([1, 2, 3, 4]);
   expect(errors).toEqual([]);
@@ -164,7 +164,7 @@ test("a design that was never painted exports a 3MF with no paint, as before", a
 
 test("at most 15 filaments can be added, the most the file can code", async () => {
   await loadDoc(page, cube());
-  await page.click("#bb-printsim");
+  await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await page.selectOption("#ps-printer", "a2l"); // 19 AMS slots: the printer would allow more than 15
   for (let i = 0; i < 20 && await page.locator("#ps-addfil").count(); i++) await page.click("#ps-addfil");
   expect(await page.evaluate(() => window.__app.advanced.printSim.st.slots.length)).toBe(15);
@@ -175,9 +175,10 @@ test("at most 15 filaments can be added, the most the file can code", async () =
 
 test("a body edited into another number of faces loses its face paint in the sim and in the file, and can be painted again", async () => {
   await loadDoc(page, cube());
-  await page.click("#bb-printsim");
+  await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await page.selectOption("#ps-printer", "p1s");
   await page.click("#ps-frow-1");
+  await page.click("#ps-paint button:has-text(\"Faces\")"); // since J.Siwek's 3.0 picking a filament arms the Brush, not Faces
   await clickSide(page, "top");
   expect(await page.evaluate(() => window.__app.advanced.printSim.st.paint.get("b1").size)).toBe(1);
   await page.click("#cmd-ok");
@@ -186,10 +187,11 @@ test("a body edited into another number of faces loses its face paint in the sim
   await waitIdle(page);
   expect(await page.evaluate(() => window.__app.scene.views.get("b1").data.faceGroups.length)).toBe(3);
   expect(modelText((await exportBytes(page, "3mf")).bytes), "stale paint is not exported").not.toContain("mmu_segmentation");
-  await page.click("#bb-printsim");
+  await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await page.waitForSelector("#ps-printer");
   expect(await page.evaluate(() => window.__app.advanced.printSim.st.paint.has("b1")), "the sim drops it too").toBe(false);
   await page.click("#ps-frow-1");
+  await page.click("#ps-paint button:has-text(\"Faces\")");
   await clickSide(page, "top");
   await page.click("#cmd-ok");
   expect(await page.evaluate(() => window.__app.advanced.printSim.st.paint.get("b1").size)).toBe(1);

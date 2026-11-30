@@ -96,3 +96,16 @@ test("switching from Original shows every rail tool at once, without waiting for
   await page.evaluate(() => window.__app.setFace("simple", true));
   await expect.poll(() => page.locator("#simple-rail > button").evaluateAll((bs) => bs.filter((b) => b.getClientRects().length).map((b) => b.id)), { timeout: 5000 }).toEqual(wanted);
 });
+
+test("Find a tool hands over to Search tools (Ctrl+K) when More has no match; / still focuses Find in More", async ({ page }) => {
+  await page.click("#sr-more"); await page.locator("#sr-more").focus(); await page.keyboard.press("/");
+  await expect(page.locator("#simple-find")).toBeFocused(); await expect(page.locator("#ts-pal")).toHaveCount(0);
+  await page.fill("#simple-find", "stretch"); await expect(page.locator("#simple-empty")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#simple-more")).toBeHidden(); await expect(page.locator("#ts-input")).toHaveValue("stretch");
+  await expect(page.locator("#ts-list .ts-item .ts-l").first()).toHaveText(/Expandable/);
+  await page.keyboard.press("Escape"); await expect(page.locator("#ts-pal")).toHaveCount(0);
+  await page.locator("#viewport").click({ position: { x: 5, y: 5 } }); await page.keyboard.press("Control+k");
+  await expect(page.locator("#ts-input")).toBeFocused(); await page.fill("#ts-input", "fillet");
+  await page.keyboard.press("Enter"); await expect.poll(() => page.evaluate(() => !!window.__app.command)).toBe(true);
+});

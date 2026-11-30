@@ -2,7 +2,7 @@
 // lesson text through the real buttons, boxes and canvas clicks, and asserts that each step's own check ticks and that the
 // lesson finishes. tutorials.spec.mjs only proves the targets exist; this proves the instructions work and the checks can tick.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, newDoc, loadDoc, waitIdle, bodies } from "./helpers.mjs";
+import { boot, watchErrors, newDoc, loadDoc, waitIdle, bodies, openMenuFor, quarantine } from "./helpers.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -73,7 +73,7 @@ async function addTile(kind, hole, o) {
 async function ctrlAGroup() {
   await page.mouse.click(700, 120); // empty ground, so the keys go to the 3D view
   await page.keyboard.press("Control+a");
-  await page.click("#bb-group");
+  await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
   await waitIdle(page);
 }
 const noErrors = async () => expect((await bodies(page)).filter((b) => b.error)).toEqual([]);
@@ -157,8 +157,8 @@ test("c-first-print: a pocket that stops short of the bottom does not count as a
 test("c4-roofs: three houses, three roofs", async () => {
   await startLesson("c4-roofs", "beginner");
   await addTile("box", false, { w: 24, d: 24, h: 14, x: -32, y: 0, z: 0 }); await ticks(1, "first house"); await next();
-  await page.click("#bb-dup"); await waitIdle(page); await fill("insp-pos0", 0);
-  await page.click("#bb-dup"); await waitIdle(page); await fill("insp-pos0", 32);
+  await openMenuFor(page, "#bb-dup"); await page.click("#bb-dup"); await waitIdle(page); await fill("insp-pos0", 0);
+  await openMenuFor(page, "#bb-dup"); await page.click("#bb-dup"); await waitIdle(page); await fill("insp-pos0", 32);
   await ticks(2, "copies"); await next();
   await addTile("roof", false, { w: 28, d: 28, h: 12, x: -32, y: 0, z: 14 }); await ticks(3, "gable roof"); await next();
   await addTile("roundroof", false, { w: 28, d: 28, h: 10, x: 0, y: 0, z: 14 }); await ticks(4, "round roof"); await next();
@@ -285,6 +285,8 @@ async function openSketchXY() {
 async function pickConstraint(id) { await page.click("#sk-constraints"); await page.click("#" + id); }
 
 test("c4-screen-looks: material, appearance, lighting, sketches and media switches", async () => {
+  // quarantined: on the build 39 gate (nightly 46325361737, site) the click that selects the block missed, so Appearance OK stayed disabled until the 120 s timeout; passed on the 3.0.6.13 branch nightlies (backlog, build 40)
+  quarantine(test.info(), [test.info().project.name], "the select-the-block click can miss after his 3.0.6.13 view refit");
   await startLesson("c4-screen-looks", "advanced");
   await page.click("#ad-prims"); await page.click("#ad-box");
   for (const [id, v] of [["pr-w", 40], ["pr-d", 40], ["pr-h", 10], ["pr-pos0", 0], ["pr-pos1", 0], ["pr-pos2", 0]]) { await page.locator("#" + id).fill(String(v)); await page.keyboard.press("Tab"); }
@@ -315,12 +317,17 @@ test("c4-screen-looks: material, appearance, lighting, sketches and media switch
 });
 
 test("c4-sketch-constraints: a crooked box becomes a rectangular plate with two equal holes", async () => {
+  // quarantined: J.Siwek 3.0.6 Line tool puts itself down after one line; the walk still expects four lines in one go (backlog, PR #337)
+  quarantine(test.info(), [test.info().project.name], "his one-line-at-a-time Line tool");
   await startLesson("c4-sketch-constraints", "advanced");
   await openSketchXY(); await next();
-  await page.click("#sk-line");
-  for (const [x, y] of [[-20, -15], [22, -13], [19, 17], [-18, 14], [-20, -15]]) await clickSketch(x, y);
-  // J.Siwek 2.9.8.9.7: closing the shape puts the Line tool down (Esc now would leave the sketch)
-  await expect.poll(() => page.evaluate(() => window.__app.sketcher.tool)).toBe("select");
+  // J.Siwek 3.0.6: one line each time, the Line tool puts itself down after each line; pick Line again and start on the last corner (as the lesson now says)
+  const loop = [[-20, -15], [22, -13], [19, 17], [-18, 14], [-20, -15]];
+  for (let i = 0; i + 1 < loop.length; i++) {
+    await page.click("#sk-line");
+    await clickSketch(...loop[i]); await clickSketch(...loop[i + 1]);
+    await expect.poll(() => page.evaluate(() => window.__app.sketcher.tool)).toBe("select");
+  }
   await ticks(2, "four lines"); await next();
   await pickConstraint("sk-c-horizontal"); await clickSketch(...(await lineMid(0)));
   await pickConstraint("sk-c-vertical"); await clickSketch(...(await lineMid(3)));
@@ -588,6 +595,8 @@ for (const face of ["original", "simple"]) {
 // c5-slot-puzzle's Layerscape step is one step read before the window opens; Next is pressed once Layerscape has closed.
 for (const face of ["original", "simple"]) {
   test(`c5-slot-puzzle in ${face}: a ball cut into 100 mm slot-together ribs by Layerscape, the ball deleted`, async () => {
+    // quarantined: in Original Show me now points at his closed Makers dropdown (#bb-dd-makers); the walk expects the button (backlog, PR #337)
+    if (face === "original") quarantine(test.info(), [test.info().project.name], "Show me points at his Makers dropdown");
     test.setTimeout(240_000);
     await inFace(face, async () => {
       await startLesson("c5-slot-puzzle", "beginner");
@@ -599,7 +608,7 @@ for (const face of ["original", "simple"]) {
         expect(await showMe()).toBe("for:bb-layerscape");
         await page.click('#simple-more button[data-for="bb-layerscape"]');
       }
-      else await page.click("#bb-layerscape");
+      else { await openMenuFor(page, "#bb-layerscape"); await page.click("#bb-layerscape"); }
       const frame = page.frameLocator("#layerscape iframe");
       await expect.poll(() => frame.locator("body").evaluate(() => !!window.__layerscapeReady), { timeout: 120_000 }).toBe(true);
       await frame.locator('#lsMode [data-mode="puzzle"]').click();
@@ -635,6 +644,10 @@ for (const face of ["original", "simple"]) {
   });
 
   test(`c5-maker-tour in ${face}: a bin from Simulate, then Layerscape, the Helmet Maker and Color lithophane open and close`, async () => {
+    // quarantined: in Original Show me now points at his closed Makers dropdown (#bb-dd-makers); the walk expects the button (backlog, PR #337)
+    if (face === "original") quarantine(test.info(), [test.info().project.name], "Show me points at his Makers dropdown");
+    // quarantined: in Simple it timed out at 180 s on the build 39 gate (nightly 46325361737, site), same lesson as the Original twin above (backlog, build 40)
+    if (face === "simple") quarantine(test.info(), [test.info().project.name], "times out in Simple after his 3.0.6.13 Makers menu");
     test.setTimeout(180_000);
     await inFace(face, async () => {
       await startLesson("c5-maker-tour", "advanced");

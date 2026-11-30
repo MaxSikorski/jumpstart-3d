@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, writeFileSync, appendF
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256, normalizeStep } from '../test/helpers.mjs';
+import { triangleCrossingLength } from './judge-triangles.mjs';
 
 export const ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const BUILDS = ['site', 'single'];
@@ -285,22 +286,43 @@ export function summaryTable(results) {
   return lines.join('\n');
 }
 
-// A FreeCAD self-crossing of at most 0.01 mm only comes from near-duplicate vertices and warns; a longer one fails. An empty, missing or nonfinite
-// measurement never passes. Each failure is its own list entry, so a known-defect exemption can only clear the failure it names.
+// Recheck the reported pairs against the original coordinates. An empty, missing,
+// nonfinite or unusable report never passes. Each failure is its own list entry.
 export const CROSSING_LIMIT_MM = 0.01;
-export function classifyCrossings(crossings = []) {
+export function classifyCrossings(crossings = [], requirePairs = false) {
   const failures = [], warnings = [];
   for (const c of crossings) {
     const where = `mesh ${c.mesh ?? 0} component ${c.component}`;
     if (!Number.isFinite(c.count) || c.count <= 0 || c.finite !== true || !Number.isFinite(c.longest_mm)) failures.push(`FreeCAD self-intersection without a usable measurement (${where})`);
-    else if (c.longest_mm > CROSSING_LIMIT_MM) failures.push(`FreeCAD self-intersection longer than ${CROSSING_LIMIT_MM} mm (${c.longest_mm.toFixed(4)} mm, ${where})`);
-    else warnings.push(`FreeCAD self-intersection of at most ${c.longest_mm.toFixed(6)} mm (${where}; near-duplicate vertices)`);
+    else {
+      let length = c.longest_mm;
+      if (requirePairs || c.pairs !== undefined) {
+        try {
+          check(Array.isArray(c.pairs) && c.pairs.length === c.count, 'missing facet pairs');
+          length = 0;
+          for (const pair of c.pairs) {
+            check(Array.isArray(pair.facets) && pair.facets.length === 2 && pair.facets.every(i => Number.isSafeInteger(i) && i >= 0) && pair.facets[0] !== pair.facets[1] && Array.isArray(pair.triangles) && pair.triangles.length === 2, 'invalid facet pair');
+            length = Math.max(length, triangleCrossingLength(...pair.triangles));
+          }
+          check(Number.isFinite(length), 'invalid crossing length');
+        } catch (error) {
+          failures.push(`FreeCAD self-intersection without a usable double-precision recheck (${where}: ${error.message})`);
+          continue;
+        }
+        if (length === 0) {
+          warnings.push(`FreeCAD single-precision false positive, disproved in double precision (${where})`);
+          continue;
+        }
+      }
+      if (length > CROSSING_LIMIT_MM) failures.push(`FreeCAD self-intersection longer than ${CROSSING_LIMIT_MM} mm (${length.toFixed(4)} mm, ${where})`);
+      else warnings.push(`FreeCAD self-intersection confirmed, at most ${length.toFixed(6)} mm (${where})`);
+    }
   }
   return { failures, warnings };
 }
-export function nativeVerdict(result) {
+export function nativeVerdict(result, requirePairs = false) {
   if (!result) return { failures: ['missing FreeCAD result'], warnings: [] };
-  const details = result.details || {}, crossing = classifyCrossings(details.crossings);
+  const details = result.details || {}, crossing = classifyCrossings(details.crossings, requirePairs);
   const failures = result.ok ? [] : (Array.isArray(details.failures) && details.failures.length ? [...details.failures] : [result.reason]);
   return { failures: [...failures, ...crossing.failures], warnings: [...(details.warnings || []), ...crossing.warnings] };
 }
@@ -395,7 +417,7 @@ export async function main() {
       const split = result?.details?.splitFiles;
       if (split) inputs.find(i => i.key === row.key).slicePaths = split;
       row.elapsedMs += result?.elapsedMs || 0;
-      const verdict = nativeVerdict(result);
+      const verdict = nativeVerdict(result, true);
       row.reasons.push(...verdict.failures);
       row.warnings = verdict.warnings;
       const wanted = inputs.find(i => i.key === row.key).expectedSolids;

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 registerHooks({
   load(url, context, next) {
-    if (url.endsWith('.html') || url.endsWith('/fonts_more.js')) return {format:'module', source:'export default "test data";', shortCircuit:true};
+    if (url.endsWith('.html') || url.endsWith('.txt') || url.endsWith('/fonts_more.js')) return {format:'module', source:'export default "test data";', shortCircuit:true};
     return next(url, context);
   },
 });

@@ -398,7 +398,7 @@ function finishMap(fin, pat) {
   const cv = document.createElement("canvas");
   let per;
   if (isPat) {
-    const K = FACEPAT[pat.kind], base = pat.kind === "hex" ? [1, Math.sqrt(3)] : pat.kind === "diamond" ? [Math.SQRT2, Math.SQRT2] : [1, 1], n = 4;
+    const K = FACEPAT[pat.kind], base = K.per || (pat.kind === "hex" || pat.kind === "circles" || pat.kind === "triangles" ? [1, Math.sqrt(3)] : pat.kind === "diamond" ? [Math.SQRT2, Math.SQRT2] : [1, 1]), n = 4;
     per = [base[0] * n, base[1] * n];
     const W = 256, H = Math.round((256 * per[1]) / per[0]), sc = W / per[0];
     cv.width = W; cv.height = H;

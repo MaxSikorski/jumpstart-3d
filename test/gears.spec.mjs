@@ -3,7 +3,7 @@
 // points, read from JS3D.doc().sketches in stored order.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { boot, watchErrors, loadDoc, exportBytes, quarantine } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, exportBytes, quarantine, openMenuFor } from "./helpers.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -289,7 +289,7 @@ test("limits: 130 teeth warns, 150 teeth turned bevel is refused with Create off
 
 test("Beginner: the Gear button opens the dialog and a rack from it is one body on the bed", async () => {
   await fresh();
-  await page.click("#bb-gear");
+  await openMenuFor(page, "#bb-gear"); await page.click("#bb-gear");
   await expect(page.locator("#cmd")).toContainText("Gear");
   await kind("Rack");
   await expect(page.locator("#cmd")).toContainText("long, tooth pitch");

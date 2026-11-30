@@ -1,7 +1,7 @@
 // Outcome checks for upstream 2.9.8.3 through 2.9.8.9.8, in both builds.
 import { test, expect } from "@playwright/test";
 import { inflateRawSync } from "node:zlib";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, exportBytes } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, exportBytes, openMenuFor } from "./helpers.mjs";
 import { BUILD, VERSION } from "../src/version.js";
 
 let page, errors;
@@ -68,7 +68,7 @@ test("version and About include the upstream release notes", async () => {
 test("Layerscape opens, makes a puzzle and adds its parts to the design", async () => {
   test.setTimeout(180_000);
   await loadDoc(page, empty("Layerscape", "beginner"));
-  await page.click("#bb-layerscape");
+  await openMenuFor(page, "#bb-layerscape"); await page.click("#bb-layerscape");
   await expect(page.locator("#layerscape iframe")).toHaveCount(1);
   const frame = page.frameLocator("#layerscape iframe");
   await expect.poll(async () => frame.locator("body").evaluate(() => !!window.__layerscapeReady), { timeout: 90_000 }).toBe(true);
@@ -97,7 +97,7 @@ test("a hostile Layerscape diorama in a design runs no script and fetches nothin
       settings: { smooth: 1e30, sheet: "constructor" }, view: { zoom: "url(https://example.invalid/v.png)" }, scene: -1,
       layers: { list: [{ name: "l", x: 0, y: 0, png: "https://example.invalid/l.png" }], bg: "https://example.invalid/bg.png" } });
     const open = async () => {
-      await page.click("#bb-layerscape");
+      await openMenuFor(page, "#bb-layerscape"); await page.click("#bb-layerscape");
       const frame = page.frameLocator("#layerscape iframe");
       await expect.poll(() => frame.locator("body").evaluate(() => !!window.__layerscapeReady), { timeout: 90_000 }).toBe(true);
       return frame;
