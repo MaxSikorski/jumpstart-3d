@@ -597,8 +597,6 @@ for (const face of ["original", "simple"]) {
   test(`c5-slot-puzzle in ${face}: a ball cut into 100 mm slot-together ribs by Layerscape, the ball deleted`, async () => {
     // quarantined: in Original Show me now points at his closed Makers dropdown (#bb-dd-makers); the walk expects the button (backlog, PR #337)
     if (face === "original") quarantine(test.info(), [test.info().project.name], "Show me points at his Makers dropdown");
-    // quarantined: in Simple it timed out at 180 s on the build 39 gate (nightly 46325361737, site), same lesson as the Original twin above (backlog, build 40)
-    if (face === "simple") quarantine(test.info(), [test.info().project.name], "times out in Simple after his 3.0.6.13 Makers menu");
     test.setTimeout(240_000);
     await inFace(face, async () => {
       await startLesson("c5-slot-puzzle", "beginner");
@@ -648,6 +646,8 @@ for (const face of ["original", "simple"]) {
   test(`c5-maker-tour in ${face}: a bin from Simulate, then Layerscape, the Helmet Maker and Color lithophane open and close`, async () => {
     // quarantined: in Original Show me now points at his closed Makers dropdown (#bb-dd-makers); the walk expects the button (backlog, PR #337)
     if (face === "original") quarantine(test.info(), [test.info().project.name], "Show me points at his Makers dropdown");
+    // quarantined: in Simple it timed out at 180 s on the build 39 gate (nightly 46325361737, site), same lesson as the Original twin above (backlog, build 40)
+    if (face === "simple") quarantine(test.info(), [test.info().project.name], "times out in Simple after his 3.0.6.13 Makers menu");
     test.setTimeout(180_000);
     await inFace(face, async () => {
       await startLesson("c5-maker-tour", "advanced");
