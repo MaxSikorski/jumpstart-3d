@@ -148,14 +148,15 @@ test.describe("versions 2.4 and 2.5", () => {
     await page.waitForFunction(() => window.__app.mode === "arch");
     await page.click("#mode-beginner");
     await page.waitForFunction(() => window.__app.mode === "beginner");
-    // the home view animates in; the design's own framing timers (about a second) must not undo it
+    // the home view animates in; wait for it to arrive (the return animation may not have started yet on a slow runner)
     const look = () => page.evaluate(() => {
       const vp = window.__app.vp, p = vp.camera.position, r = vp.canvas.getBoundingClientRect();
       const xs = [], ys = [];
       for (const [x, y] of [[-128, -128], [128, -128], [128, 128], [-128, 128]]) { const q = vp.project(new p.constructor(x, y, 0)); xs.push(q[0]); ys.push(q[1]); }
       return { moving: vp.isMoving(), dist: Math.hypot(p.x, p.y, p.z), plateW: (Math.max(...xs) - Math.min(...xs)) / r.width, plateH: (Math.max(...ys) - Math.min(...ys)) / r.height, gridVisible: vp.grid.visible };
     });
-    await page.waitForFunction(() => !window.__app.vp.isMoving());
+    await expect.poll(async () => { const v = await look(); return !v.moving && v.dist < 1000; }, { timeout: 15_000 }).toBe(true);
+    // then the design's own framing timers (about a second) must not undo it
     for (const wait of [0, 1500]) {
       await page.waitForTimeout(wait);
       const v = await look();

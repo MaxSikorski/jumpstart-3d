@@ -16,6 +16,12 @@ const NOISE = [
   { project: /^single-webkit$/, message: /^Cannot load blob:null\/[0-9a-f-]{36}\.$/ },
   { project: /-firefox$/, message: /^\[JavaScript Error: "Cross-Origin Request Blocked: The Same Origin Policy disallows reading the remote resource at https:\/\/dav\.example\.test\/dav\/jumpstart\/[\w.-]*\. \(Reason: CORS request did not succeed\)\. Status code: \(null\)\."\]$/ },
   { project: /-webkit$/, message: /^Not allowed to use restricted network port 1: http:\/\/127\.0\.0\.1:1\/api\/chat$/ },
+  // Browser-specific messages for refused local connections and Firefox's renderer warning.
+  { project: /-firefox$/, message: /^\[JavaScript Error: "Firefox can[’']t establish a connection to the server at ws:\/\/127\.0\.0\.1:\d+\/\." \{file: "debugger eval code" line: \d+\}\]$/ },
+  { project: /-webkit$/, message: /^(?:Could not connect to localhost: Connection refused|Could not connect to the server\.)$/ },
+  { project: /-webkit$/, message: /^\/localhost:\d+\/api\/chat due to access control checks\.$/ },
+  { project: /-webkit$/, message: /^Not allowed to use restricted network port 1: http:\/\/\[::1\]:1\/v1\/chat\/completions$/ },
+  { project: /-firefox$/, message: /^\[JavaScript Warning: "WEBGL_debug_renderer_info is deprecated in Firefox and will be removed\. Please use RENDERER\." \{file: "[^"]*" line: \d+\}\]$/ },
 ];
 
 // The projects are named <build> or <build>-<browser>: "site", "single-firefox", "site-webkit".
