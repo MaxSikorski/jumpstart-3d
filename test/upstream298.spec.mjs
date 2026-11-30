@@ -6,7 +6,7 @@
 //    removed the strips again; his 2.9.8.1 adds them after the cut)
 // His own tests (JumpStart-3D-v2.9.8-full-source/tests/tbingrid.cjs, tsa298.cjs) are screenshot scripts; the checks below assert real state.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, openMaker } from "./helpers.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -23,7 +23,7 @@ const okAll = async () => { const list = await bodies(page); for (const b of lis
 // make a Box Maker set through the dialog (Advanced → Simulate → Box Maker)
 async function makeSet({ style, units, across, sideLock }) {
   await page.click("#ws-simulate");
-  await page.click("#sim-bins");
+  await openMaker(page, "sim-bins");
   await expect(page.locator("#cmd")).toBeVisible();
   await page.locator("#bn-style button", { hasText: style }).click();
   for (const [k, v] of [["units", units], ["across", across]]) { await page.locator("#bn-" + k).fill(String(v)); await page.locator("#bn-" + k).press("Tab"); }

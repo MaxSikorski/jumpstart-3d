@@ -8,7 +8,7 @@
 //  - the splash and About show 2.7.7 with the notes for 2.7.7 to 2.7.4
 // His own test (JumpStart-3D-v2.7.7-full-source/tests/shell.cjs) is a screenshot script, so the designs below are ours.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, reload, IDENTITY } from "./helpers.mjs";
+import { openMenuFor, boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, reload, IDENTITY } from "./helpers.mjs";
 import { readStl, meshReport } from "./fuzz-checks.mjs";
 import { BUILD, VERSION } from "../src/version.js";
 import { MACHINES, POSTS, MATERIALS, TOOLS, feedsSpeeds, buildProgram, toGcode } from "../src/camcore.js";
@@ -30,8 +30,8 @@ const T = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
 const vol = async (id) => (await bodies(page)).find((b) => b.id === id).volume;
 const okAll = async () => { for (const b of await bodies(page)) expect(b.error, b.name).toBeNull(); };
 
-test("the splash and About show version 2.7.7 with the notes for 2.7.7 to 2.7.4", async () => {
-  expect(VERSION).toMatch(/^2\.\d+\./); // 2.7.7 and later keep these notes (upstream2813.spec.mjs checks the newest)
+test("the splash and About show version 3.0.6.13 with the notes for 2.7.7 to 2.7.4", async () => {
+  expect(VERSION).toMatch(/^[2-9]\.\d+\./); // later versions keep these notes
   const label = `Version ${VERSION} · community build ${BUILD}`;
   expect(await page.locator("#sp-ver").textContent()).toBe(label);
   await page.click("#btn-about");
@@ -131,9 +131,13 @@ test("Shell with the 'Any shape' method hollows a torus (distance-field wall)", 
 // ---------------------------------------------------------------- Beginner: Fillet and Shell buttons
 test("Beginner has Fillet and Shell buttons: Round all edges and Make hollow work on a box, and the panel lists them", async () => {
   await loadDoc(page, newDoc("Beginner", "beginner", { bodies: [body("b1", "Box", prim("box", { w: 40, d: 30, h: 20, r: 0, c: 0 }))] }));
+  // his 3.0 Beginner toolbar keeps Fillet and Shell in the "Shape it" menu
+  await openMenuFor(page, "#bb-fillet");
   await expect(page.locator("#bb-fillet")).toBeVisible();
   await expect(page.locator("#bb-shell")).toBeVisible();
+  await page.keyboard.press("Escape");
   await run(() => window.__app.select(["b1"]));
+  await openMenuFor(page, "#bb-fillet");
   await page.locator("#bb-fillet").click();
   await page.locator("#ed-all").click();
   await page.locator("#cmd-ok").click();
@@ -143,6 +147,7 @@ test("Beginner has Fillet and Shell buttons: Round all edges and Make hollow wor
   expect(rounded).toBeLessThan(BOX_V - 100); // 12 edges rounded take material off
   expect((await run(() => window.__store.doc.bodies[0].node.mods.map((m) => m.t)))).toEqual(["fillet"]);
   await run(() => window.__app.select(["b1"]));
+  await openMenuFor(page, "#bb-shell");
   await page.locator("#bb-shell").click();
   await page.locator("#sh-th").fill("1");
   await page.locator("#sh-th").press("Enter");

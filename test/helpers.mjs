@@ -186,3 +186,14 @@ export async function openMenuFor(page, sel) {
   }, sel);
   if (opener) await page.click(opener);
 }
+
+// Open maker buttons through their current ribbon menu, or their existing Beginner path.
+export async function openMaker(page, id) {
+  const selector = `#${id}`;
+  if (id.startsWith("sim-") && !(await page.locator(selector).isVisible())) {
+    await page.click("#sim-makers");
+  } else if (id.startsWith("bb-")) {
+    await openMenuFor(page, selector);
+  }
+  await page.click(selector);
+}
