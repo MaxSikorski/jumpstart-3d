@@ -4,7 +4,7 @@ export const MAX_STEPS = 2000;
 export const MAX_BYTES = 5 * 1024 * 1024;
 export const REFUSED = ["run", "codeCad", "connect", "disconnect", "load", "newDesign", "invoke"]; // code, links and whole-design swaps: recipes are data, not code
 
-export const ALLOWED = new Set("kinds list get params doc save mode selection add fastener holePattern gear namePlate knurl spring remove delete duplicate move moveTo rotate resize scale setHole setColor rename setHidden group ungroup setParam removeParam bind undo redo select fit setMode ready export screenshot screenshotDataURL sketch extrude revolve fillet chamfer shell hole pattern faces edges inspect measure printCheck collisions section boxMaker gearSet hardware textures texture drawing checkpoint checkpoints diff rollback".split(" "));
+export const ALLOWED = new Set("kinds list get params doc save mode selection add fastener holePattern gear namePlate knurl spring remove delete duplicate move moveTo rotate resize scale setHole setColor rename setHidden group ungroup setParam removeParam bind undo redo select fit setMode ready export screenshot screenshotDataURL sketch extrude revolve fillet chamfer shell hole pattern faces edges inspect measure printCheck collisions section checkSpec boxMaker gearSet hardware textures texture drawing checkpoint checkpoints diff rollback".split(" "));
 export const checkOutcome = (result) => ({ exitCode: result?.check?.ok === false ? 3 : 0 });
 export function versionAtLeast(actual, needed) {
   if (!/^\d+\.\d+$/.test(String(actual))) return false;

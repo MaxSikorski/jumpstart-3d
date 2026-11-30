@@ -39,6 +39,42 @@ export const baseOf = (app, id) => {
   return r && r.ok ? { body: b, data: r.mesh, m: M4(b.m) } : null;
 };
 
+export function topology(base) {
+  const { data, m, body } = base, W = (a) => new THREE.Vector3(...a).applyMatrix4(m), D = (a) => new THREE.Vector3(...a).transformDirection(m);
+  const drawn = data.edgeGroups.map((g) => g[1] > 0);
+  const faces = data.faceInfo.map((info, i) => {
+    const f = { index: i, type: FACE_TYPES[info.t] ?? "other", center: W(info.c).toArray(), area: faceArea(data, i), edges: (data.faceEdges[i] || []).filter((e) => drawn[e]) };
+    if (info.t === "PLANE" && info.n) f.normal = D(info.n).toArray();
+    if (info.t === "CYLINDRE") Object.assign(f, { radius: info.r, axis: D(info.ax).toArray(), hole: info.ext === false });
+    if (info.t === "SPHERE") f.radius = info.r;
+    return f;
+  });
+  const L = data.lines, edges = [];
+  data.edgeInfo.forEach((info, i) => {
+    if (!drawn[i]) return;
+    const [s, c] = data.edgeGroups[i], poly = [];
+    for (let j = s; j < s + c; j++) poly.push(W([L[j * 3], L[j * 3 + 1], L[j * 3 + 2]]));
+    const a = W(info.a), b = W(info.b), mid = W(info.m), type = EDGE_TYPES[info.t] ?? "other", full = a.distanceTo(b) < 1e-6;
+    let length = 0;
+    for (let j = 0; j + 1 < poly.length; j++) length += poly[j].distanceTo(poly[j + 1]);
+    const center = type === "line" ? a.clone().add(b).multiplyScalar(0.5) : type === "circle" && full ? a.clone().add(mid).multiplyScalar(0.5)
+      : poly.reduce((s2, p) => s2.add(p), new THREE.Vector3()).divideScalar(poly.length || 1);
+    const e = { index: i, type, start: a.toArray(), end: b.toArray(), mid: mid.toArray(), center: center.toArray(), length, faces: [] };
+    if (type === "line") e.direction = b.clone().sub(a).normalize().toArray();
+    if (type === "circle") {
+      if (full) e.radius = a.distanceTo(mid) / 2;
+      else { const area = new THREE.Vector3().crossVectors(mid.clone().sub(a), b.clone().sub(a)).length() / 2; e.radius = area > 1e-12 ? (a.distanceTo(mid) * mid.distanceTo(b) * a.distanceTo(b)) / (4 * area) : Infinity; }
+    }
+    edges.push(e);
+  });
+  const byIndex = new Map(edges.map((e) => [e.index, e]));
+  faces.forEach((f) => f.edges.forEach((e) => byIndex.get(e)?.faces.push(f.index)));
+  return { name: body.name, faces, edges, edgeMax: data.edgeInfo.length - 1 };
+}
+
+export function readTopology(app, id) { const base = baseOf(app, id); return base ? topology(base) : null; }
+export function selectFaces(topo, text) { try { return selectItems(parseSelector(text, "face"), topo, "face"); } catch (e) { if (/ has no face -?\d+ \(/.test(e.message)) return []; throw e; } }
+
 export function initBridgeCad(app, { edit, need, ready }) {
   // a number or an expression: { v, expr? }. kind [description, test]; a failed test on a plain number says what is wanted, on an expression
   // that the text gives no usable number
@@ -71,39 +107,6 @@ export function initBridgeCad(app, { edit, need, ready }) {
     return base;
   }
 
-  // ------------------------------------------------------------- topology, in world coordinates
-  function topology(base) {
-    const { data, m, body } = base, W = (a) => new THREE.Vector3(...a).applyMatrix4(m), D = (a) => new THREE.Vector3(...a).transformDirection(m);
-    const drawn = data.edgeGroups.map((g) => g[1] > 0);
-    const faces = data.faceInfo.map((info, i) => {
-      const f = { index: i, type: FACE_TYPES[info.t] ?? "other", center: W(info.c).toArray(), area: faceArea(data, i), edges: (data.faceEdges[i] || []).filter((e) => drawn[e]) };
-      if (info.t === "PLANE" && info.n) f.normal = D(info.n).toArray();
-      if (info.t === "CYLINDRE") Object.assign(f, { radius: info.r, axis: D(info.ax).toArray(), hole: info.ext === false });
-      if (info.t === "SPHERE") f.radius = info.r;
-      return f;
-    });
-    const L = data.lines, edges = [];
-    data.edgeInfo.forEach((info, i) => {
-      if (!drawn[i]) return;
-      const [s, c] = data.edgeGroups[i], poly = [];
-      for (let j = s; j < s + c; j++) poly.push(W([L[j * 3], L[j * 3 + 1], L[j * 3 + 2]]));
-      const a = W(info.a), b = W(info.b), mid = W(info.m), type = EDGE_TYPES[info.t] ?? "other", full = a.distanceTo(b) < 1e-6;
-      let length = 0;
-      for (let j = 0; j + 1 < poly.length; j++) length += poly[j].distanceTo(poly[j + 1]);
-      const center = type === "line" ? a.clone().add(b).multiplyScalar(0.5) : type === "circle" && full ? a.clone().add(mid).multiplyScalar(0.5)
-        : poly.reduce((s2, p) => s2.add(p), new THREE.Vector3()).divideScalar(poly.length || 1);
-      const e = { index: i, type, start: a.toArray(), end: b.toArray(), mid: mid.toArray(), center: center.toArray(), length, faces: [] };
-      if (type === "line") e.direction = b.clone().sub(a).normalize().toArray();
-      if (type === "circle") {
-        if (full) e.radius = a.distanceTo(mid) / 2;
-        else { const area = new THREE.Vector3().crossVectors(mid.clone().sub(a), b.clone().sub(a)).length() / 2; e.radius = area > 1e-12 ? (a.distanceTo(mid) * mid.distanceTo(b) * a.distanceTo(b)) / (4 * area) : Infinity; }
-      }
-      edges.push(e);
-    });
-    const byIndex = new Map(edges.map((e) => [e.index, e]));
-    faces.forEach((f) => f.edges.forEach((e) => byIndex.get(e)?.faces.push(f.index)));
-    return { name: body.name, faces, edges, edgeMax: data.edgeInfo.length - 1 };
-  }
   // the indices a selector (text, an index, a list of indices) gives; throws when none match
   function pick(topo, kind, sel) {
     const text = typeof sel === "string" ? sel : Number.isInteger(sel) ? `${kind} ${sel}` : Array.isArray(sel) && sel.length && sel.every(Number.isInteger) ? sel.map((i) => `${kind} ${i}`).join(" or ") : null;
