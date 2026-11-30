@@ -11,6 +11,7 @@ Before risky steps, use `checkpoint`; review with `diff_checkpoint` and use `rol
 
 ## Facts to keep straight
 
+- After building from a drawing, write a part spec and call `check_spec`. Fix failed checks and review unverified checks; unverified is not a pass.
 - `inspect_bodies` gives size, volume, area and weight (default PLA); `measure` gives distances (two flat faces picked with `a_near`/`b_near` give a wall's thickness); `check_print` says whether the design prints as it sits (on the plate, fits the printer, overhangs); `check_collisions` finds parts that overlap or touch; `section_view` cuts the design and gives the outline areas.
 - Lengths are millimetres, angles degrees, positions `[x, y, z]` with z up.
 - `add_shape` puts the middle of the shape's footprint at `at` `[x, y]` and its base at `at` z. Default `[0, 0, 0]`.

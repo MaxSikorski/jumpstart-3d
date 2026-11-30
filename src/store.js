@@ -34,6 +34,7 @@ export function docMode(doc) {
 const listeners = new Set();
 export const store = {
   doc: newDoc(),
+  revision: 0, // jumpstart-3d: counts changes and loads, so checkSpec can tell the design changed while it waited
   preview: null, // a proposed doc while a command dialog is open
   // Timeline rollback: the design shown as it was after the step with this sequence number
   // (null: the whole design). Only the view changes; the design itself is never touched.
@@ -51,7 +52,7 @@ export const store = {
   // any edit goes on the whole design: leave the rolled-back view first
   endRoll() { if (this.rollTo == null) return false; this.rollTo = null; this.rolled = null; return true; },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-  emit(kind) { for (const f of listeners) f(kind); },
+  emit(kind) { if (kind === "change" || kind === "load") this.revision++; for (const f of listeners) f(kind); }, // jumpstart-3d: revision count
   load(doc) {
     this.doc = migrate(doc);
     this.droppedUnsafeMedia = dropUnsafeMedia(this.doc); // jumpstart-3d: before any load listener can render

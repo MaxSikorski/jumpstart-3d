@@ -78,3 +78,21 @@ test("literal dollars, safe names, allowlist, versions and check outcomes", asyn
   assert.deepEqual(checkOutcome({ check: { ok: true } }), { exitCode: 0 });
   assert.deepEqual(checkOutcome({}), { exitCode: 0 });
 });
+
+test("recipes can check a part spec", () => {
+  assert.doesNotThrow(() => checkRecipe({ version: 1, steps: [{ call: "checkSpec", args: [{ spec: 1, checks: [{ id: "one", kind: "solids", value: 1 }] }] }] }));
+});
+
+test("check_spec parses JSON text and omits an absent body option", async () => {
+  const { TOOLS } = await import('../tools.mjs');
+  const tool = TOOLS.find(t => t.name === 'check_spec');
+  const calls = [];
+  const session = { call: async (name, args) => { calls.push({ name, args }); return {}; } };
+  const spec = { spec: 1, checks: [] };
+  await tool.run({ spec: JSON.stringify(spec) }, session);
+  await tool.run({ spec, body: 'b1' }, session);
+  assert.deepEqual(calls, [
+    { name: 'checkSpec', args: [spec] },
+    { name: 'checkSpec', args: [spec, { body: 'b1' }] },
+  ]);
+});

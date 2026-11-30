@@ -1,0 +1,12 @@
+{
+  "spec": 1, "name": "Open box", "units": "mm", "source": { "kind": "drawing" },
+  "checks": [
+    { "id": "size", "kind": "size", "value": [60, 40, 25], "from": "stated" },
+    { "id": "holes", "kind": "holes", "dia": 3.4, "count": 4, "axis": "z", "through": true, "at": [[8, 8], [52, 8], [8, 32], [52, 32]], "from": "stated" },
+    { "id": "floor", "kind": "distance", "a": { "near": [30, 20, 2] }, "b": { "near": [30, 20, 0] }, "value": 2, "from": "stated" },
+    { "id": "wall", "kind": "distance", "a": { "near": [60, 20, 12] }, "b": { "near": [58, 20, 12] }, "value": 2, "from": "stated" },
+    { "id": "rim", "kind": "radius", "faces": "cylinder and not hole", "value": 1 },
+    { "id": "volume", "kind": "volume", "value": 13516.83, "tol": "1%", "from": "derived" },
+    { "id": "solids", "kind": "solids", "value": 1 }
+  ]
+}

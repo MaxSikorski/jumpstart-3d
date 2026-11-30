@@ -4,9 +4,9 @@ import { setUnit } from "./units.js";
 import { embedActive, embedInvited } from "./embedmode.js";
 export { embedActive } from "./embedmode.js";
 
-export const EMBED_CALLS = Object.freeze("supports describe ready kinds list get doc save params mode selection add fastener holePattern gear namePlate knurl spring remove delete duplicate move moveTo rotate resize scale setHole setColor rename setHidden group ungroup setParam removeParam bind undo redo select fit setMode screenshot screenshotDataURL export newDesign sketch extrude revolve fillet chamfer shell hole pattern faces edges inspect measure printCheck collisions section boxMaker gearSet hardware textures texture drawing checkpoint checkpoints diff rollback".split(" "));
+export const EMBED_CALLS = Object.freeze("supports describe ready kinds list get doc save params mode selection add fastener holePattern gear namePlate knurl spring remove delete duplicate move moveTo rotate resize scale setHole setColor rename setHidden group ungroup setParam removeParam bind undo redo select fit setMode screenshot screenshotDataURL export newDesign sketch extrude revolve fillet chamfer shell hole pattern faces edges inspect measure printCheck collisions section checkSpec boxMaker gearSet hardware textures texture drawing checkpoint checkpoints diff rollback".split(" "));
 export const REFUSED = Object.freeze("run codeCad load invoke connect disconnect connection".split(" "));
-const READ_CALLS = new Set("kinds list get doc save params mode selection ready supports describe textures checkpoints faces edges inspect measure printCheck collisions section screenshot screenshotDataURL export drawing diff".split(" "));
+const READ_CALLS = new Set("kinds list get doc save params mode selection ready supports describe textures checkpoints faces edges inspect measure printCheck collisions section checkSpec screenshot screenshotDataURL export drawing diff".split(" "));
 const MAX_ARGS = 1024 * 1024, MAX_RESULT = 32 * 1024 * 1024;
 
 export function parseAllow(value, ownOrigin) {
