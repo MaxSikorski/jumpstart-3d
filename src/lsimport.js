@@ -4,7 +4,7 @@
 import { store, nextSeq, IDENTITY } from "./store.js";
 import { uid } from "./util.js";
 import { nextName } from "./ops.js";
-import { readZip, repairMesh, packMesh, toB64, contentId, simplify, MESH_LIMIT, isZip } from "./meshimport.js";
+import { readZip, repairMesh, packMesh, toB64, contentId, simplify, CAD_TRIANGLE_TARGET, isZip } from "./meshimport.js"; // jumpstart-3d: retain the CAD target
 
 const num = (s, k) => { const m = new RegExp("\\b" + k + '="([^"]*)"').exec(s); return m ? +m[1] : 0; };
 const att = (s, k) => { const m = new RegExp("\\b" + k + '="([^"]*)"').exec(s); return m ? m[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") : ""; };
@@ -67,7 +67,7 @@ export function addMeshBodies(app, parts, label) {
   const ids = [];
   const meshes = parts.map((pc) => {
     let mesh = pc.pos ? repairMesh(pc.pos).mesh : { V: pc.V, I: pc.I };
-    if (mesh.I.length / 3 > MESH_LIMIT) { const s2 = simplify(mesh, MESH_LIMIT); if (s2 && s2.mesh) mesh = s2.mesh; }
+    if (mesh.I.length / 3 > CAD_TRIANGLE_TARGET) { const s2 = simplify(mesh, CAD_TRIANGLE_TARGET); if (s2 && s2.mesh) mesh = s2.mesh; } // jumpstart-3d: retain the CAD target
     return mesh;
   });
   store.update((doc) => {

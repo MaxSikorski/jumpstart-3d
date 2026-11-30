@@ -10,6 +10,9 @@ export const clone = (o) => (typeof structuredClone === "function" ? structuredC
 // ---- Apple devices. iPadOS Safari says it is a Mac, so a Mac with a touch screen is an iPad.
 const NAV = typeof navigator !== "undefined" ? navigator : { userAgent: "", platform: "", maxTouchPoints: 0 };
 export const IS_IOS = /iP(hone|ad|od)/.test(NAV.platform || "") || /iP(hone|ad|od)/.test(NAV.userAgent || "") || (/Mac/.test(NAV.platform || NAV.userAgent || "") && NAV.maxTouchPoints > 1);
+// jumpstart-3d: Android tablets can omit "Mobile" or request a desktop user agent.
+export const IS_ANDROID = /Android/i.test(NAV.userAgent || "") || NAV.userAgentData?.platform === "Android";
+export const LOW_MEMORY = (NAV.deviceMemory || 8) <= 4; // jumpstart-3d: shared by graphics detection and import
 export const IS_IPHONE = IS_IOS && /iPhone|iPod/.test(NAV.userAgent || "");
 export const IS_MAC = !IS_IOS && /Mac/.test(NAV.platform || NAV.userAgent || "");
 export const IS_SAFARI = /Safari\//.test(NAV.userAgent || "") && !/Chrome\/|Chromium\/|CriOS\/|FxiOS\/|Edg\/|EdgiOS\//.test(NAV.userAgent || "");

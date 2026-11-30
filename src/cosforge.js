@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { store, nextSeq, IDENTITY } from "./store.js";
 import { el, uid, makeZip } from "./util.js";
 import { nextName } from "./ops.js";
-import { packMesh, toB64, fromB64, contentId, simplify, readMeshFile, MESH_LIMIT } from "./meshimport.js";
+import { packMesh, toB64, fromB64, contentId, simplify, readMeshFile, CAD_TRIANGLE_TARGET } from "./meshimport.js"; // jumpstart-3d: retain the CAD target
 import { stlFile, objFile, threeMFFile } from "./archland.js";
 import { MEASURES, PRESETS, POSES, makeBody, bodyGroup, bodyDistance, bodyAxisPoint } from "./cosbody.js";
 import { THEMES, SLOTS, REGIONS, TEMPLATES, tplById, generatePart, ADDONS, ADDON_NAMES, SCULPT_RES, ref, formD, cageUV } from "./cosparts.js";
@@ -1180,7 +1180,7 @@ export function initCosForge(app) {
           doc.assets = doc.assets || {};
           for (const pc of pieces) {
             let mesh = { V: pc.mesh.pos, I: pc.mesh.idx };
-            if (mesh.I.length / 3 > MESH_LIMIT) { const s2 = simplify(mesh, MESH_LIMIT); if (s2 && s2.mesh) { mesh = s2.mesh; simplified++; } }
+            if (mesh.I.length / 3 > CAD_TRIANGLE_TARGET) { const s2 = simplify(mesh, CAD_TRIANGLE_TARGET); if (s2 && s2.mesh) { mesh = s2.mesh; simplified++; } } // jumpstart-3d: retain the CAD target
             const bytes = packMesh(mesh), id = contentId(bytes);
             if (!doc.assets[id]) doc.assets[id] = { kind: "mesh", name: pc.name, data: toB64(bytes) };
             const b = { id: uid("b"), name: nextName(doc, pc.name), seq: nextSeq(doc), color: pc.color, hole: false, hidden: false, m: IDENTITY.slice(), node: { t: "mesh", asset: id, keepPos: true, mods: [] }, cosforge: true };

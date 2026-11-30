@@ -12,7 +12,7 @@ import * as THREE from "three";
 import { store, findBody, nextSeq, IDENTITY } from "./store.js";
 import { el, uid, makeZip } from "./util.js";
 import { nextName } from "./ops.js";
-import { packMesh, toB64, contentId, simplify, MESH_LIMIT } from "./meshimport.js";
+import { packMesh, toB64, contentId, simplify, CAD_TRIANGLE_TARGET } from "./meshimport.js"; // jumpstart-3d: retain the CAD target
 import { thickLines } from "./thickline.js";
 
 const CH = 24; // cells per chunk side
@@ -1321,7 +1321,7 @@ export function initCarve(app) {
     showMsg("Adding it to your design…");
     await new Promise((r) => setTimeout(r, 40));
     if (!ui) return;
-    const m = finalMesh(st.outDetail === "high" ? 40000 : MESH_LIMIT);
+    const m = finalMesh(st.outDetail === "high" ? 40000 : CAD_TRIANGLE_TARGET); // jumpstart-3d: retain the CAD target
     if (!m) { showMsg(""); app.toast("There's nothing left to add.", "err"); return; }
     const color = colorHex(), ids = [];
     store.update((doc) => {
