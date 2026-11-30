@@ -1,6 +1,6 @@
 // Upstream 2.1.3 regressions, shared by the configured site and single-file projects.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, IDENTITY, quarantine, isKnownNoise } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, IDENTITY, quarantine, isKnownNoise, openMaker } from "./helpers.mjs";
 import { BUILD, VERSION } from "../src/version.js";
 import { facePatCells } from "../src/facepat.js";
 
@@ -168,7 +168,7 @@ test.describe("geometry and tools", () => {
     expect(before.map((b) => b.error)).toEqual([null, null, null, null]);
     await page.evaluate(() => localStorage.setItem("jumpstart3d.voxel.count", "16"));
     await page.click("#ws-simulate");
-    await page.click("#sim-voxel");
+    await openMaker(page, "sim-voxel");
     await expect(page.getByRole("dialog", { name: "Voxel Studio", exact: true })).toBeVisible();
     await page.waitForFunction(() => {
       const u = window.__app.voxel._ui();
@@ -195,7 +195,7 @@ test.describe("geometry and tools", () => {
     await loadDoc(page, doc);
     await page.evaluate(() => localStorage.setItem("jumpstart3d.voxel.count", "16"));
     await page.click("#ws-simulate");
-    await page.click("#sim-voxel");
+    await openMaker(page, "sim-voxel");
     await page.waitForFunction(() => {
       const u = window.__app.voxel._ui();
       return u && u.g && u.mesh && !u.dirty;

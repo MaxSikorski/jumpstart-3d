@@ -12,7 +12,7 @@
 // His own tests (JumpStart-3D-v2.8.1.3-full-source/tests/*.cjs) are screenshot scripts; the checks below assert real state.
 import { test, expect } from "@playwright/test";
 import { deflateSync, crc32 } from "node:zlib";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, buildOf, openMenuFor } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, buildOf, openMenuFor, openMaker } from "./helpers.mjs";
 import { readStl, meshReport } from "./fuzz-checks.mjs";
 import { BUILD, VERSION } from "../src/version.js";
 
@@ -54,8 +54,8 @@ function png(w = 32, h = 32) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-test("the splash and About show version 2.8.1.3 with his notes for 2.8.1.3 to 2.7.8", async () => {
-  expect(VERSION).toMatch(/^2\.\d+\./); // 2.8.1.3 and later keep these notes (upstream293.spec.mjs checks the newest)
+test("the splash and About show version 3.0.6.13 with his notes for 2.8.1.3 to 2.7.8", async () => {
+  expect(VERSION).toMatch(/^[2-9]\.\d+\./); // later versions keep these notes
   const label = `Version ${VERSION} · community build ${BUILD}`;
   expect(await page.locator("#sp-ver").textContent()).toBe(label);
   await page.click("#btn-about");
@@ -188,7 +188,7 @@ test("Quick Hinge: a print-in-place hinge placed on the workplane is a closed, e
 test("Bin & Box Maker: a bin with a lid from Simulate > Makers is closed and error-free", async () => {
   await loadDoc(page, newDoc("Bin", "advanced"));
   await page.click("#ws-simulate");
-  await page.click("#sim-bins");
+  await openMaker(page, "sim-bins");
   await page.check("#bn-lid");
   await page.click("#cmd-ok");
   await expect(page.locator("#cmd")).toBeHidden();
@@ -208,7 +208,7 @@ test("Stained Glass Studio: a dome lamp goes into the design as error-free bodie
   const pieces = async () => +((await status()).match(/(\d+) pieces/) || [])[1];
   await loadDoc(page, newDoc("Glass", "advanced"));
   await page.click("#ws-simulate");
-  await page.click("#sim-sglass");
+  await openMaker(page, "sim-sglass");
   await expect.poll(status, { timeout: 60_000 }).toMatch(/\d+ pieces/);
   await page.locator("#sg-pieces").fill("10"); // the fewest pieces: quicker to build into the design
   await expect.poll(pieces, { timeout: 60_000 }).toBeLessThan(30);
@@ -221,7 +221,7 @@ test("Stained Glass Studio: a dome lamp goes into the design as error-free bodie
   // the square mission lamp: a four-sided shade cut into its Mission pieces, and a square tapered column base on offer
   await loadDoc(page, newDoc("Glass", "advanced"));
   await page.click("#ws-simulate");
-  await page.click("#sim-sglass");
+  await openMaker(page, "sim-sglass");
   await expect.poll(status, { timeout: 60_000 }).toMatch(/\d+ pieces/);
   const before = await status();
   await page.selectOption("#sg-source", "square");

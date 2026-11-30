@@ -9,7 +9,7 @@
 //  - 2.9.4 Architect: the Show menu, and the staging camera (walk at eye height, take a photo, leave)
 // His own tests (JumpStart-3D-v2.9.7.1-full-source/tests/*.cjs) are screenshot scripts; the checks below assert real state.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, openMenuFor } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, openMenuFor, openMaker } from "./helpers.mjs";
 
 let page, errors;
 const requests = [];
@@ -38,12 +38,13 @@ test("About still lists his notes for 2.9.7.1 back to 2.9.4", async () => {
 // ---------------------------------------------------------------- 2.9.6 Beginner ribbon
 test("Beginner ribbon: Neon Sign and Box Maker replace Chip Carve, Lathe and Stained Glass, which stay in Advanced; Neon Sign opens the builder with nothing leaving the machine", async ({}, info) => {
   await loadDoc(page, newDoc("Ribbon", "beginner"));
+  await openMenuFor(page, "#bb-neon");
   await expect(page.locator("#bb-neon")).toBeVisible();
   await expect(page.locator("#bb-bins")).toBeVisible();
   for (const gone of ["#bb-chipcarve", "#bb-lathe", "#bb-sglass"]) await expect(page.locator(gone), gone).toHaveCount(0);
   // Neon Sign opens the builder in its own window
   const from = requests.length;
-  await openMenuFor(page, "#bb-neon"); await page.click("#bb-neon");
+  await page.click("#bb-neon");
   await expect.poll(() => run(() => { const f = document.querySelector(".flexigen.neon iframe"); const w = f && f.contentWindow; return !!(w && w.__neon && w.THREE); }), { timeout: 60_000 }).toBe(true);
   const own = new URL(info.project.use.baseURL).origin;
   expect(requests.slice(from).filter((u) => /^https?:/.test(u) && !u.startsWith(own)), "no request to another site").toEqual([]);
@@ -56,16 +57,18 @@ test("Beginner ribbon: Neon Sign and Box Maker replace Chip Carve, Lathe and Sta
   await expect(page.locator("#ad-lathe")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.click("#ws-simulate");
+  await page.click("#sim-makers");
   await expect(page.locator("#sim-sglass")).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.click("#ws-design");
 });
 
 // ---------------------------------------------------------------- 2.9.5 / 2.9.7 Box Maker sets in Beginner
 test("Box Maker from the Beginner ribbon: a 3-high drawer case is one set; a click picks it whole; Edit in Box Maker makes it 1 high and the extra bodies go", async () => {
   await loadDoc(page, newDoc("Drawers", "beginner"));
-  await openMenuFor(page, "#bb-bins"); await page.click("#bb-bins");
+  await openMaker(page, "bb-bins");
   await expect(page.locator("#cmd")).toBeVisible();
-  await page.locator('#bn-style button', { hasText: "Drawer" }).click();
+  await page.locator("#bn-style").getByRole("button", { name: "Drawer", exact: true }).click();
   await page.locator("#bn-units").fill("3");
   await page.locator("#bn-units").press("Tab");
   await page.click("#cmd-ok");
@@ -103,7 +106,7 @@ test("Box Maker doors: knob, finger hole and bar pulls are on the front only, th
   await loadDoc(page, newDoc("Doors", "advanced"));
   const make = async (pull, layout) => {
     await page.click("#ws-simulate");
-    await page.click("#sim-bins");
+    await openMaker(page, "sim-bins");
     await expect(page.locator("#cmd")).toBeVisible();
     await page.locator('#bn-style button', { hasText: "Door" }).click();
     await page.locator("#bn-units").fill("1");

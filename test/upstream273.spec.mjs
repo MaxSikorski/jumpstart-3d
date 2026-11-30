@@ -22,8 +22,8 @@ const run = (fn, arg) => page.evaluate(fn, arg);
 const bytes = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 const near = (got, want, tol = 0.005) => expect(Math.abs(got - want)).toBeLessThanOrEqual(Math.abs(want) * tol + 1e-6);
 
-test("the splash and About show version 2.7.3 with the 2.7.3 and 2.7.2 notes", async () => {
-  expect(VERSION).toMatch(/^2\.\d+\./); // 2.7.7 and later keep these notes (upstream2813.spec.mjs checks the newest)
+test("the splash and About show version 3.0.6.13 with the 2.7.3 and 2.7.2 notes", async () => {
+  expect(VERSION).toMatch(/^[2-9]\.\d+\./); // later versions keep these notes
   const label = `Version ${VERSION} · community build ${BUILD}`;
   expect(await page.locator("#sp-ver").textContent()).toBe(label);
   await page.click("#btn-about");
@@ -225,7 +225,9 @@ test("sketch lines are about half as thick as in 2.7.1, selected lines a little 
   await run(() => window.__app.sketcher.redraw()); // the camera has settled: the lines are drawn for this zoom
   const widths = () => run(() => {
     const sk = window.__app.sketcher, px = sk.px(), seen = new Set();
-    for (const o of sk.group.children) {
+    // his 3.0 draws into two sub-groups (still layer gS, pointer layer gD), so walk the whole group
+    const all = []; sk.group.traverse((o) => all.push(o));
+    for (const o of all) {
       const p = o.geometry && o.geometry.attributes.position;
       if (!o.isMesh || !p || p.count % 6 || o.material.opacity !== 1) continue; // thick-line quads, not the filled profile
       const w = Math.hypot(p.getX(0) - p.getX(1), p.getY(0) - p.getY(1), p.getZ(0) - p.getZ(1)) / px;
