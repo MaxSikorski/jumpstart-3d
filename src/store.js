@@ -1,6 +1,6 @@
 // Document model, undo/redo, and resolution of sketch references for the kernel.
 import { dropUnsafeMedia } from "./safeurl.js"; // jumpstart-3d: discard project URL sources
-import { clone, uid } from "./util.js";
+import { clone, cloneDoc, freezeAssetEntries, uid } from "./util.js"; // jumpstart-3d: share immutable assets across snapshots
 import { resolveSketch, findRegions, resolveRegionRef, regionContains, polyArea } from "./regions.js";
 import { textShapes, textBounds } from "./textgeo.js";
 import { applyParams } from "./params.js"; // jumpstart-3d: parameters
@@ -32,6 +32,15 @@ export function docMode(doc) {
 
 // ------------------------------------------------------------- store
 const listeners = new Set();
+function commitEdit(store, next, label) {
+  freezeAssetEntries(next);
+  store.undoStack.push({ doc: store.doc, label });
+  if (store.undoStack.length > 120) store.undoStack.shift();
+  store.redoStack = [];
+  store.doc = next;
+  store.preview = null;
+  store.emit("change");
+}
 export const store = {
   doc: newDoc(),
   revision: 0, // jumpstart-3d: counts changes and loads, so checkSpec can tell the design changed while it waited
@@ -54,7 +63,7 @@ export const store = {
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   emit(kind) { if (kind === "change" || kind === "load") this.revision++; for (const f of listeners) f(kind); }, // jumpstart-3d: revision count
   load(doc) {
-    this.doc = migrate(doc);
+    this.doc = freezeAssetEntries(migrate(doc));
     this.droppedUnsafeMedia = dropUnsafeMedia(this.doc); // jumpstart-3d: before any load listener can render
     applyParams(this.doc); // jumpstart-3d: parameters
     this.preview = null;
@@ -66,16 +75,11 @@ export const store = {
   // mutate a copy of the doc; push the old one on the undo stack
   update(fn, label = "Edit") {
     this.endRoll();
-    const next = clone(this.doc);
+    const next = cloneDoc(this.doc); // jumpstart-3d: keep mesh bytes out of undo copies
     const r = fn(next);
     if (r === false) return;
     applyParams(next); // jumpstart-3d: parameters
-    this.undoStack.push({ doc: this.doc, label });
-    if (this.undoStack.length > 120) this.undoStack.shift();
-    this.redoStack = [];
-    this.doc = next;
-    this.preview = null;
-    this.emit("change");
+    commitEdit(this, next, label);
     return next;
   },
   // replace doc without history (live drags); call update() at the end
@@ -83,19 +87,14 @@ export const store = {
   setPreview(fn) {
     if (!fn) { if (this.preview) { this.preview = null; this.emit("preview"); } return; }
     this.endRoll();
-    const next = clone(this.doc);
+    const next = cloneDoc(this.doc); // jumpstart-3d: drag and dialog previews share asset entries
     fn(next);
     this.preview = next;
     this.emit("preview");
   },
   commitPreview(label) {
     if (!this.preview) return;
-    const p = this.preview;
-    this.preview = null;
-    this.undoStack.push({ doc: this.doc, label });
-    this.redoStack = [];
-    this.doc = p;
-    this.emit("change");
+    commitEdit(this, this.preview, label);
   },
   undo() {
     if (!this.undoStack.length) return null;
@@ -438,7 +437,7 @@ const exprTag = (o) => { const e = Object.entries(o.exprs || {}); return e.lengt
 // bodies, features and textures left out, and bodies that a later Combine or Group used up
 // brought back as they were. Used to step through the timeline; the design itself isn't changed.
 export function rolledBack(doc, K) {
-  const d = clone(doc);
+  const d = cloneDoc(doc); // jumpstart-3d: timeline previews share asset entries
   const keepMods = (node, seq0) => {
     if (!node || !Array.isArray(node.mods)) return node;
     const out = [];

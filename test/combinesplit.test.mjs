@@ -16,10 +16,16 @@ const { commitCombine, shouldSplitCombine, hasLaterKeepPiece, cutRemovedNothing,
 test("Group commits 161 disconnected pieces even though the mesh cache holds only 160", async t => {
   const count = 161, kernel = new KernelClient({});
   const doc = newDoc("Many pieces", "beginner");
+  const asset = { kind: "mesh", name: "Imported part", data: "YQ==" };
+  doc.assets = { imported: asset };
   doc.bodies = [{ id: "target", name: "Many pieces", color: "#3b82c4", m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], node: { t: "group", children: [{node:{t:"prim",kind:"box",p:{w:20,d:20,h:20}},hole:false},{node:{t:"prim",kind:"box",p:{w:22,d:22,h:2}},hole:true}], mods: [] } }];
   store.load(doc);
   // Simulate completed worker builds, retaining the real client's eviction policy.
   const off = store.on(() => {
+    if (store.preview) {
+      assert.notEqual(store.preview.assets, store.doc.assets);
+      assert.equal(store.preview.assets.imported, asset);
+    }
     const results = store.view.bodies.map(b => {
       b._key = bodyKey(resolveNode(b.node, store.view));
       return { id: b.id, rev: b._key, ok: true, mesh: { solidCount: b.node.mods.length || !b.node.children.some(c => c.hole) ? 1 : count } };

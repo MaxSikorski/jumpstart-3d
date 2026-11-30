@@ -214,6 +214,35 @@ test("a move while preparing: the preview moves 20 mm at once; the solid lands t
   expect(await page.evaluate(() => window.__app.scene.errors.size)).toBe(0);
 });
 
+test("undo and redo restore an imported mesh copy's triangles and placement", async () => {
+  await fresh();
+  const id = await openTorus(9, "History.stl");
+  const built = async id => {
+    await waitIdle(page);
+    return page.evaluate(id => window.__t.built(id), id);
+  };
+  const original = await built(id);
+  expect(original.tris).toBeGreaterThan(0);
+  const copy = await page.evaluate(id => JS3D.duplicate(id)[0], id);
+  await page.evaluate(id => JS3D.move(id, [20, 0, 0]), copy);
+  const moved = await built(copy);
+  expect(moved.tris).toBe(original.tris);
+  for (const edge of ["min", "max"]) expect(moved[edge][0]).toBeCloseTo(original[edge][0] + 20, 4);
+  await page.evaluate(id => JS3D.remove(id), copy);
+  const ids = () => page.evaluate(() => JS3D.list().map(b => b.id));
+  expect(await ids()).toEqual([id]);
+
+  await page.evaluate(() => JS3D.undo());
+  expect(await built(copy)).toEqual(moved);
+  await page.evaluate(() => JS3D.undo());
+  expect(await built(copy)).toEqual(original);
+  await page.evaluate(() => JS3D.redo());
+  expect(await built(copy)).toEqual(moved);
+  await page.evaluate(() => JS3D.redo());
+  expect(await ids()).toEqual([id]);
+  expect(await built(id)).toEqual(original);
+});
+
 test("Group while preparing waits for the solid and gives one body, bigger than the torus alone", async () => {
   await fresh();
   await hold();

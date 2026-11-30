@@ -7,6 +7,17 @@ export function uid(prefix = "x") {
 }
 
 export const clone = (o) => (typeof structuredClone === "function" ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
+// Asset payloads are base64 strings. Replace the whole entry to change its bytes.
+export function freezeAssetEntries(doc) {
+  if (doc.assets) for (const entry of Object.values(doc.assets)) Object.freeze(entry);
+  return doc;
+}
+// Snapshots own their asset table and share its frozen entries.
+export function cloneDoc(doc) {
+  if (!doc.assets) return clone(doc);
+  const { assets, ...editable } = freezeAssetEntries(doc);
+  return { ...clone(editable), assets: { ...assets } };
+}
 // ---- Apple devices. iPadOS Safari says it is a Mac, so a Mac with a touch screen is an iPad.
 const NAV = typeof navigator !== "undefined" ? navigator : { userAgent: "", platform: "", maxTouchPoints: 0 };
 export const IS_IOS = /iP(hone|ad|od)/.test(NAV.platform || "") || /iP(hone|ad|od)/.test(NAV.userAgent || "") || (/Mac/.test(NAV.platform || NAV.userAgent || "") && NAV.maxTouchPoints > 1);

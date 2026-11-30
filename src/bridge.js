@@ -47,7 +47,7 @@ import { store, findBody, nextSeq, primName } from "./store.js";
 import { makePrimBody, PRIM_DEFAULTS, groupBodies, ungroupBody, deleteBodies, duplicateBodies, transformBodies, setBodyProps, M4, arr } from "./ops.js";
 import { paramNameOk, removeParam, setExpr, evalExpr, exprScope, applyParams } from "./params.js";
 import { historyCalls } from "./bridgehistory.js";
-import { uid } from "./util.js";
+import { cloneDoc, uid } from "./util.js"; // jumpstart-3d: checkpoint snapshots
 import { initBridgeCad } from "./bridgecad.js"; // jumpstart-3d: advanced CAD calls
 import { embedActive } from "./embedmode.js";
 import { startEmbed } from "./embed.js";
@@ -93,9 +93,7 @@ export function initBridge(app) {
   const isPlain = (b) => b.node.t === "prim" && !(b.node.mods && b.node.mods.length);
   // the design as data. The scene writes a cache, _key, onto each body in the live document; it is not part of the design.
   const snapshot = ({ shareAssets = false } = {}) => {
-    let d;
-    if (shareAssets) { const { assets, ...rest } = store.doc; d = structuredClone(rest); if (assets) d.assets = { ...assets }; } // asset entries are write-once, so checkpoints share them
-    else d = structuredClone(store.doc);
+    const d = shareAssets ? cloneDoc(store.doc) : structuredClone(store.doc); // jumpstart-3d: only internal checkpoints share entries
     d.bodies.forEach((b) => delete b._key);
     return d;
   };
@@ -221,7 +219,7 @@ export function initBridge(app) {
     kinds: () => Object.entries(PRIM_DEFAULTS).map(([kind, defaults]) => ({ kind, defaults: { ...defaults } })),
     list: () => store.doc.bodies.map(entry),
     get(id) { const b = need(id); return { ...entry(b), node: structuredClone(b.node), m: b.m.slice() }; },
-    doc: snapshot,
+    doc: () => snapshot(), // jumpstart-3d: callers receive an independent document
     save: () => ({ app: "jumpstart-3d", version: 1, doc: snapshot() }),
     ready,
     supports: (name) => typeof name === "string" && Object.hasOwn(api, name) && typeof api[name] === "function" && CALLS.some((call) => call.name === name),
