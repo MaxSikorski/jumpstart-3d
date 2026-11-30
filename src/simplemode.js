@@ -51,7 +51,7 @@ function initPlate(app) {
   }
   shapes.innerHTML = '<h2>Shapes and parts</h2><p>Basic shapes and holes are in the strip at the bottom</p><div class="simple-grid"><button type="button" data-dock="objects">Shapes</button><button type="button" data-dock="holes">Holes</button></div>';
   group(shapes, "Parts", PARTS); group(shapes, "Makers", MAKERS);
-  more.innerHTML = '<input id="simple-find" type="search" placeholder="Find a tool" aria-label="Find a tool"><p id="simple-empty" hidden>No tool by that name</p>';
+  more.innerHTML = '<input id="simple-find" type="search" placeholder="Find a tool" aria-label="Find a tool"><p id="simple-empty" hidden>No tool by that name here. <button type="button" id="simple-find-all">Search every tool</button></p>';
   const ai = group(more, "AI", [], "simple-ai");
   group(more, "Arrange", ["align", "fillet", "measure"], "simple-arrange");
   group(more, "Shape it", ["sketch3d", "extrude", "facebox", "pattern", "mirror", "shell"]);
@@ -59,7 +59,7 @@ function initPlate(app) {
   group(more, "Print", ["drop", "printsim"]); group(more, "Surfaces", ["texture", "facepat", "fillopen"]); group(more, "Parts and makers", [...PARTS, ...MAKERS]);
   const other = group(more, "Other", []); other.hidden = true;
   const appGroup = group(more, "App", []);
-  for (const [id, label, phone] of [["btn-projects", "Designs"], ["btn-autosave", "Autosave"], ["btn-chat", "AI chat"], ["btn-keys", "Keyboard shortcuts"], ["btn-full", "Full screen"], ["mode-chisel", "Chisel"], ["mode-arch", "Architect"], ["btn-about", "Original app info"], ["btn-tutorials", "Learn", true], ["mode-beginner", "Beginner", true], ["mode-advanced", "Advanced", true]]) {
+  for (const [id, label, phone] of [["btn-projects", "Designs"], ["btn-autosave", "Autosave"], ["btn-chat", "AI chat"], ["btn-keys", "Keyboard shortcuts"], ["btn-full", "Full screen"], ["mode-chisel", "Chisel"], ["mode-arch", "Architect"], ["btn-about", "Original app info"], ["btn-game", "Game Studio"], ["btn-toolsearch", "Search tools"], ["btn-tutorials", "Learn", true], ["mode-beginner", "Beginner", true], ["mode-advanced", "Advanced", true]]) {
     const b = document.createElement("button"); b.type = "button"; b.dataset.for = id; b.textContent = label; if (phone) b.className = "face-phone"; appGroup.querySelector(".simple-grid").append(b);
   }
   ai.querySelector(".simple-grid").append(appGroup.querySelector('[data-for="btn-chat"]'));
@@ -90,7 +90,8 @@ function initPlate(app) {
     $("simple-empty").hidden = !!count;
   }
   function sync() {
-    for (const original of document.querySelectorAll('#ribbon .bbar button[id^="bb-"]')) {
+    // jumpstart-3d: Beginner dropdown menus live under body, so include their tools in Simple and tutorial proxies.
+    for (const original of document.querySelectorAll('#ribbon .bbar button[id^="bb-"], .bb-menu[id^="bb-dd-"] button[id^="bb-"]')) {
       const key = original.id.slice(3);
       if (!TOOLS[key]) { TOOLS[key] = [original.getAttribute("aria-label") || original.textContent.trim(), ""]; other.querySelector(".simple-grid").append(proxy(key)); }
     }
@@ -132,6 +133,10 @@ function initPlate(app) {
   function toolKeys(e) { if (e.key !== "Enter" && e.key !== " ") return; if (app.command) e.preventDefault(); else e.stopPropagation(); }
   rail.addEventListener("keydown", toolKeys);
   rail.addEventListener("click", activate);shapes.addEventListener("click", activate); more.addEventListener("click", activate);
+  // jumpstart-3d: when this panel has no match, Search tools (Ctrl+K, J.Siwek 3.0.x) looks through every mode and app
+  function searchAll() { const q = find.value.trim(); close(); app.toolSearch?.open(q); }
+  document.addEventListener("toolsearch-open", () => close());
+  $("simple-find-all").onclick = e => { e.stopPropagation(); searchAll(); };
   footer.onclick = () => app.setFace("original"); find.addEventListener("input", filter);
   work.addEventListener("keydown", (e) => {
     const panel = !more.hidden ? more : !shapes.hidden ? shapes : null; if (!panel) return;
@@ -139,7 +144,7 @@ function initPlate(app) {
     if (e.key === "Tab") { setTimeout(() => { if (!panel.contains(document.activeElement) && document.activeElement !== (panel === more ? moreButton : shapeButton)) close(); }, 0); return; }
     if (e.key === "/" && panel === more && e.target !== find) { e.preventDefault(); find.focus(); return; }
     const buttons = [...panel.querySelectorAll("button")].filter((b) => b.getClientRects().length && !b.disabled);
-    if (e.key === "Enter" && e.target === find) { e.preventDefault(); e.stopPropagation(); buttons.find((b) => b.dataset.for)?.click(); return; }
+    if (e.key === "Enter" && e.target === find) { e.preventDefault(); e.stopPropagation(); const hit = buttons.find((b) => b.dataset.for); if (hit) hit.click(); else if (find.value.trim()) searchAll(); return; }
     if (e.target === find && ["ArrowLeft", "ArrowRight", "ArrowUp"].includes(e.key)) return;
     if (e.target === find && e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); buttons.find(b => b.dataset.for)?.focus(); return; }
     if (["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); const i = buttons.indexOf(document.activeElement), step = ["ArrowDown", "ArrowRight"].includes(e.key) ? 1 : -1; buttons[(i + step + buttons.length) % buttons.length]?.focus(); }
@@ -410,7 +415,7 @@ html[data-face="simple"] #app[data-mode="beginner"] .simple-panel:not([hidden]) 
 .menu .face-look button[aria-checked="true"] { background: #ffd66b; border-color: #ffd66b; color: #1b1407; }
 .menu .face-look button[aria-checked="true"]::after { content: none; }
 :root[data-ui="contrast"] .menu .face-look button[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: #000; }
-html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) :is(#btn-autosave, #btn-chat, #btn-about, #btn-keys, #btn-full, #mode-chisel, #mode-arch) { display: none; }
+html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) :is(#btn-autosave, #btn-chat, #btn-about, #btn-keys, #btn-full, #mode-chisel, #mode-arch, #btn-game, #btn-toolsearch) { display: none; } /* J.Siwek 3.0.6: Game Studio and Search tools wait behind More in Simple (Ctrl+K still searches), so the bar stays one row */
 html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) .face-more-wrap { display: block; }
 html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) .topbar .brand { display: flex; }
 html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) .topbar :is(#btn-undo, #btn-redo) { display: inline-flex; }
@@ -436,6 +441,9 @@ html:not([data-face="simple"]) .faceswitch button, html[data-face="simple"] #app
 @media (min-width: 561px) and (max-width: 1480px) { html:not([data-face="simple"]) .topbar, html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) .topbar { gap: 4px; } }
 @media (min-width: 561px) and (max-width: 1100px) { html:not([data-face="simple"]) .faceswitch button { padding: 4px 6px; } }
 @media (max-width: 560px) { .faceswitch-row { order: 99; flex-basis: 100%; display: flex; justify-content: center; padding-bottom: 4px; } }
+/* J.Siwek 3.0.6 added Game Studio and Search tools to the bar; with the Simple | Original pill his labels for them push Your designs and Export onto a second row below 2140 px, so there they show only their icons */
+@media (max-width: 2140px) { html:not([data-face="simple"]) .topbar :is(.gs-tbl, .ts-btn-l), html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) .topbar :is(.gs-tbl, .ts-btn-l) { display: none; } }
+@media (max-width: 1999px) { html:not([data-face="simple"]) .topbar .tb-btn .lbl, html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) .topbar .tb-btn .lbl { display: none; } } /* his own first step (names go first, from 1760 px) now starts at 2000 px */
 #simple-more .face-phone { display: none; }
 html[data-face="simple"] #menu-theme .simple-layout-note { display: block; }
 .simple-layout-note { display: none; }
@@ -444,10 +452,26 @@ html[data-face="simple"] #menu-theme .simple-layout-note { display: block; }
   html:not([data-face="simple"]) #menu-theme .face-workspace { display: block; }
   html:not([data-face="simple"]) .topbar :is(#btn-autosave, #btn-keys) { display: none; }
 }
-#menu-theme .face-workspace #cz-full { display: none; }
-@media (min-width: 871px) and (max-width: 1119px) {
+#menu-theme .face-workspace :is(#cz-full, #cz-game, #cz-search) { display: none; }
+#menu-export .menu-narrow { display: none; }
+@media (max-width: 560px) {
+  html:not([data-face="simple"]) .topbar :is(#btn-game, #btn-toolsearch), html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) .topbar :is(#btn-game, #btn-toolsearch) { display: none; }
+  html:not([data-face="simple"]) #menu-export .menu-narrow, html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) #menu-export .menu-narrow { display: block; }
+}
+/* J.Siwek 3.0.6 Game Studio and Search tools: below 1181 px Full screen, below 1024 px Game Studio and below 721 px Search tools (Ctrl+K still searches), move into Customize › Workspace so the bar stays one row */
+@media (min-width: 561px) and (max-width: 1180px) {
   html:not([data-face="simple"]) .topbar #btn-full { display: none; }
   html:not([data-face="simple"]) #menu-theme .face-workspace #cz-full:not([hidden]) { display: block; }
+}
+@media (min-width: 561px) and (max-width: 1023px) {
+  html:not([data-face="simple"]) .topbar #btn-game { display: none; }
+  html:not([data-face="simple"]) #menu-theme .face-workspace #cz-game { display: block; }
+}
+@media (min-width: 561px) and (max-width: 720px) {
+  html:not([data-face="simple"]) .topbar #btn-toolsearch { display: none; }
+  html:not([data-face="simple"]) #menu-theme .face-workspace #cz-search { display: block; }
+}
+@media (min-width: 871px) and (max-width: 1119px) {
   html:not([data-face="simple"]) .faceswitch #face-original { display: none; }
   html:not([data-face="simple"]) .faceswitch #face-simple { color: #ffd66b; }
 }
@@ -505,8 +529,10 @@ export function initSimpleMode(app) {
   $("menu-theme").querySelector(".menu-head").insertAdjacentHTML("afterend", `<div class="face-look" role="group" aria-label="Look"><span class="menu-head">Look</span><button id="face-menu-simple" role="menuitemradio" aria-checked="false">Simple</button><button id="face-menu-original" role="menuitemradio" aria-checked="false">Original</button></div>`);
   // Original below 1440 px: the Simple | Original pill takes the room of Autosave and Keyboard shortcuts, which move into Customize
   const workspace = document.createElement("div"); workspace.className = "face-workspace";
-  workspace.innerHTML = '<div class="menu-head">Workspace</div><button role="menuitem" id="cz-autosave" data-for="btn-autosave"></button><button role="menuitem" id="cz-keys" data-for="btn-keys">Keyboard shortcuts</button><button role="menuitem" id="cz-full" data-for="btn-full">Full screen</button><hr>';
+  workspace.innerHTML = '<div class="menu-head">Workspace</div><button role="menuitem" id="cz-autosave" data-for="btn-autosave"></button><button role="menuitem" id="cz-keys" data-for="btn-keys">Keyboard shortcuts</button><button role="menuitem" id="cz-full" data-for="btn-full">Full screen</button><button role="menuitem" id="cz-game" data-for="btn-game">Game Studio</button><button role="menuitem" id="cz-search" data-for="btn-toolsearch">Search tools</button><hr>';
   $("menu-theme").querySelector(".face-look").after(workspace);
+  // his Original phone bar (Customize hidden there) has no room for Game Studio and Search tools: the file menu holds them, like Tutorials
+  for (const [id, label] of [["btn-game", "Game Studio"], ["btn-toolsearch", "Search tools"]]) { const b = document.createElement("button"); b.className = "menu-narrow"; b.dataset.for = id; b.textContent = label; b.onclick = () => { $("menu-export").hidden = true; $(id)?.click(); }; $("btn-tutorials-menu").after(b); }
   workspace.addEventListener("click", (e) => { const b = e.target.closest("[data-for]"); if (b) { $("menu-theme").hidden = true; $(b.dataset.for).click(); } });
   $("btn-theme").addEventListener("click", () => { $("cz-autosave").textContent = $("btn-autosave").textContent; $("cz-full").hidden = $("btn-full").hidden; });
   const layoutNote = $("menu-theme").querySelector('[data-layout="tablet"]').nextElementSibling; layoutNote.classList.add("layout-note");
@@ -561,7 +587,7 @@ export function initSimpleMode(app) {
   }
   store.on(() => { if (card && store.doc.bodies.length) dismissCard(); });
   // A lesson whose steps point at top-bar buttons that Simple moved into More runs in Original, and Simple comes back when it ends (tutorials.js calls these)
-  const MOVED = ["btn-autosave", "btn-chat", "btn-about", "btn-keys", "btn-full", "mode-chisel", "mode-arch"], MOVED_NARROW = ["btn-tutorials", "mode-beginner", "mode-advanced"];
+  const MOVED = ["btn-autosave", "btn-chat", "btn-about", "btn-keys", "btn-full", "mode-chisel", "mode-arch", "btn-game", "btn-toolsearch"], MOVED_NARROW = ["btn-tutorials", "mode-beginner", "mode-advanced"];
   const narrow = matchMedia("(max-width: 640px)");
   const moved = (q) => (narrow.matches ? [...MOVED, ...MOVED_NARROW] : MOVED).some((id) => new RegExp("#" + id + "(?![\\w-])").test(q));
   const needsOriginal = (tut) => tut.steps.some((st) => { const parts = ((st.show && st.show.sel) || "").split(",").map((q) => q.trim()).filter(Boolean); return parts.length && parts.every(moved); });

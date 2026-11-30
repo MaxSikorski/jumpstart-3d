@@ -12,7 +12,7 @@
 // His own tests (JumpStart-3D-v2.8.1.3-full-source/tests/*.cjs) are screenshot scripts; the checks below assert real state.
 import { test, expect } from "@playwright/test";
 import { deflateSync, crc32 } from "node:zlib";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, buildOf } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, buildOf, openMenuFor } from "./helpers.mjs";
 import { readStl, meshReport } from "./fuzz-checks.mjs";
 import { BUILD, VERSION } from "../src/version.js";
 
@@ -85,7 +85,7 @@ test("3D Print Sim: turn, scale, copy and arrange an object on the plate; the de
   await loadDoc(page, plateDoc());
   const design = () => run(() => JSON.stringify(window.__store.doc.bodies.map((b) => ({ id: b.id, m: b.m, node: b.node, name: b.name, hidden: b.hidden }))));
   const before = await design();
-  await page.click("#bb-printsim");
+  await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await sliced();
   expect(await plate()).toMatchObject({ copies: 0, box: [40, 30] });
   await page.click("#ps-tab-objects"); // J.Siwek 2.9.8.9.x: the object tools and Arrange are in the Objects tab
@@ -390,7 +390,7 @@ test("Fasteners: one dialog in Advanced Create and Beginner; a threaded ISO bolt
   expect(parts[0].f).toMatchObject({ kind: "hexbolt", std: "metric", size: "M8", threads: true, clear: -0.1, left: false });
   // Beginner's Fasteners button opens the same dialog
   await run(() => window.__app.setMode("beginner"));
-  await page.click("#bb-fastener");
+  await openMenuFor(page, "#bb-fastener"); await page.click("#bb-fastener");
   await expect(page.locator("#fs-kind")).toBeVisible();
   await page.click('#cmd button[aria-label="Cancel"]');
 });

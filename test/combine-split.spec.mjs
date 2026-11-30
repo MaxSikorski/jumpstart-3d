@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { boot, loadDoc, newDoc, body, prim, IDENTITY, waitIdle, bodies, watchErrors, quarantine, exportBytes, stlTriangles } from "./helpers.mjs";
+import { boot, loadDoc, newDoc, body, prim, IDENTITY, waitIdle, bodies, watchErrors, quarantine, exportBytes, stlTriangles, openMenuFor } from "./helpers.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -103,9 +103,9 @@ test("Beginner: Ungroup works after a film was dropped from a Group cut", async 
   const doc = fixture("beginner", 22, 1e-6); doc.bodies[1].hole = true;
   await loadDoc(page, doc);
   await run(() => JS3D.select(["target", "cutter"]));
-  await page.click("#bb-group"); await waitIdle(page);
+  await openMenuFor(page, "#bb-group"); await page.click("#bb-group"); await waitIdle(page);
   await expectVolumes([7200]);
-  await page.click("#bb-ungroup"); await waitIdle(page);
+  await openMenuFor(page, "#bb-ungroup"); await page.click("#bb-ungroup"); await waitIdle(page);
   expect(await run(() => JS3D.doc().bodies.length)).toBe(2);
   await expect(page.locator("#toasts")).not.toContainText("keeps one piece");
 });
@@ -206,7 +206,7 @@ test("Beginner: a Group without holes gives no such note", async () => {
   await clearToasts();
   await run(() => JS3D.select(["target", "other"]));
   const depth = await run(() => __store.undoStack.length);
-  await page.click("#bb-group");
+  await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
   await expect.poll(() => run(() => __store.undoStack.length)).toBe(depth + 1);
   await waitIdle(page);
   expect((await toastLog()).filter(t => t.includes(EMPTY_CUT))).toEqual([]);
@@ -239,7 +239,7 @@ for (const stage of ["hole-free", "complete"]) for (const scenario of ["failure"
       };
     }, [scenario, stage]);
     try {
-      await page.click("#bb-group");
+      await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
       await page.waitForFunction(() => window.__combineHeld);
       // The hole-free build runs first; the complete one is only reached after it finished.
       if (stage === "complete") expect(await run(() => window.__combineBaselineDone)).toBe(true);
@@ -290,7 +290,7 @@ test('beginner: a box with a hole through its middle stays one body after Group,
   ] }));
   await run(() => JS3D.select(["target", "hole"]));
   const depth = await run(() => __store.undoStack.length);
-  await page.click("#bb-group");
+  await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
   await waitIdle(page); // no poll on the undo stack: idle must already mean the Group has landed
   const made = await bodies(page);
   expect(made).toHaveLength(1);

@@ -16,7 +16,8 @@ import { applyCuts, addJoints, autoCuts, fitBed, JOINTS, MAGNETS, PRINTERS, defa
 import { lookOf, matByKey, heightColors } from "./appearance.js";
 import { renderImage, LIGHT_TYPES, BACKGROUNDS, QUALITY, studioEnv } from "./render.js";
 import { traceImage } from "./trace.js";
-import { cutOut, helmetRadii, findVisor } from "./photo3d.js";
+import { cutOut, findVisor } from "./photo3d.js";
+import { helmetHull } from "./helmethull.js";
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const rad = (d) => (d * Math.PI) / 180;
@@ -49,7 +50,7 @@ const defOf = (slot) => (LIMB.includes(slot) ? { ...DEF.limb, ...(slot === "thig
 const GAP = ["gap", "Gap to the body", "rng", 0, 40, 0.5, "mm"];
 const LIMB_CTRL = [["from", "Starts at", "rng", 0, 0.9, 0.01, ""], ["to", "Ends at", "rng", 0.1, 1, 0.01, ""], ["cover", "Wraps around", "rng", 60, 360, 1, "°"], ["point", "Point at the top", "rng", 0, 90, 1, "mm"], ["flareTop", "Flare at the top", "rng", 0, 40, 0.5, "mm"], ["flareBot", "Flare at the bottom", "rng", 0, 50, 0.5, "mm"], ["bottomPoints", "Points along the bottom", "rng", 0, 30, 1, "mm"], GAP];
 const SHAPE_CTRL = {
-  helmet: [["face", "Face opening", "sel", [["open", "Open face"], ["visor", "Eye visor"], ["bigvisor", "Full visor"], ["tvisor", "T visor"], ["slit", "Eye slit"], ["cowl", "Cowl (eyes and mouth)"], ["closed", "Closed"]]], ["lens", "Separate visor lens", "chk"], ["depth", "Comes down to", "rng", 70, 145, 1, "°"], ["back", "Neck guard", "rng", 0, 60, 1, "°"], ["brow", "Brow line", "rng", 50, 88, 1, "°"], ["faceW", "Opening width", "rng", 40, 200, 1, "mm"], ["faceH", "Opening height", "rng", 10, 140, 1, "mm"], ["round", "Rounder", "rng", 0, 1, 0.05, ""], ["tall", "Taller", "rng", 0.9, 1.3, 0.01, "×"], GAP],
+  helmet: [["face", "Face opening", "sel", [["open", "Open face"], ["visor", "Eye visor"], ["bigvisor", "Full visor"], ["tvisor", "T visor"], ["slit", "Eye slit"], ["vslit", "Narrow V"], ["hexvisor", "Hexagon visor"], ["tri", "Triangle visor"], ["dual", "Twin lenses"], ["split", "Split slits"], ["grill", "Eye slit and grille"], ["cowl", "Cowl (eyes and mouth)"], ["closed", "Closed"]]], ["lens", "Separate visor lens", "chk"], ["depth", "Comes down to", "rng", 70, 145, 1, "°"], ["back", "Neck guard", "rng", 0, 60, 1, "°"], ["brow", "Brow line", "rng", 50, 88, 1, "°"], ["faceW", "Opening width", "rng", 40, 200, 1, "mm"], ["faceH", "Opening height", "rng", 10, 140, 1, "mm"], ["round", "Rounder", "rng", 0, 1, 0.05, ""], ["tall", "Taller", "rng", 0.9, 1.3, 0.01, "×"], GAP],
   mask: [["style", "Style", "sel", [["domino", "Domino (eyes)"], ["half", "Half face"], ["lower", "Lower face"], ["full", "Full face"]]], GAP],
   crown: [["style", "Top edge", "sel", [["points", "Points"], ["round", "Waves"], ["flat", "Plain band"]]], ["points", "Points", "rng", 3, 18, 1, ""], ["pointH", "Point height", "rng", 0, 45, 1, "mm"], ["top", "Top line", "rng", 45, 74, 1, "°"], ["bottom", "Bottom line", "rng", 60, 90, 1, "°"], GAP],
   chest: [["bottom", "Bottom edge", "sel", [["straight", "Straight"], ["v", "V point"], ["round", "Rounded"], ["arch", "Arched"], ["points", "Points"]]], ["vd", "Bottom shape depth", "rng", 0, 140, 1, "mm"], ["side", "Wraps around", "rng", 40, 170, 1, "°"], ["drop", "Below the waist", "rng", -100, 180, 1, "mm"], ["top", "Top edge", "rng", 0.85, 1, 0.005, ""], ["neck", "Neck opening", "rng", 20, 140, 1, "mm"], ["arm", "Arm openings", "rng", 20, 140, 1, "mm"], GAP],
@@ -1464,7 +1465,7 @@ export function initCosForge(app) {
   const HSTEPS = [["hsize", "Size", "Measure the head: the helmet is built around it"], ["hstyle", "Style", "Pick a helmet from the library"], ["hphoto", "Photos", "Build the shape from up to 4 photos of a helmet"], ["hvisor", "Visor", "Shape the visor, or draw or trace your own"], ["hdetail", "Details", "Panel lines, crests, ear pods and lights"], ["form", "Form", "Push and pull a control cage"], ["sculpt", "Sculpt", "Push, pull and emboss"], ["hlook", "Look", "Colours, finish and a rendered picture"], ["cut", "Cut & Join", "Split for the printer"], ["export", "Export", "Save or send to your design"]];
   const HEAD_SIZES = [["child", "Child", 520], ["teen", "Teen", 545], ["s", "Small", 555], ["m", "Medium", 575], ["l", "Large", 595], ["xl", "X-Large", 615]];
   const PADS = [["snug", "Snug", 6, "Thin foam or none"], ["comfort", "Comfort", 12, "6 to 10 mm foam pads"], ["foam", "Foam pads", 20, "Thick helmet foam all round"], ["headset", "Headset", 28, "Room for hair, a fan or headphones"]];
-  const VISORS = [["bigvisor", "Full visor"], ["visor", "Eye visor"], ["wrap", "Wraparound"], ["chevron", "V visor"], ["eyes", "Split eyes"], ["tvisor", "T visor"], ["slit", "Eye slit"], ["open", "Open face"], ["closed", "Closed"], ["custom", "Your own"]];
+  const VISORS = [["bigvisor", "Full visor"], ["visor", "Eye visor"], ["wrap", "Wraparound"], ["chevron", "V visor"], ["eyes", "Split eyes"], ["tvisor", "T visor"], ["slit", "Eye slit"], ["vslit", "Narrow V"], ["hexvisor", "Hexagon"], ["tri", "Triangle"], ["dual", "Twin lenses"], ["split", "Split slits"], ["grill", "Slit and grille"], ["open", "Open face"], ["closed", "Closed"], ["custom", "Your own"]];
   const FINISHES = [["paint", "Paint"], ["plastic-gloss", "Gloss"], ["plastic-matte", "Matte"], ["pla", "PLA"], ["petg", "PETG"], ["silk", "Silk PLA"], ["silk-rainbow", "Rainbow silk"], ["silk-two", "Two-tone silk"], ["chrome", "Chrome"], ["alu-brushed", "Brushed metal"], ["steel-satin", "Gunmetal"], ["titanium", "Titanium"], ["gold", "Gold"], ["carbon", "Carbon fibre"]];
   const ACCENTS = [["glow", "Glowing"], ["paint", "Paint"], ["chrome", "Chrome"], ["gold", "Gold"], ["copper", "Copper"]];
   const LENSES = [["", "Accent colour"], ["#3a4250", "Smoke"], ["#c9a227", "Gold mirror"], ["#2f8fe0", "Blue"], ["#e0313f", "Red"], ["#2fd39a", "Green"], ["#e8eef4", "Clear"]];
@@ -1552,9 +1553,9 @@ export function initCosForge(app) {
   function panelHStyle() {
     const s = ui.side, p = needHelm(), f = ui.hmFilter || "helmets";
     s.append(H("Pick a style", "Start from a helmet in the library. Your size, padding and thickness stay as they are. Every design here is original and free to print."));
-    s.append(el("div", { class: "cf-chips", id: "hm-filter" }, ...[["helmets", "Contemporary sci-fi"], ["scifi", "More sci-fi"], ["all", "All helmets"]].map(([id, n]) => el("button", { class: "cf-chip", id: "hm-f-" + id, "aria-pressed": String(f === id), onclick: () => { ui.hmFilter = id; showStep("hstyle"); } }, n))));
+    s.append(el("div", { class: "cf-chips", id: "hm-filter" }, ...[["helmets", "Contemporary sci-fi"], ["space", "Space explorers"], ["futmil", "Future military"], ["scifi", "More sci-fi"], ["all", "All helmets"]].map(([id, n]) => el("button", { class: "cf-chip", id: "hm-f-" + id, "aria-pressed": String(f === id), onclick: () => { ui.hmFilter = id; showStep("hstyle"); } }, n))));
     const SCI = ["scifi", "modern", "spaceop", "superhero"];
-    const list = TEMPLATES.filter((t) => t.slot === "helmet" && (f === "all" || (f === "helmets" ? t.theme === "helmets" : SCI.includes(t.theme))));
+    const list = TEMPLATES.filter((t) => t.slot === "helmet" && (f === "all" || (["helmets", "space", "futmil"].includes(f) ? t.theme === f : SCI.includes(t.theme))));
     const grid = el("div", { class: "cf-cards", id: "hm-cards" });
     for (const t of list) {
       const cv = el("canvas", { width: 112, height: 112, class: "cf-thumb" });
@@ -1618,54 +1619,78 @@ export function initCosForge(app) {
     ui.dirty = true;
   }
 
-  // --- Photos (v2.9.8.9.5): the helmet's shape from up to 4 photos (front, side, back, top)
-  // of a real helmet, a toy or a drawing. Each photo is cut out from its background; together
-  // they make the helmet's outside (a visual hull, rounded between the views), which is scaled
-  // to just fit around the usual shell for this head and pushes the shell out to it. The visor,
-  // details, look and cutting all work as before. The photos stay for this session; the shape
-  // they made is saved with the helmet.
-  const PHOTO_VIEWS = [["front", "Front", "Facing the helmet's face"], ["side", "Side", "From the left or right side"], ["back", "Back", "From behind"], ["top", "Top", "From straight above"]];
-  function panelHPhoto() {
-    const s = ui.side, p = needHelm(), P = (ui.hmPhotos = ui.hmPhotos || {}), o = (ui.hmPhOpt = ui.hmPhOpt || { headZ: 55, headY: 0, strength: 100, size: 0, boxy: 2.4, smooth: 2 });
-    if (p.photo && !ui.hmPhOptSet) { Object.assign(o, p.photo.opt || {}); ui.hmPhOptSet = true; }
-    s.append(H("Helmet from photos", "Take or choose up to 4 photos of a helmet (a real one, a toy, a model or a drawing): front, side, back and top. Each should show the whole helmet on a plain background. The shape is built from them and sized to fit your head."));
-    const grid = el("div", { class: "cf-hm-photos", id: "hm-photos" });
-    for (const [k, name, tip] of PHOTO_VIEWS) {
-      const v = P[k];
-      const cam = el("input", { type: "file", accept: "image/*", capture: "environment", id: "hm-ph-cam-" + k, style: { display: "none" }, onchange: (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addPhoto(k, f); } });
-      const pick = el("input", { type: "file", accept: "image/*", id: "hm-ph-file-" + k, style: { display: "none" }, onchange: (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addPhoto(k, f); } });
-      const cv = el("canvas", { width: 132, height: 100, class: "cf-hm-phcv", id: "hm-ph-cv-" + k });
-      drawPhoto(cv, v);
-      const card = el("div", { class: "cf-hm-ph" + (v ? " on" : ""), id: "hm-ph-" + k },
-        el("b", {}, name), el("small", {}, tip), cv, cam, pick,
-        el("div", { class: "cf-btnrow" },
-          el("button", { class: "btn", id: "hm-ph-take-" + k, title: "Take a photo with the camera (on a phone or tablet)", onclick: () => cam.click() }, "📷 Take"),
-          el("button", { class: "btn", id: "hm-ph-pick-" + k, title: "Choose a picture", onclick: () => pick.click() }, v ? "Change…" : "Choose…"),
-          v ? el("button", { class: "btn", id: "hm-ph-x-" + k, title: "Remove this photo", onclick: () => { delete P[k]; showStep("hphoto"); } }, "×") : null));
-      if (v) {
-        card.append(rng("Cut-out", v.sens, 0, 100, 1, "%", (x) => { v.sens = x; v.mask = cutOut(v.img, { mode: "auto", sens: x, smooth: 2 }); drawPhoto(document.getElementById("hm-ph-cv-" + k), v); }, "hm-ph-sens-" + k));
-        if (k === "side") card.append(el("div", { class: "cf-row" }, el("span", { class: "cf-lbl" }, "Its face is on the"), segBtns([["left", "Left"], ["right", "Right"]], v.faces, (x) => { v.faces = x; }, "hm-ph-faces")));
-        if (k === "top") card.append(el("div", { class: "cf-row" }, el("span", { class: "cf-lbl" }, "Its face is at the"), segBtns([["bottom", "Bottom"], ["top", "Top"]], v.front, (x) => { v.front = x; }, "hm-ph-topfront")));
-      }
-      grid.append(card);
+  // --- Photos (v2.9.8.9.5; any number from any angle in v2.9.9.9.10): the helmet's shape from
+  // photos of a real helmet, a toy or a drawing. Each photo is cut out from its background and
+  // marked with where it was taken from (round the helmet, and how high); together they carve
+  // the helmet's outside (helmethull.js: a visual hull, lined up automatically, mirrored for a
+  // symmetric helmet, rounded between the photos), which is scaled to just fit around the usual
+  // shell for this head and pushes the shell out to it. The photos stay for this session; the
+  // shape they made is saved with the helmet.
+  const PH_ANGLES = [[0, 0, "Front"], [45, 0, "Front-left"], [90, 0, "Left side"], [135, 0, "Back-left"], [180, 0, "Back"], [-135, 0, "Back-right"], [-90, 0, "Right side"], [-45, 0, "Front-right"], [0, 40, "Above front"], [180, 40, "Above back"], [90, 40, "Above side"], [0, 90, "Top"]];
+  // the order new photos are guessed in (change any of them with the chips)
+  const PH_GUESS = [[0, 0], [90, 0], [180, 0], [0, 90], [45, 0], [135, 0], [-45, 0], [-135, 0], [-90, 0], [0, 40], [180, 40], [90, 40]];
+  const MAX_PH = 24;
+  const phName = (v) => { const m = PH_ANGLES.find(([a, e]) => Math.abs(((v.az - a + 540) % 360) - 180) < 3 && Math.abs(v.el - e) < 3); return m ? m[2] : `${Math.round(v.az)}° round, ${Math.round(v.el)}° up`; };
+  function phList() {
+    // older sessions kept { front, side, back, top }
+    if (!Array.isArray(ui.hmList)) {
+      const P = ui.hmPhotos || {}, L = [];
+      if (P.front) L.push({ ...P.front, az: 0, el: 0 });
+      if (P.side) L.push({ ...P.side, az: P.side.faces === "right" ? -90 : 90, el: 0 });
+      if (P.back) L.push({ ...P.back, az: 180, el: 0 });
+      if (P.top) L.push({ ...P.top, az: P.top.front === "top" ? 180 : 0, el: 90 });
+      ui.hmList = L;
     }
+    return ui.hmList;
+  }
+  function panelHPhoto() {
+    const s = ui.side, p = needHelm(), L = phList(), o = (ui.hmPhOpt = ui.hmPhOpt || { headZ: 55, headY: 0, strength: 100, size: 0, boxy: 2.4, smooth: 2, align: true, sym: true, tol: 1.5 });
+    if (p.photo && !ui.hmPhOptSet) { Object.assign(o, p.photo.opt || {}); ui.hmPhOptSet = true; }
+    if (o.align === undefined) Object.assign(o, { align: true, sym: true, tol: 1.5 });
+    s.append(H("Helmet from photos", "Add as many photos of the helmet as you have (a real one, a toy, a model or a drawing), from any angles: the front, the back, both sides, the corners in between, from above. Each should show the whole helmet on a plain background. The more angles, the closer the shape."));
+    const cam = el("input", { type: "file", accept: "image/*", capture: "environment", id: "hm-ph-cam", style: { display: "none" }, onchange: (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addPhotos(f); } });
+    const pick = el("input", { type: "file", accept: "image/*", multiple: true, id: "hm-ph-files", style: { display: "none" }, onchange: (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) addPhotos(f); } });
+    s.append(cam, pick, el("div", { class: "cf-btnrow" },
+      el("button", { class: "btn", id: "hm-ph-take", title: "Take a photo with the camera (on a phone or tablet)", disabled: L.length >= MAX_PH || null, onclick: () => cam.click() }, "📷 Take a photo"),
+      el("button", { class: "btn", id: "hm-ph-add", title: "Choose one or more pictures", disabled: L.length >= MAX_PH || null, onclick: () => pick.click() }, "＋ Add photos…"),
+      L.length ? el("button", { class: "btn", id: "hm-ph-clear", onclick: () => { ui.hmList = []; ui.hmPhotos = {}; showStep("hphoto"); } }, "Remove all") : null));
+    const grid = el("div", { class: "cf-hm-photos", id: "hm-photos" });
+    L.forEach((v, n) => {
+      const cv = el("canvas", { width: 132, height: 100, class: "cf-hm-phcv", id: "hm-ph-cv-" + n });
+      drawPhoto(cv, v);
+      const fit = v.iou != null ? el("small", { class: "cf-hm-fit" + (v.iou < 0.8 ? " bad" : ""), id: "hm-ph-fit-" + n, title: "How well this photo matches the helmet built from all of them" }, `${Math.round(v.iou * 100)}% match${v.flipped ? " · turned to the other side" : ""}${v.iou < 0.8 ? " · check its angle or cut-out" : ""}`) : null;
+      const card = el("div", { class: "cf-hm-ph on", id: "hm-ph-" + n },
+        el("div", { class: "cf-hm-phh" }, el("b", {}, `${n + 1}. ${phName(v)}`), el("button", { class: "linkbtn", id: "hm-ph-x-" + n, title: "Remove this photo", onclick: () => { L.splice(n, 1); showStep("hphoto"); } }, "×")),
+        cv, fit,
+        el("div", { class: "cf-chips cf-hm-angles", id: "hm-ph-ang-" + n, title: "Where the photo was taken from" }, ...PH_ANGLES.map(([a, e, nm]) => el("button", { class: "cf-chip", "aria-pressed": String(phName(v) === nm), onclick: () => { v.az = a; v.el = e; v.iou = null; v.flipped = false; showStep("hphoto"); } }, nm))),
+        rng("Round the helmet", Math.round(v.az), -180, 180, 1, "°", (x) => { v.az = x; v.iou = null; const t = card.querySelector("b"); if (t) t.textContent = `${n + 1}. ${phName(v)}`; }, "hm-ph-az-" + n),
+        rng("Camera height", Math.round(v.el), 0, 90, 1, "°", (x) => { v.el = x; v.iou = null; const t = card.querySelector("b"); if (t) t.textContent = `${n + 1}. ${phName(v)}`; }, "hm-ph-el-" + n),
+        rng("Cut-out", v.sens, 0, 100, 1, "%", (x) => { v.sens = x; v.mask = cutOut(v.img, { mode: "auto", sens: x, smooth: 2 }); v.iou = null; drawPhoto(document.getElementById("hm-ph-cv-" + n), v); }, "hm-ph-sens-" + n));
+      grid.append(card);
+    });
     s.append(grid);
+    s.append(el("div", { class: "cf-sub" }, "Matching the photos"));
+    s.append(el("label", { class: "cf-chk", title: "Line every photo up with what the others agree on: its centre and size, and turn round a side photo that was marked as the wrong side" }, el("input", { type: "checkbox", id: "hm-ph-align", checked: o.align || null, onchange: (e) => { o.align = e.target.checked; } }), "Auto-align the photos"));
+    s.append(el("label", { class: "cf-chk", title: "The helmet is the same on the left and the right: each photo also counts mirrored, so one side photo covers both sides" }, el("input", { type: "checkbox", id: "hm-ph-sym", checked: o.sym || null, onchange: (e) => { o.sym = e.target.checked; } }), "Same on both sides (symmetric)"));
+    s.append(rng("Forgiving", o.tol, 0.3, 5, 0.1, "%", (v) => { o.tol = v; }, "hm-ph-tol"));
     s.append(el("div", { class: "cf-sub" }, "Fit and shape"));
     s.append(rng("Head height in the helmet", o.headZ, 30, 80, 1, "%", (v) => { o.headZ = v; }, "hm-ph-headz"));
     s.append(rng("Head forward / back", o.headY, -20, 20, 1, "%", (v) => { o.headY = v; }, "hm-ph-heady"));
-    s.append(rng("Round ↔ boxy", o.boxy, 2, 6, 0.1, "", (v) => { o.boxy = v; }, "hm-ph-boxy"));
+    s.append(rng("Round ↔ boxy (few photos)", o.boxy, 2, 6, 0.1, "", (v) => { o.boxy = v; }, "hm-ph-boxy"));
     s.append(rng("Smooth", o.smooth, 0, 6, 1, "", (v) => { o.smooth = v; }, "hm-ph-smooth"));
     s.append(rng("Bigger than it needs", o.size, 0, 40, 1, "%", (v) => { o.size = v; if (p.photo) change("Photo helmet size", () => { p.photo.size = 1 + v / 100; p.photo.opt = { ...o }; }); }, "hm-ph-size"));
     s.append(rng("Photo shape strength", o.strength, 0, 100, 5, "%", (v) => { o.strength = v; if (p.photo) change("Photo shape strength", () => { p.photo.strength = v / 100; p.photo.opt = { ...o }; }); }, "hm-ph-strength"));
-    const n = Object.keys(P).length;
+    const n = L.length;
     s.append(el("div", { class: "cf-btnrow" },
       el("button", { class: "btn primary", id: "hm-ph-build", disabled: !n || null, title: "Build the helmet's shape from the photos", onclick: () => buildFromPhotos(p) }, p.photo ? "Rebuild from the photos" : "Build from the photos"),
-      el("button", { class: "btn", id: "hm-ph-visor", disabled: !P.front || null, title: "Find the dark visor in the front photo and use its shape", onclick: () => visorFromPhoto(p) }, "Visor from the front photo")));
+      el("button", { class: "btn", id: "hm-ph-visor", disabled: !frontPhoto() || null, title: "Find the dark visor in the front photo and use its shape", onclick: () => visorFromPhoto(p) }, "Visor from the front photo")));
     if (p.photo) s.append(el("div", { class: "cf-btnrow" },
       el("label", { class: "cf-chk" }, el("input", { type: "checkbox", id: "hm-ph-on", checked: p.photo.on !== false || null, onchange: (e) => change("Photo shape", () => { p.photo.on = e.target.checked; }, { now: true }) }), "Use the photo shape"),
       el("button", { class: "btn", id: "hm-ph-off", onclick: () => { change("Remove the photo shape", () => { delete p.photo; }, { now: true }); showStep("hphoto"); } }, "Remove it")));
-    s.append(el("p", { class: "cf-tip" }, n ? `${n} photo${n > 1 ? "s" : ""}. More views make a closer match: the front and side matter most. Then shape the visor, add details and cut it for your printer as usual.` : "Start with a front or side photo. Hold the camera level, at the helmet's middle, and fill the frame."));
+    if (p.photo && p.photo.agree != null) s.append(el("p", { class: "cf-tip", id: "hm-ph-agree" }, `The photos agree ${Math.round(p.photo.agree * 100)}% on the shape. A photo with a low match probably has the wrong angle marked, or its cut-out took in some background.`));
+    s.append(el("p", { class: "cf-tip" }, n ? `${n} photo${n > 1 ? "s" : ""}. Each new photo's angle is a guess: tap where it was really taken from. Corners (45°) and a photo from above add the most after the front and side.` : "Start with the front and a side. Hold the camera level with the helmet's middle, a few steps back, and fill the frame. Add the corners, the back and one from above for a closer match."));
   }
+  const frontPhoto = () => phList().filter((v) => Math.abs(v.el) < 20).sort((a, b) => Math.abs(a.az) - Math.abs(b.az)).find((v) => Math.abs(v.az) < 30) || null;
   function drawPhoto(cv, v) {
     const g = cv.getContext("2d"), W = cv.width, H = cv.height;
     for (let y = 0; y < H; y += 8) for (let x = 0; x < W; x += 8) { g.fillStyle = ((x + y) / 8) % 2 ? "#d9dde2" : "#f3f5f7"; g.fillRect(x, y, 8, 8); }
@@ -1677,32 +1702,46 @@ export function initCosForge(app) {
     const k = Math.min(W / t.width, H / t.height);
     g.drawImage(t, (W - t.width * k) / 2, (H - t.height * k) / 2, t.width * k, t.height * k);
   }
-  async function addPhoto(k, file) {
-    try {
-      const cv = await loadPicture(file, 360);
-      const img = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height);
-      const P = ui.hmPhotos, old = P[k];
-      P[k] = { img, canvas: cv, sens: 30, faces: (old && old.faces) || "left", front: (old && old.front) || "bottom" };
-      P[k].mask = cutOut(img, { mode: "auto", sens: 30, smooth: 2 });
-      if (!maskBoxOf(P[k])) toast("The helmet wasn't found in that photo: try a plainer background, or move the Cut-out slider.", "err");
-      // the front (or side) photo also goes behind the head as a reference
-      if (k === "front" || (k === "side" && !P.front)) { ui.ref = { img: cv, view: k === "front" ? "front" : "side", w: 330, dz: 0, op: 0.4, flip: false }; drawRef(); }
-      showStep("hphoto");
-    } catch (e) { toast(e.message || String(e), "err"); }
+  async function addPhotos(files) {
+    const L = phList();
+    let added = 0, missed = 0;
+    for (const file of files) {
+      if (L.length >= MAX_PH) { toast(`Up to ${MAX_PH} photos.`, "err"); break; }
+      try {
+        const cv = await loadPicture(file, 360);
+        const img = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height);
+        // the next angle that isn't taken yet
+        const used = (a, e) => L.some((v) => Math.abs(((v.az - a + 540) % 360) - 180) < 3 && Math.abs(v.el - e) < 3);
+        const [az, elv] = PH_GUESS.find(([a, e]) => !used(a, e)) || [0, 0];
+        const v = { img, canvas: cv, sens: 30, az, el: elv };
+        v.mask = cutOut(img, { mode: "auto", sens: 30, smooth: 2 });
+        if (!maskBoxOf(v)) missed++;
+        L.push(v); added++;
+        // the front photo also goes behind the head as a reference
+        if (az === 0 && elv === 0) { ui.ref = { img: cv, view: "front", w: 330, dz: 0, op: 0.4, flip: false }; drawRef(); }
+      } catch (e) { toast(e.message || String(e), "err"); }
+    }
+    if (missed) toast(`The helmet wasn't found in ${missed === 1 ? "one photo" : missed + " photos"}: try a plainer background, or move its Cut-out slider.`, "err");
+    else if (added > 1) toast(`Added ${added} photos. Check each one's angle (the chips under it), then Build.`);
+    showStep("hphoto");
   }
   const maskBoxOf = (v) => { if (!v || !v.mask) return null; let any = false; for (let i = 0; i < v.mask.length; i++) if (v.mask[i]) { any = true; break; } return any; };
   function buildFromPhotos(p) {
-    const P = ui.hmPhotos || {}, o = ui.hmPhOpt;
+    const L = phList().filter((v) => maskBoxOf(v)), o = ui.hmPhOpt;
     let map;
-    try { map = helmetRadii(P, { headZ: o.headZ / 100, headY: o.headY / 100, boxy: o.boxy, smooth: o.smooth }); }
+    try { map = helmetHull(L.map((v) => ({ mask: v.mask, W: v.img.width, H: v.img.height, az: v.az, el: v.el })), { headZ: o.headZ / 100, headY: o.headY / 100, boxy: o.boxy, smooth: o.smooth, autoAlign: o.align !== false, symmetric: o.sym !== false, tol: (o.tol ?? 1.5) / 100 }); }
     catch (e) { toast(e.message, "err"); return; }
-    change("Helmet from photos", () => { p.photo = { map, strength: o.strength / 100, size: 1 + o.size / 100, on: true, views: Object.keys(P), opt: { ...o } }; }, { now: true });
+    // what auto-align found: each photo's match, and side photos turned round
+    let flips = 0;
+    map.views.forEach((q, i) => { const v = L[i]; v.iou = q.iou; if (q.flipped) { v.az = q.az; v.flipped = true; flips++; } });
+    const views = map.views; delete map.views;
+    change("Helmet from photos", () => { p.photo = { map, strength: o.strength / 100, size: 1 + o.size / 100, on: true, views: views.map((q) => `${q.az}/${q.el}`), agree: map.agree, opt: { ...o } }; }, { now: true });
     showStep("hphoto");
-    toast(`Built the helmet from ${Object.keys(P).length} photo${Object.keys(P).length > 1 ? "s" : ""}. Turn it to check, then shape the visor or add details.`);
+    toast(`Built the helmet from ${L.length} photo${L.length > 1 ? "s" : ""} (they agree ${Math.round(map.agree * 100)}%)${flips ? `; ${flips === 1 ? "a side photo was" : flips + " side photos were"} marked as the wrong side and turned round` : ""}. Turn it to check, then shape the visor or add details.`);
   }
   // the visor: the darkest big area of the front photo, sized like the photo's helmet
   function visorFromPhoto(p) {
-    const P = ui.hmPhotos || {}, F = P.front;
+    const F = frontPhoto();
     const v = findVisor(F);
     if (!v) { toast("No dark visor found in the front photo. Draw or trace one in the Visor step instead.", "err"); return; }
     if (!p.photo) buildFromPhotos(p);
@@ -1936,6 +1975,6 @@ export function initCosForge(app) {
   return {
     open, close, get isOpen() { return !!ui; },
     // for tests
-    _t: () => ui && { st: ui.st, B: ui.B, sel: ui.sel, build: (p, res) => build(p, res || VIEW_RES[ui.st.detail]), addPart: (id) => addPart(tplById(id)), addSet, select, showStep, doCut, doAuto, setCut: (o) => Object.assign(ui.cut, o), refresh: (o) => refreshScene(o), meshes: ui.meshes, totals: ui.totals, lastExport: ui.lastExport, doExport, addToDesign, undo, redo, change, cutNormal, camera: ui.camera, controls: ui.controls, sculpt: ui.sculpt, busy: () => !ui.busy.hidden, ready: () => !timer_pending() && ui.busy.hidden && ui.st.parts.filter((p) => !p.hidden).every((p) => pieceCache.has(genKey(p, VIEW_RES[ui.st.detail] || 4) + JSON.stringify([p.fit, p.cuts, p.side]))), serialize: () => serialize(ui.st), setMode, mode: ui.mode, helm, photos: () => ui.hmPhotos, traceVisorFrom: (cv) => { ui.hmSrc = cv; traceVisor(helm()); }, renderHelmet: () => renderHelmet(helm()), lastRender: ui.lastRender, rendering: !!ui.rendering, applyStyle: (id) => applyStyle(helm(), tplById(id)), form: ui.form, cage: () => ui.cage, formPickAt: (k) => { ui.form.sel.add(k); drawCage(); }, nudgeNormal, nudgeAxis, scaleSel, rotateSel, flattenSel, smoothSel, resetSel },
+    _t: () => ui && { st: ui.st, B: ui.B, sel: ui.sel, build: (p, res) => build(p, res || VIEW_RES[ui.st.detail]), addPart: (id) => addPart(tplById(id)), addSet, select, showStep, doCut, doAuto, setCut: (o) => Object.assign(ui.cut, o), refresh: (o) => refreshScene(o), meshes: ui.meshes, totals: ui.totals, lastExport: ui.lastExport, doExport, addToDesign, undo, redo, change, cutNormal, camera: ui.camera, controls: ui.controls, sculpt: ui.sculpt, busy: () => !ui.busy.hidden, ready: () => !timer_pending() && ui.busy.hidden && ui.st.parts.filter((p) => !p.hidden).every((p) => pieceCache.has(genKey(p, VIEW_RES[ui.st.detail] || 4) + JSON.stringify([p.fit, p.cuts, p.side]))), serialize: () => serialize(ui.st), setMode, mode: ui.mode, helm, photos: () => phList(), addPhotos: (f) => addPhotos(f), traceVisorFrom: (cv) => { ui.hmSrc = cv; traceVisor(helm()); }, renderHelmet: () => renderHelmet(helm()), lastRender: ui.lastRender, rendering: !!ui.rendering, applyStyle: (id) => applyStyle(helm(), tplById(id)), form: ui.form, cage: () => ui.cage, formPickAt: (k) => { ui.form.sel.add(k); drawCage(); }, nudgeNormal, nudgeAxis, scaleSel, rotateSel, flattenSel, smoothSel, resetSel },
   };
 }

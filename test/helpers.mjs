@@ -177,3 +177,12 @@ export const normalizeStep = (bytes) => Buffer.from(bytes.toString("latin1")
   .replace(/NEXT_ASSEMBLY_USAGE_OCCURRENCE\('\d+'/g, "NEXT_ASSEMBLY_USAGE_OCCURRENCE('N'"), "latin1");
 
 export const stlTriangles = (bytes) => bytes.readUInt32LE(80);
+
+// Since 3.0 J.Siwek's Beginner toolbar keeps many tools in dropdown menus (#bb-dd-*): open the menu that holds a tool first (no-op when the button is on the bar).
+export async function openMenuFor(page, sel) {
+  const opener = await page.evaluate((s) => {
+    const b = document.querySelector(s), m = b && b.closest(".bb-menu");
+    return m && m.hidden && m.id.endsWith("-menu") ? "#" + m.id.slice(0, -5) : null;
+  }, sel);
+  if (opener) await page.click(opener);
+}

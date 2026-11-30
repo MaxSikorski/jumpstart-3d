@@ -2,7 +2,7 @@
 // diorama: layer pictures get full-size canvases only when used, a diorama it can't open is never saved over without
 // the user saying so, and a bad layer picture leaves the open scene and its unsaved-changes tracking as they were.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, newDoc } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, newDoc, openMenuFor } from "./helpers.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -19,7 +19,7 @@ const frame = () => page.frameLocator("#layerscape iframe");
 // fn runs in the Layerscape frame as (body, arg), so it sees the page's own variables
 const inFrame = (fn, arg) => frame().locator("body").evaluate(fn, arg);
 async function openLayerscape() {
-  await page.click("#bb-layerscape");
+  await openMenuFor(page, "#bb-layerscape"); await page.click("#bb-layerscape");
   await expect.poll(() => frame().locator("body").evaluate(() => !!window.__layerscapeReady), { timeout: 90_000 }).toBe(true);
 }
 const toasts = () => page.evaluate(() => window.__toasts.slice());

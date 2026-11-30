@@ -9,10 +9,12 @@ import { PRO_TUTORIALS } from "./tutorial_pro.js";
 import { ARCH_TUTORIALS } from "./tutorial_arch.js";
 import { CHISEL_TUTORIALS } from "./tutorial_chisel.js";
 import { LAMP_TUTORIALS } from "./tutorial_lamps.js";
+import { PROJECT_TUTORIALS } from "./tutorial_projects.js";
+import { TOOL_TUTORIALS } from "./tutorial_tools.js";
 import { landArrays, GROUND, PLANTS } from "./archland.js";
 // jumpstart-3d: register community lessons without changing the author's data.
 import { COMMUNITY_TUTORIALS } from "./tutorial_data_community.js";
-const TUTORIALS = [...BASE_TUTORIALS, ...MORE, ...PRO_TUTORIALS, ...LAMP_TUTORIALS, ...ARCH_TUTORIALS, ...CHISEL_TUTORIALS, ...COMMUNITY_TUTORIALS];
+const TUTORIALS = [...BASE_TUTORIALS, ...MORE, ...PRO_TUTORIALS, ...LAMP_TUTORIALS, ...PROJECT_TUTORIALS, ...ARCH_TUTORIALS, ...CHISEL_TUTORIALS, ...TOOL_TUTORIALS, ...COMMUNITY_TUTORIALS];
 import { store, resolveNode, bodyKey } from "./store.js"; // jumpstart-3d: read already-built volumes without asking the kernel to build
 import { el } from "./util.js";
 import { ICON } from "./icons.js";
@@ -257,12 +259,24 @@ export function initTutorials(app) {
       if (rem) rem.hidden = m === "plan";
       if (fpn) fpn.hidden = m !== "plan";
       list.innerHTML = "";
+      if (m === "mechlab") {
+        // MechLab's own tutorial studio: the 25 principles and build challenges, Easy to Expert
+        for (const { lv, name, desc, n } of app.mechlab.counts()) {
+          const blurb = desc + ": " + n + " tutorials";
+          list.append(el("button", { class: "tut-card", id: "tut-ml-" + lv, onclick: () => { back.remove(); app.mechlab.open("tutorials"); } },
+            el("div", { class: "tut-card-top" }, el("span", { class: "tut-level " + lv }, name), el("span", { class: "tut-time" }, "MechLab")),
+            el("div", { class: "tut-tags" }, el("span", { class: "tut-tag" }, "Grades 7–10"), el("span", { class: "tut-tag" }, "Mechanisms")),
+            el("b", {}, "MechLab: " + name), el("p", {}, blurb), el("div", { class: "tut-learn" }, "Simulators, checked steps, questions, Build challenges, XP and trophies")));
+        }
+        return;
+      }
       const items = TUTORIALS.filter((t) => t.mode === m).sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0) || LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]); // jumpstart-3d: a lesson marked first (c-first-print, the short first project) leads its list
       for (const t of items) {
         const prog = lsGet("p." + t.id);
         const doneN = prog && prog.done ? prog.done.length : 0;
         list.append(el("button", { class: "tut-card", id: "tut-" + t.id, onclick: () => { back.remove(); start(t.id); } },
           el("div", { class: "tut-card-top" }, el("span", { class: "tut-level " + t.level.toLowerCase() }, t.level), el("span", { class: "tut-time" }, `${t.minutes} min · ${t.steps.length} steps`)),
+          t.ages || t.topic ? el("div", { class: "tut-tags" }, t.ages ? el("span", { class: "tut-tag" }, "Ages " + t.ages) : null, t.topic ? el("span", { class: "tut-tag" }, t.topic) : null, /^2[5-9]|^3/.test(t.minutes) ? el("span", { class: "tut-tag proj" }, "Project") : null) : null,
           el("b", {}, t.title),
           el("p", {}, t.blurb),
           el("div", { class: "tut-learn" }, "You'll use: " + t.learn.join(", ")),
@@ -270,7 +284,7 @@ export function initTutorials(app) {
           t.minWidth && innerWidth < t.minWidth ? el("div", { class: "tut-narrow" }, "Some buttons in this lesson are hidden on a screen this narrow: turn your device sideways or use a computer.") : null)); // jumpstart-3d: phone tutorials
       }
     };
-    for (const [m, label] of [["beginner", "Beginner"], ["advanced", "Advanced"], ["chisel", "Chisel"], ["arch", "Architect"]]) tabs.append(el("button", { "data-m": m, id: "tut-tab-" + m, onclick: () => show(m) }, label));
+    for (const [m, label] of [["beginner", "Beginner"], ["advanced", "Advanced"], ["chisel", "Chisel"], ["arch", "Architect"], ["mechlab", "MechLab"]]) tabs.append(el("button", { "data-m": m, id: "tut-tab-" + m, onclick: () => show(m) }, label));
     const modal = el("div", { class: "modal tut-modal", role: "dialog", "aria-label": "Tutorials" },
       el("header", {}, el("h2", {}, "Tutorials"), el("button", { class: "xbtn", "aria-label": "Close", html: ICON.close, onclick: () => back.remove() })),
       el("div", { class: "mbody" },
@@ -381,9 +395,28 @@ export function initTutorials(app) {
     if (dock && !dock.hidden && dock.getClientRects().length) { const r = dock.getBoundingClientRect(); if (r.height > 20 && r.top > top + 160) bottom = Math.min(bottom, r.top - 6); }
     panel.style.maxHeight = Math.max(140, bottom - top) + "px";
   }
+  // v2.9.9.9.11: if the control a step points to is under the tutorial card (for example the
+  // 3D Print Sim's panel, which opens where the card starts), move the card beside it
+  function dodge(t) {
+    if (!panel || !t || t.ownerDocument !== document) return;
+    const r = t.getBoundingClientRect(); if (!r.width || !r.height) return;
+    const p = panel.getBoundingClientRect();
+    if (p.right < r.left - 4 || p.left > r.right + 4 || p.bottom < r.top - 4 || p.top > r.bottom + 4) return;
+    let left = r.right + 16;
+    if (left + p.width > innerWidth - 8) left = r.left - 16 - p.width;
+    if (left >= 8) panel.style.left = left + "px";
+    else panel.style.top = Math.max(0, Math.min(innerHeight - 140, r.bottom + 16)) + "px";
+    fit();
+  }
+  function dodgeStep() {
+    if (!panel || !cur) return;
+    const step = cur.tut.steps[cur.i];
+    if (step && step.show) { const t = target(step.show); if (t) dodge(t); }
+  }
   function render() {
     if (!panel || !cur) return;
     requestAnimationFrame(fit);
+    requestAnimationFrame(() => requestAnimationFrame(dodgeStep));
     const { tut, i } = cur, step = tut.steps[i], n = tut.steps.length;
     const doneN = cur.done.size, isDone = cur.done.has(i);
     panel.classList.toggle("mini", !!cur.mini);
@@ -497,6 +530,9 @@ export function initTutorials(app) {
       if (e && e.getClientRects().length) return e;
       // jumpstart-3d: Simple mode redirects hidden ribbon targets to their proxies or menu buttons
       if (app.face === "simple") { const id = e ? e.id : (/^#([\w-]+)$/.exec(s) || [])[1]; const p = id && app.simple?.proxyFor(id); if (p) return p; }
+      // in a closed Beginner toolbar menu: point at the menu's button
+      const m = e && e.closest(".bb-menu"), t = m && document.getElementById(m.id.replace(/-menu$/, ""));
+      if (t && t.getClientRects().length) return t;
     }
     if (show.via) { const v = document.querySelector(show.via); if (v && v.getClientRects().length) return v; }
     return null;
@@ -515,6 +551,7 @@ export function initTutorials(app) {
     if (!step.show) return;
     const t = target(step.show);
     if (!t) { if (loud) app.toast(cur.tut.minWidth && innerWidth < cur.tut.minWidth && step.show.sel && step.show.sel.split(",").every((q) => { const e = document.querySelector(q.trim()); return e && !e.getClientRects().length; }) ? "This button is hidden on a screen this narrow. Turn your device sideways, or tick “I did this” and go on." /* jumpstart-3d: lessons that need a wider screen (phone tutorials): only when every button the step names exists but is hidden by the narrow layout */ : step.show.via ? "Find it in the toolbar menus." : cur.tut.mode === "beginner" && app.mode !== "beginner" ? "Switch to Beginner mode to see this." : "It appears when the step before is done."); return; }
+    dodge(t);
     spot = t;
     t.classList.add("tut-spot");
     { // jumpstart-3d: our phone and scrolling help (targets inside Chisel's frame are measured in page coordinates below)
@@ -539,7 +576,7 @@ export function initTutorials(app) {
     // end jumpstart-3d
     let r = t.getBoundingClientRect();
     if (t.ownerDocument !== document && app.chisel && app.chisel.frameRect) { const f = app.chisel.frameRect(); if (f) r = { left: r.left + f.left, right: r.right + f.left, top: r.top + f.top, bottom: r.bottom + f.top, width: r.width, height: r.height, x: r.x + f.left, y: r.y + f.top }; }
-    const via = (step.show.via && t.matches(step.show.via)) || (app.face === "simple" && (t.id === "sr-more" || t.id === "sr-shapes")); // jumpstart-3d: Simple mode menu buttons act as tutorial vias
+    const via = (step.show.via && t.matches(step.show.via)) || t.classList.contains("bb-dd") || (app.face === "simple" && (t.id === "sr-more" || t.id === "sr-shapes")); // jumpstart-3d: Simple mode menu buttons act as tutorial vias
     bubble = el("div", { class: "tut-bubble", id: "tut-bubble", role: "status" },
       el("b", {}, step.tool), el("span", {}, via ? (t.matches(".panel-toggle") ? "Open this panel, then tap Show me again." : "Open this menu, then pick it from the list.") : step.show.name ? (t.id === "tut-last" ? "Type your name in these boxes, then tap Use this name." : "Click here and type your name.") : bubbleText(step))); // jumpstart-3d: the Browser panel and the quick name boxes (phone tutorials)
     document.body.append(bubble);

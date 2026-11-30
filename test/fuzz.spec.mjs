@@ -6,7 +6,7 @@
 //   FUZZ_STRICT=1    the known kernel problems (listed in test/README.md) fail the run instead of being noted
 import { test, expect } from "@playwright/test";
 import { writeFileSync } from "node:fs";
-import { boot, loadDoc, newDoc, watchErrors } from "./helpers.mjs";
+import { boot, loadDoc, newDoc, watchErrors, openMenuFor } from "./helpers.mjs";
 import {
   makeRng, readStl, meshReport, readThreeMf, readStep, meshMatches, replayCommand,
 } from "./fuzz-checks.mjs";
@@ -422,7 +422,7 @@ async function runStep(step, cur, log = []) {
         wantVolume = full.volume;
       }
       await page.evaluate((ids) => JS3D.select(ids), ids);
-      await page.click("#bb-group");
+      await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
       await ready(); after = await snapshot();
       await page.evaluate(() => JS3D.select([]));
       const wantCount = cur.length - ids.length + wantBodies;

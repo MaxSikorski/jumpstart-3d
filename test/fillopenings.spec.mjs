@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { boot, watchErrors, loadDoc, newDoc, waitIdle, exportBytes, browserOf } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, newDoc, waitIdle, exportBytes, browserOf, openMenuFor } from "./helpers.mjs";
 import { miniLid } from "./fixtures/lidgen.mjs";
 
 const LID = fileURLToPath(new URL("../examples/pi-lid/raspberry-pi-4-case-lid.stl", import.meta.url));
@@ -109,7 +109,7 @@ const outlines = () => run(() => { const out = []; __app.vp.world.traverse((o) =
 test("Beginner: pick the top, keep one hole open, Fill: every other opening is solid and the part is closed (steps 1-5)", async () => {
   const id = await fresh(miniFile);
   await look();
-  await page.click("#bb-fillopen");
+  await openMenuFor(page, "#bb-fillopen"); await page.click("#bb-fillopen");
   await expect(page.locator("#cmd")).toContainText("Fill openings");
   await expect(page.locator(".picklist")).toContainText("Click a flat face with openings in it.");
   await expect(page.locator("#cmd-ok")).toBeDisabled();
@@ -207,7 +207,7 @@ test("Pro: the ribbon has Fill openings in Modify; double-click the timeline ent
 test("Beginner: the underside gives the same answer (step 6)", async () => {
   await fresh(miniFile);
   await look(-1.4);
-  await page.click("#bb-fillopen");
+  await openMenuFor(page, "#bb-fillopen"); await page.click("#bb-fillopen");
   await timed("face click to preview (mini lid, underside)", async () => {
     await clickAt(lid.solidPoint[0], lid.solidPoint[1], 0);
     await expect(page.locator(".picklist")).toContainText("· flat face");
@@ -240,7 +240,7 @@ test("Beginner: the underside gives the same answer (step 6)", async () => {
 test("a flat face with no openings says so, and Fill stays off", async () => {
   await fresh(miniFile);
   await look();
-  await page.click("#bb-fillopen");
+  await openMenuFor(page, "#bb-fillopen"); await page.click("#bb-fillopen");
   // the clip's top is a flat face with no openings in it
   await clickAt((lid.clip.x0 + lid.clip.x1) / 2, (lid.clip.y0 + lid.clip.y1) / 2, lid.plate.t + lid.clip.h);
   await expect(total()).toHaveText("No openings in this face.", { timeout: WAIT });
@@ -253,7 +253,7 @@ test("a flat face with no openings says so, and Fill stays off", async () => {
 test("Fill all and Keep all open do every opening at once", async () => {
   await fresh(miniFile);
   await look();
-  await page.click("#bb-fillopen");
+  await openMenuFor(page, "#bb-fillopen"); await page.click("#bb-fillopen");
   await clickAt(lid.solidPoint[0], lid.solidPoint[1], lid.plate.t);
   await expect(total()).toContainText("Filling 6 of 6 openings", { timeout: WAIT });
   await page.click("#fo-none");
@@ -289,7 +289,7 @@ test("Max's Pi lid: all 25 openings filled in a minute of clicks, then the 38 x 
   }
   expect(best, "a triangle of the lid's top face").toBeTruthy();
 
-  await page.click("#bb-fillopen");
+  await openMenuFor(page, "#bb-fillopen"); await page.click("#bb-fillopen");
   await timed("face click to preview (Pi lid)", async () => {
     await clickAt(best.c[0], best.c[1], 3);
     await expect(total()).toContainText("Filling 25 of 25 openings", { timeout: previewWait });
@@ -310,7 +310,7 @@ test("Max's Pi lid: all 25 openings filled in a minute of clicks, then the 38 x 
   await run((ids) => JS3D.select(ids), [lidId, boxId]);
   // the window cut is the existing Group, not this feature: the design's 5 s bar covers the face click and Fill only
   await timed("Group (the window cut)", async () => {
-    await page.click("#bb-group");
+    await openMenuFor(page, "#bb-group"); await page.click("#bb-group");
     await waitIdle(page);
   }, 30_000);
   const list = await run(() => JS3D.list());

@@ -98,6 +98,9 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-loft","Loft","ad-features","loft","Blend between profiles on different planes (square to circle, to a point, along a centerline…)"],
       ["ad-rib","Rib","ad-features","rib","Reinforce: straight ribs or corner gussets standing on a flat face"],
       ["ad-keyhole","Keyhole slot","ad-features","keyhole","Cut keyhole slots in a face so the part hangs on screws"],
+      // J.Siwek 3.0.6 Create and Insert additions
+      ["ad-views3d","Views to 3D","ad-features",null,"Views to 3D: up to six pictures or drawings (front, back, sides, top, bottom) become editable sketches and a 3D object, sized to the dimensions you type"],
+      ["ad-ins-wrap","Wrap SVG / DXF","ad-insert",null,"Wrap an SVG or DXF drawing round a curved face (a cylinder, cone, sphere or fillet), raised from it or cut in, like a label round a can"],
       ["ad-mirror","Mirror","ad-features","mirror","Mirror bodies across a plane or flat face"],
       ["ad-holepattern","Hole pattern","ad-features","hole","Rows, staggered rows or a circle of round, square, hex or slot holes on a flat face"],
       ["ad-thread","Thread","ad-features","thread","Modeled metric (ISO) and inch (UNC / UNF) threads on round faces"],
@@ -156,6 +159,12 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-knurl","Knurled knob","ad-features","knurl","A knob or grip with straight V grooves all round and an optional round, hex or D bore"],
       ["ad-spring","Spring","ad-features","spring","A compression spring of round wire, with open ends or ends cut flat"]
     ]],
+    ["Modify", [ // J.Siwek 3.0.6 Advanced Modify menu
+      ["ad-router","Freehand Router","ad-advmod",null,"Freehand Router: draw on any face, flat or curved, with a finger, pen or mouse to cut a groove"],
+      ["ad-lattice","Lattice","ad-advmod",null,"Turn a solid body into a honeycomb, triangle, circle or screen-mesh lattice inside a solid frame"],
+      ["ad-expandable","Expandable","ad-advmod",null,"Make a solid shape expandable: a hollow stack of rings that slide, twist or spin out (fidget toys), printed in one piece"],
+      ["ad-puzzle","Puzzlefier","ad-advmod",null,"Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL"]
+    ]],
     ["Inspect", [
       ["ad-section","Section Analysis",null,"section","Cut the view with a plane to look inside your design (the design doesn't change)"]
     ]],
@@ -177,6 +186,8 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["sim-apply","Apply pose","ws-simulate","move","Keep the moved positions in the design"]
     ]],
     ["Studios", [
+      ["mk-storage","Storage from Shape","ad-makers","box","Turn any solid into storage that keeps its outside: stacked bins that lock together (with a lid), or a case with drawers"],
+      ["mk-flowers","Flower Studio","ad-makers",null,"Flower Studio: build flowers, arrangements, wreaths and miniature trees, lifelike or mechanical, whole or as snap-together kits"],
       ["sim-meshstep","Mesh to STEP","ws-simulate","import","Mesh to STEP Helper: turn an STL or 3MF mesh into an editable STEP solid, then open it here"],
       ["sim-bricks","Jump Brick Builder","ws-simulate","bricks","Rebuild the selected objects (or all) out of stud-and-tube building bricks you can print, press together and take apart"],
       ["sim-cam","CAM Studio","ws-simulate","cam","Plan and simulate cutting the design on a CNC router, mill or laser, then save or send the G-code (your design is not changed)"],
@@ -250,7 +261,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
   const onrail = section('Main tools','simple-arrange sadv-onrail'); more.insertBefore(onrail, more.querySelector('section'));
   for (const [set,items] of Object.entries(sets)) for (const [id,label,icon,phone,via] of items) { const b = button(id,label,icon,via); b.dataset.set = set; if (phone) b.dataset.phone = 'true'; onrail.lastChild.append(b); }
   const aliases = section('Aliases','sadv-alias');
-  for (const [id,via] of [['ad-hole-m','ad-features'],['ad-fastbtn'],['ad-ins-fast','ad-insert'],['ad-ins-hinge','ad-insert'],['ad-ins-gear','ad-insert'],['ps-r-litho']]) aliases.lastChild.append(button(id,id,'more',via));
+  for (const [id,via] of [['ad-hole-m','ad-features'],['ad-fastbtn'],['ad-ins-fast','ad-insert'],['ad-ins-hinge','ad-insert'],['ad-ins-gear','ad-insert'],['ps-r-litho'], ['mk-bins','ad-makers'],['mk-fasteners','ad-makers'],['mk-hinge','ad-makers'],['mk-gears','ad-makers'],['mk-puzzle','ad-makers'],['mk-layerscape','ad-makers'],['mk-flexigen','ad-makers'],['mk-voxel','ad-makers'],['mk-bricks','ad-makers'],['mk-cosforge','ad-makers'],['mk-helmet','ad-makers'],['mk-neon','ad-makers'],['mk-sglass','ad-makers'], ['sim-storage','sim-makers'],['sim-puzzle','sim-makers'],['sim-flowers','sim-makers']]) aliases.lastChild.append(button(id,id,'more',via)); // jumpstart-3d 3.0.6: his Makers menus repeat makers More already lists
   const other = section('Other','sadv-other');
   const titles = Object.fromEntries(groups.flatMap(([, items]) => items.map(([id,, , , title]) => [id, title]))); Object.assign(titles, {'ws-design':'Design: sketch, extrude, pattern and measure','ws-print':'3D Print Sim: orient, arrange, slice and G-code','ws-simulate':'Simulate: joint, motion, stress and voxel', 'ad-edge':'Round (fillet) or bevel (chamfer) edges; switch between them in More › Modify', 'ad-shell':'Shell: hollow out a body, leaving walls', 'ad-prims':'Primitives: shapes box cylinder'});
   let previousSet = '', menuFromRail = null, ignoreClick = false, lastRailFocus = null, restoreSketchFocus = false;
@@ -258,7 +269,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
   document.addEventListener('focusin', e => { if (!rail.contains(e.target)) lastRailFocus = null; });
   document.addEventListener('pointerdown', e => { if (!rail.contains(e.target)) lastRailFocus = null; }, true);
   const proxyFor = plate.proxyFor;
-  const canonical = {'ad-hole-m':'ad-hole', 'ad-fastbtn':'ad-fasteners', 'ad-ins-fast':'ad-fasteners', 'ad-ins-hinge':'ad-hinge', 'ad-ins-gear':'ad-gears', 'ps-r-litho':'simple-run-litho'};
+  const canonical = {'ad-hole-m':'ad-hole', 'ad-fastbtn':'ad-fasteners', 'ad-ins-fast':'ad-fasteners', 'ad-ins-hinge':'ad-hinge', 'ad-ins-gear':'ad-gears', 'ps-r-litho':'simple-run-litho', 'mk-bins':'sim-bins', 'mk-fasteners':'ad-fasteners', 'mk-hinge':'ad-hinge', 'mk-gears':'ad-gears', 'mk-puzzle':'ad-puzzle', 'mk-layerscape':'sim-layerscape', 'mk-flexigen':'sim-flexigen', 'mk-voxel':'sim-voxel', 'mk-bricks':'sim-bricks', 'mk-cosforge':'sim-cosforge', 'mk-helmet':'sim-helmet', 'mk-neon':'sim-neon', 'mk-sglass':'sim-sglass', 'sim-storage':'mk-storage', 'sim-puzzle':'ad-puzzle', 'sim-flowers':'mk-flowers'};
   plate.proxyFor = id => proxyFor(canonical[id] || id);
   rail.addEventListener('keydown', e => {
     if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key) || !e.target.closest('button')) return;

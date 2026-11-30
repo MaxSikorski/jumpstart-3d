@@ -164,7 +164,7 @@ export const LAMP_TUTORIALS = [
       },
       {
         title: "A picture texture on the shade", tool: "Texture", icon: "texture", show: { sel: "#bb-texture" },
-        how: ["Select the shade and click <b>Texture</b>. Click the shade's <b>outside wall</b>.", SEASON, "<b>Depth 0.8</b>. <b>OK</b>."],
+        how: ["Select the shade and click <b>Shape it ▾ → Texture</b>. Click the shade's <b>outside wall</b>.", SEASON, "<b>Depth 0.8</b>. <b>OK</b>."],
         when: "Where the wall is thicker the light is dimmer, so the pictures show as shadows when the lantern is on.",
         check: (t) => textured(t),
       },
@@ -215,7 +215,7 @@ export const LAMP_TUTORIALS = [
       },
       {
         title: "Windows all around", tool: "Pattern (circular)", icon: "pattern", show: { sel: "#bb-pattern" },
-        how: ["Keep the window hole selected and click <b>Pattern</b>.", TABS, "<b>Circular</b>, Axis <b>Z</b>, About <b>Origin</b>, Count <b>3</b>, Angle <b>360</b>. <b>OK</b>."],
+        how: ["Keep the window hole selected and click <b>Arrange ▾ → Pattern</b>.", TABS, "<b>Circular</b>, Axis <b>Z</b>, About <b>Origin</b>, Count <b>3</b>, Angle <b>360</b>. <b>OK</b>."],
         when: "3 copies of a hole that cuts two windows: 6 windows, evenly spaced 60° apart.",
         check: (t) => t.prim("box", true).filter((b) => near(b.node.p.d, 130, 2)).length >= 3 || t.groups().some((g) => t.countHoles(g) >= 3 && near(sz(t, g).x, 130, 3)),
       },
@@ -250,7 +250,7 @@ export const LAMP_TUTORIALS = [
       },
       {
         title: "A holiday texture", tool: "Texture", icon: "texture", show: { sel: "#bb-texture" },
-        how: ["Select the disc and click <b>Texture</b>. Click the disc's <b>top face</b>.", "Click <b>Holidays</b> and pick one: <b>Snowmen</b>, <b>Christmas trees</b>, <b>Nutcrackers</b>, <b>Jack-o'-lanterns</b>… <b>OK</b>."],
+        how: ["Select the disc and click <b>Shape it ▾ → Texture</b>. Click the disc's <b>top face</b>.", "Click <b>Holidays</b> and pick one: <b>Snowmen</b>, <b>Christmas trees</b>, <b>Nutcrackers</b>, <b>Jack-o'-lanterns</b>… <b>OK</b>."],
         when: "Picture textures repeat across the face. Use <b>Tile size</b> to make the pictures bigger or smaller.",
         check: (t) => textured(t),
       },
@@ -284,7 +284,7 @@ export const LAMP_TUTORIALS = [
       nameStep("Storage Bins", "Lopez, Maria, Storage Bins"),
       {
         title: "Open the Box Maker", tool: "Box Maker", icon: "box", show: { sel: "#bb-bins" },
-        how: ["Click <b>Box Maker</b> in the toolbar. A panel opens with an open bin."],
+        how: ["Click <b>Makers ▾ → Box Maker</b> in the toolbar. A panel opens with an open bin."],
         when: "The Box Maker builds a whole set of parts from a few numbers, and remembers them so you can change it later (double-click any bin).",
         check: (t) => !!document.getElementById("bn-style"),
       },
@@ -334,7 +334,7 @@ export const LAMP_TUTORIALS = [
       },
       {
         title: "Drainage all around", tool: "Pattern (circular)", icon: "pattern", show: { sel: "#bb-pattern" },
-        how: ["Keep the hole selected, click <b>Pattern</b>.", TABS, "<b>Circular</b>, Axis <b>Z</b>, About <b>Origin</b>, Count <b>5</b>, Angle <b>360</b>. <b>OK</b>."],
+        how: ["Keep the hole selected, click <b>Arrange ▾ → Pattern</b>.", TABS, "<b>Circular</b>, Axis <b>Z</b>, About <b>Origin</b>, Count <b>5</b>, Angle <b>360</b>. <b>OK</b>."],
         when: "Pattern makes evenly spaced copies around the center, all exactly the same.",
         check: (t) => t.prim("cylinder", true).filter((b) => near(b.node.p.w, 6, 0.6)).length >= 5 || t.groups().some((g) => t.countHoles(g) >= 5),
       },

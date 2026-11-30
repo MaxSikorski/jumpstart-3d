@@ -91,7 +91,15 @@ test("Finish sketch, then Extrude on the ribbon: the only shape is picked, a cli
 });
 
 test("OK greyed out: the panel says why in one line (no shape picked, distance 0, no shape at all), and the line goes once OK works", async ({ page }) => {
-  await openDoc(page, newDoc("Grok extrude why", "advanced", { sketches: [squares([-20, 0, 20], [20, 0, 20])] }));
+  // since J.Siwek's 3.0.4 one sketch with two drawn squares starts with both picked (and ours starts them 10 mm up, so OK works at once)
+  await openDoc(page, newDoc("Grok extrude two", "advanced", { sketches: [squares([-20, 0, 20], [20, 0, 20])] }));
+  await page.click("#ad-extrude");
+  await expect.poll(() => panel(page)).toMatchObject({ command: "Extrude", picked: "2", okOff: false, why: "" });
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.evaluate(() => !window.__app.command)).toBe(true);
+  // two sketches with a square each: nothing is picked for you
+  const other = { ...squares([20, 0, 20]), id: "s2", name: "Sketch 2", seq: 2 };
+  await openDoc(page, newDoc("Grok extrude why", "advanced", { sketches: [squares([-20, 0, 20]), other] }));
   await page.click("#ad-extrude");
   await expect.poll(() => panel(page)).toMatchObject({ command: "Extrude", picked: "0", okOff: true, why: "Click inside a closed shape to choose what to extrude." });
   const right = await clientOf(page, [20, 0, 0]);
