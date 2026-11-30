@@ -119,9 +119,8 @@ export function initBeginner(app) {
     const t = el("div", { class: "tile" + (hole ? " hole" : ""), "data-kind": kind, role: "listitem button", tabindex: "0", title: `Drag to add a ${primName(kind).toLowerCase()}${hole ? " hole" : ""}`, html: shapeTile(kind, color || "#ccc", hole) });
     t.append(el("span", {}, primName(kind)));
     // jumpstart-3d: More can click the solid tile by id, even after the strip has been redrawn.
-    // Pointer taps already place the shape on pointerup. A keyboard or programmatic click has no tap count.
     if (!hole) t.id = "dock-shape-" + kind;
-    t.addEventListener("click", (e) => { if (e.detail === 0) placeAt(kind, color, hole, null); });
+    t.addEventListener("click", (e) => { if (!e.isTrusted || e.detail === 0) placeAt(kind, color, hole, null); }); // a script's click() (More's search) places; a real tap already placed on pointerup
     t.addEventListener("pointerdown", (e) => tileDown(e, t, track, kind, color, hole));
     t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); placeAt(kind, color, hole, null); } });
     t.addEventListener("focus", () => t.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }));
