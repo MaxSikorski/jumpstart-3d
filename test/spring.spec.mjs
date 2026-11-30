@@ -7,7 +7,7 @@
 //   open: L = N p + w cos(alpha); flat cut: p = L / N; wire length = N sqrt(C^2 + p^2); volume = pi (w/2)^2 x wire length (open).
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { boot, watchErrors, loadDoc, exportBytes, browserOf } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, exportBytes, browserOf, openMenuFor } from "./helpers.mjs";
 
 function pitchOpen(w, O, L, N) {
   const C = Math.PI * (O - w);
@@ -188,7 +188,7 @@ test("bad input: each bridge error text, and nothing is added", async () => {
 
 test("the dialog shows the error, switches ends and hand, and the Beginner button opens it", async () => {
   await fresh();
-  await page.click("#bb-spring");
+  await openMenuFor(page, "#bb-spring"); await page.click("#bb-spring");
   await expect(page.locator("#cmd")).toContainText("Spring");
   await expect(page.locator("#sp-turns")).toHaveValue("5");
   await field("sp-len", 10);

@@ -11,7 +11,7 @@
 //  - Beginner: closing a shape does not open Extrude, a note says what to do instead, and Finish sketch then a click does;
 //  - touch: a tap on the shape opens Extrude, two quick taps open the sketch.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, newDoc, body, prim, bodies } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, newDoc, body, prim, bodies, openMenuFor } from "./helpers.mjs";
 
 const BOX = prim("box", { w: 20, d: 20, h: 10, r: 0, c: 0 }); // x and y from -10 to 10, standing on z = 0
 // a closed square sketch: centre (cx, cy) on the plane z = z0, w x h
@@ -299,7 +299,8 @@ test("beginner: closing a shape no longer opens Extrude; a note says to finish t
     window.__toastText = "";
     new MutationObserver(() => { window.__toastText += document.getElementById("toasts").textContent + "|"; }).observe(document.getElementById("toasts"), { childList: true, subtree: true });
   });
-  await page.click("#bb-sketch");
+  await page.click("#bb-dd-draw"); // his 3.0 Beginner toolbar keeps Sketch in the Draw menu
+  await openMenuFor(page, "#bb-sketch"); await page.click("#bb-sketch");
   await page.locator("#plane-seg button").first().click();
   await page.waitForSelector("#sk-rect");
   await settle();

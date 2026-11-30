@@ -8,6 +8,18 @@ export const FACEPAT = {
   triangles: { name: "Triangles", gap: "Gap", size: 8, g: 1.2 },
   knurl: { name: "Knurl", gap: "Gap", size: 3, g: 0.4 },
   slots: { name: "Ribs", gap: "Gap", size: 4, g: 2 },
+  // v2.9.9.9.21 (per: how far the pattern repeats, in sizes, across and up)
+  squares: { name: "Squares", gap: "Gap", size: 6, g: 1.2, per: [1, 1] },
+  checker: { name: "Checkerboard", gap: "Gap", size: 6, g: 0.4, per: [2, 2] },
+  bricks: { name: "Bricks", gap: "Mortar", size: 6, g: 1, per: [2, 2] },
+  basket: { name: "Basket weave", gap: "Gap", size: 8, g: 0.8, per: [2, 2] },
+  octagons: { name: "Octagons", gap: "Gap", size: 8, g: 1.2, per: [1, 1] },
+  stars: { name: "Stars", gap: "Gap", size: 10, g: 1.5, per: [1, Math.sqrt(3)] },
+  crosses: { name: "Crosses", gap: "Gap", size: 8, g: 1.2, per: [1, 1] },
+  chevrons: { name: "Chevrons", gap: "Gap", size: 8, g: 1.5, per: [1, 1] },
+  waves: { name: "Waves", gap: "Gap", size: 6, g: 2.5, per: [2, 1] },
+  pills: { name: "Pills (rounded slots)", gap: "Gap", size: 6, g: 1.5, per: [2, 2] },
+  dotgrid: { name: "Dots (in rows)", gap: "Gap", size: 5, g: 1.5, per: [1, 1] },
 };
 // the shapes of a pattern (2D polygons, or circles {c, r}) covering a box
 export function facePatCells(m, box, accept = () => true) {
@@ -68,6 +80,51 @@ export function facePatCells(m, box, accept = () => true) {
       poly(i * s + ox, by + hgt / 3, up);
       poly(i * s + ox + s / 2, by + (2 * hgt) / 3, dn);
     }
+  } else if (kind === "squares" || kind === "checker" || kind === "octagons" || kind === "crosses" || kind === "dotgrid") {
+    const a = Math.max(0.2, s - g) / 2, k8 = a * (Math.SQRT2 - 1);
+    const shape = kind === "octagons" ? [[-a, -k8], [-k8, -a], [k8, -a], [a, -k8], [a, k8], [k8, a], [-k8, a], [-a, k8]]
+      : kind === "crosses" ? (() => { const w = a * 0.36; return [[-w, -a], [w, -a], [w, -w], [a, -w], [a, w], [w, w], [w, a], [-w, a], [-w, w], [-a, w], [-a, -w], [-w, -w]]; })()
+      : [[-a, -a], [a, -a], [a, a], [-a, a]];
+    for (let j = Math.floor(y0 / s) - 1; j <= Math.ceil(y1 / s) + 1; j++) for (let i = Math.floor(x0 / s) - 1; i <= Math.ceil(x1 / s) + 1; i++) {
+      if (kind === "checker" && ((i + j) & 1)) continue;
+      const cx = (i + 0.5) * s, cy = (j + 0.5) * s;
+      if (kind === "dotgrid") { const pts = []; for (let q = 0; q < 16; q++) pts.push([cx + a * Math.cos((q * Math.PI) / 8), cy + a * Math.sin((q * Math.PI) / 8)]); out.push({ c: [cx, cy], r: a, pts }); }
+      else poly(cx, cy, kind === "checker" ? [[-s / 2 + g / 2, -s / 2 + g / 2], [s / 2 - g / 2, -s / 2 + g / 2], [s / 2 - g / 2, s / 2 - g / 2], [-s / 2 + g / 2, s / 2 - g / 2]] : shape);
+    }
+  } else if (kind === "bricks") {
+    // running bond: bricks twice as long as they are tall, each row moved half a brick
+    const bw = Math.max(0.3, 2 * s - g) / 2, bh = Math.max(0.2, s - g) / 2;
+    for (let j = Math.floor(y0 / s) - 1; j <= Math.ceil(y1 / s) + 1; j++) { const off = (j & 1) * s; for (let i = Math.floor((x0 - off) / (2 * s)) - 1; i <= Math.ceil((x1 - off) / (2 * s)) + 1; i++) poly(i * 2 * s + off + s, (j + 0.5) * s, [[-bw, -bh], [bw, -bh], [bw, bh], [-bw, bh]]); }
+  } else if (kind === "basket") {
+    // each square holds two bars, across in one square and up in the next
+    const L = Math.max(0.3, s - g) / 2, T = Math.max(0.15, s / 2 - g) / 2;
+    for (let j = Math.floor(y0 / s) - 1; j <= Math.ceil(y1 / s) + 1; j++) for (let i = Math.floor(x0 / s) - 1; i <= Math.ceil(x1 / s) + 1; i++) {
+      const cx = (i + 0.5) * s, cy = (j + 0.5) * s, across = !((i + j) & 1);
+      for (const o of [-s / 4, s / 4]) poly(across ? cx : cx + o, across ? cy + o : cy, across ? [[-L, -T], [L, -T], [L, T], [-L, T]] : [[-T, -L], [T, -L], [T, L], [-T, L]]);
+    }
+  } else if (kind === "stars") {
+    const R = Math.max(0.3, s - g) / 2, r = R * 0.45, dy = (s * Math.sqrt(3)) / 2, star = [];
+    for (let k = 0; k < 10; k++) { const a = Math.PI / 2 + (k * Math.PI) / 5, q = k & 1 ? r : R; star.push([q * Math.cos(a), q * Math.sin(a)]); }
+    for (let j = Math.floor(y0 / dy) - 1; j <= Math.ceil(y1 / dy) + 1; j++) { const off = (j & 1) * s / 2; for (let i = Math.floor((x0 - off) / s) - 1; i <= Math.ceil((x1 - off) / s) + 1; i++) poly(i * s + off, j * dy, star); }
+  } else if (kind === "chevrons") {
+    // rows of V shapes pointing up, nested like arrows
+    const a = Math.max(0.3, s - g) / 2, t = Math.max(0.15, (s - g) * 0.3), v = [[-a, -a * 0.2], [0, a * 0.8], [a, -a * 0.2], [a, -a * 0.2 - t], [0, a * 0.8 - t], [-a, -a * 0.2 - t]];
+    for (let j = Math.floor(y0 / s) - 1; j <= Math.ceil(y1 / s) + 1; j++) for (let i = Math.floor(x0 / s) - 1; i <= Math.ceil(x1 / s) + 1; i++) poly((i + 0.5) * s, (j + 0.5) * s, v);
+  } else if (kind === "waves") {
+    // wavy ribs across the face
+    const w = Math.max(0.2, s - g), amp = s * 0.3, step = s / 6;
+    for (let j = Math.floor(y0 / s) - 1; j <= Math.ceil(y1 / s) + 1; j++) {
+      const cy = (j + 0.5) * s, top = [], bot = [];
+      for (let x = Math.floor((x0 - 2 * s) / step) * step; x <= x1 + 2 * s; x += step) { const yy = cy + amp * Math.sin((Math.PI * x) / s); top.push([x, yy + w / 2]); bot.push([x, yy - w / 2]); }
+      out.push({ c: [(x0 + x1) / 2, cy], strip: true, pts: [...bot, ...top.reverse()] });
+    }
+  } else if (kind === "pills") {
+    // rounded slots in staggered rows (vents, grips)
+    const L = Math.max(0.3, 2 * s - g) / 2, rr = Math.max(0.15, (s - g) * 0.3), pill = [];
+    const hx = Math.max(0, L - rr);
+    for (let k = 0; k <= 8; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 8; pill.push([hx + rr * Math.cos(a), rr * Math.sin(a)]); }
+    for (let k = 0; k <= 8; k++) { const a = Math.PI / 2 + (k * Math.PI) / 8; pill.push([-hx + rr * Math.cos(a), rr * Math.sin(a)]); }
+    for (let j = Math.floor(y0 / s) - 1; j <= Math.ceil(y1 / s) + 1; j++) { const off = (j & 1) * s; for (let i = Math.floor((x0 - off) / (2 * s)) - 1; i <= Math.ceil((x1 - off) / (2 * s)) + 1; i++) poly(i * 2 * s + off + s, (j + 0.5) * s, pill); }
   } else if (kind === "slots") {
     // long straight ribs (or grooves) across the face
     const w = Math.max(0.2, s - g);

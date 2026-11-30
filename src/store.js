@@ -325,6 +325,8 @@ export function mergeRegions(regions) {
 }
 export function resolveNode(node, doc) {
   const n = { ...node };
+  // a Puzzlefier piece carries the whole shape it was cut from
+  if (node.t === "puzzle" && node.src) n.src = resolveNode(node.src, doc);
   if (node.t === "pipe") {
     // a sketch path, or body edges picked as fixed world-space segments
     const psk = node.path && findSketch(doc, node.path.sketch);
@@ -488,11 +490,11 @@ export function timeline(doc) {
     if (b.cutPreview) continue;
     const n = b.node;
     const kind = n.t === "prim" || n.t === "mesh" || n.t === "step" ? "prim" : n.t === "group" ? "combine" : n.t;
-    const label = n.t === "mesh" ? (b.sculpt ? "Sculpt" : "Imported mesh") : n.t === "step" ? "Imported STEP" : n.t === "prim" ? primName(n.kind) : n.t === "group" ? (n.op === "intersect" ? "Intersect" : "Combine") : n.t === "extrude" ? "Extrude" : n.t === "sweep" ? "Sweep" : n.t === "pipe" ? "Pipe" : n.t === "coil" ? "Coil" : n.t === "loft" ? "Loft" : n.t === "mirror" ? "Mirror" : "Revolve";
+    const label = n.t === "mesh" ? (b.sculpt ? "Sculpt" : "Imported mesh") : n.t === "step" ? "Imported STEP" : n.t === "prim" ? primName(n.kind) : n.t === "group" ? (n.op === "intersect" ? "Intersect" : "Combine") : n.t === "extrude" ? "Extrude" : n.t === "sweep" ? "Sweep" : n.t === "pipe" ? "Pipe" : n.t === "puzzle" ? "Puzzle piece" : n.t === "coil" ? "Coil" : n.t === "loft" ? "Loft" : n.t === "mirror" ? "Mirror" : "Revolve";
     items.push({ seq: b.seq, kind, label: label + exprTag(n), body: b.id }); // jumpstart-3d: parameters
     for (const m of n.mods || []) {
       // jumpstart-3d: fill openings. STEP parts (#173): a keeppiece of an imported file reads "Part N of the file"
-      const lab = { fillopen: "Fill openings", keeppiece: m.src === "import" ? `Part ${m.piece + 1} of the file` : `Keep piece ${m.piece + 1}`, halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: "Pattern on face", pattern: "Pattern", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: pattern (label)
+      const lab = { fillopen: "Fill openings", keeppiece: m.src === "import" ? `Part ${m.piece + 1} of the file` : `Keep piece ${m.piece + 1}`, halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", smartremove: "Smart Remove", wrap: "Wrapped drawing", thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: m.lattice ? "Lattice" : "Pattern on face", route: "Freehand route", pattern: "Pattern", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: pattern (label)
       if (m.src === "rib" || m.src === "keyhole") { items.push({ seq: m.seq || b.seq, kind: m.src, label: m.src === "rib" ? (m.rib && m.rib.shape === "gusset" ? "Gusset" : "Rib") + (m.rib && m.rib.count > 1 ? " ×" + m.rib.count : "") : "Keyhole slot" + (m.kh && m.kh.at.length > 1 ? " ×" + m.kh.at.length : ""), body: b.id, mod: m.id }); continue; }
       if (m.src === "clearance") { items.push({ seq: m.seq || b.seq, kind: "offset", label: "Clearance " + (m.gap || 0) + " mm", body: b.id, mod: m.id }); continue; }
       if (m.src === "combine") { items.push({ seq: m.seq || b.seq, kind: "combine", label: "Combine" + (m.op === "cut" ? " (cut)" : m.op === "intersect" ? " (intersect)" : ""), body: b.id, mod: m.id }); continue; }

@@ -1,5 +1,6 @@
 import { embedActive } from "./embedmode.js";
 import { ICON } from "./icons.js";
+import { fitSheet, pullHandle } from "./phonesheet.js";
 import { store } from "./store.js";
 
 export function initSimpleAdvanced(app, plate, collapse) {
@@ -7,26 +8,66 @@ export function initSimpleAdvanced(app, plate, collapse) {
   const work = document.querySelector('main.work'), browser = $('browser'), timeline = $('timeline');
   const positions = [browser, timeline].map(el => { const mark = document.createComment(`${el.id} position`); el.after(mark); return { el, parent: el.parentNode, mark }; });
   const panel = document.createElement('aside'); panel.id = 'simple-adv-panel'; panel.setAttribute('aria-label', 'Browser and Timeline');
-  panel.innerHTML = '<button id="sap-sheet" type="button" aria-expanded="false"><span class="sap-grip" aria-hidden="true"></span><span class="sap-sheet-label">Browser · Timeline</span></button><div id="sap-note" role="status" hidden></div><section id="sap-browser"><button class="sap-head" type="button" aria-expanded="true" aria-controls="sap-browser-slot"><span class="sap-count">Browser (0)</span> <span class="sap-arrow" aria-hidden="true">▾</span></button><div id="sap-browser-slot" class="sap-slot"></div></section><section id="sap-timeline"><button class="sap-head" type="button" aria-expanded="true" aria-controls="sap-timeline-slot"><span class="sap-count">Timeline (0)</span> <span class="sap-arrow" aria-hidden="true">▾</span></button><div id="sap-timeline-slot" class="sap-slot"></div></section>';
+  panel.innerHTML = '<button id="sap-sheet" type="button" aria-expanded="false"><span class="sap-grip" aria-hidden="true"></span><span class="sap-sheet-label">Browser · Timeline</span></button><div id="sap-note" role="status" hidden></div><section id="sap-browser"><button class="sap-head" type="button" aria-expanded="true" aria-controls="sap-browser-slot"><span class="sap-count">Browser (0)</span> <span class="sap-arrow" aria-hidden="true">▾</span></button><div id="sap-browser-slot" class="sap-slot"></div></section><section id="sap-timeline"><button class="sap-head" type="button" aria-expanded="true" aria-controls="sap-timeline-slot"><span class="sap-count">Timeline (0)</span> <span class="sap-arrow" aria-hidden="true">▾</span></button><p id="sap-tl-hint" class="sap-hint" hidden>Double-click a step, or press its pencil, to edit it.</p><div id="sap-timeline-slot" class="sap-slot"></div></section>';
   work.append(panel);
   const sheet = $('sap-sheet'), handle = $('simple-collapse-panel');
   let sections = { browser: true, timeline: true };
   const remember = !embedActive(); // a framed app is a temporary workspace: it keeps nothing
   if (remember) try { const saved = JSON.parse(localStorage.getItem('jumpstart.simple.adv.sections')); for (const key of Object.keys(sections)) if (typeof saved?.[key] === 'boolean') sections[key] = saved[key]; } catch (e) { /* storage may be unavailable */ }
+  const active = () => root.dataset.face === 'simple' && app.mode === 'advanced';
   function setSection(key, open) {
     sections[key] = open; const section = $('sap-' + key), head = section.querySelector('.sap-head');
     head.setAttribute('aria-expanded', String(open)); head.querySelector('.sap-arrow').textContent = open ? '▾' : '▸'; section.querySelector('.sap-slot').hidden = !open;
     if (remember) try { localStorage.setItem('jumpstart.simple.adv.sections', JSON.stringify(sections)); } catch (e) { /* storage may be unavailable */ }
+    if (key === 'timeline') updateHint();
   }
   for (const key of Object.keys(sections)) { setSection(key, sections[key]); $('sap-' + key).querySelector('.sap-head').onclick = () => setSection(key, !sections[key]); }
-  function setSheet(open) { panel.classList.toggle('expanded', open); sheet.setAttribute('aria-expanded', String(open)); sheet.setAttribute('aria-label', open ? 'Close Browser and Timeline' : 'Show Browser and Timeline'); }
+  const phone = matchMedia('(max-width: 640px)');
+  const modelBodies = () => { const selected = app.selected(); return selected.length ? selected : (store.doc.bodies || []).filter(b => !b.hidden); };
+  function fit(pan) { fitSheet(app, panel, modelBodies(), pan); work.style.setProperty('--sheet-open-h', panel.style.getPropertyValue('--sheet-open-h')); }
+  function setSheet(open) { panel.classList.toggle('expanded', open); if (open && phone.matches && active()) fit(true); if (!open) work.style.removeProperty('--sheet-open-h'); sheet.setAttribute('aria-expanded', String(open)); sheet.setAttribute('aria-label', open ? 'Close Browser and Timeline' : 'Show Browser and Timeline'); }
   setSheet(false);
-  sheet.onclick = () => setSheet(!panel.classList.contains('expanded'));
-  panel.addEventListener('keydown', e => { if (e.target.matches('.sap-head, #sap-sheet') && (e.key === 'Enter' || e.key === ' ')) e.stopPropagation(); });
-  const active = () => root.dataset.face === 'simple' && app.mode === 'advanced';
+  pullHandle(sheet, () => panel.classList.contains('expanded'), open => setSheet(open));
+  window.addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!panel.classList.contains('expanded')) return; if (phone.matches) fit(false); else setSheet(false);
+  })));
+  panel.addEventListener('keydown', e => { if (e.target.matches('.sap-head, #sap-sheet, .sap-tl-edit') && (e.key === 'Enter' || e.key === ' ')) e.stopPropagation(); });
+  // a step opened for editing (double-click, a second tap, or Firefox's second click) puts its command behind the phone sheet: close the sheet
+  let commandBefore = null; const slot = $('sap-timeline-slot');
+  for (const type of ['click', 'dblclick']) {
+    slot.addEventListener(type, () => { commandBefore = app.command; }, true);
+    slot.addEventListener(type, e => { if (phone.matches && e.target.closest('.tl-item') && app.command && app.command !== commandBefore) setSheet(false); });
+  }
+  function updateHint() {
+    const hint = $('sap-tl-hint'), show = active() && timeline.parentNode === $('sap-timeline-slot') && sections.timeline && !!timeline.querySelector('.tl-item');
+    if (hint.hidden === show) hint.hidden = !show;
+  }
+  function decorateTimeline() {
+    if (timeline.parentNode !== $('sap-timeline-slot')) {
+      timeline.querySelectorAll('.sap-tl-edit, .sap-tl-err').forEach(el => el.remove());
+      timeline.querySelectorAll('.tl-item[aria-describedby^="sap-tl-err-"]').forEach(el => el.removeAttribute('aria-describedby'));
+      return;
+    }
+    const items = [...timeline.querySelectorAll('.tl-item')], message = item => { const prefix = item.getAttribute('aria-label') + ' — '; return item.title.startsWith(prefix) ? item.title.slice(prefix.length).split('\n')[0] : ''; };
+    items.forEach((item, index) => {
+      if (item.nextElementSibling?.classList.contains('sap-tl-edit')) { item.nextElementSibling.disabled = timeline.classList.contains('locked'); return; }
+      const edit = document.createElement('button'), label = 'Edit ' + item.getAttribute('aria-label');
+      edit.type = 'button'; edit.className = 'sap-tl-edit'; edit.setAttribute('aria-label', label); edit.title = label; edit.disabled = timeline.classList.contains('locked');
+      edit.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20l4-.8L19 8l-3-3L5 16zM14 7l3 3"/></svg>';
+      edit.onclick = e => { e.stopPropagation(); const row = edit.previousElementSibling; if (row?.classList.contains('tl-item')) { if (app.command?.timelinePick) { row.click(); return; } row.ondblclick?.(); if (phone.matches) setSheet(false); } };
+      item.after(edit);
+      if (item.classList.contains('err') && !items.slice(index + 1).some(other => other.classList.contains('err') && message(other) === message(item))) {
+        const note = document.createElement('div'), error = message(item);
+        note.className = 'sap-tl-err'; note.id = 'sap-tl-err-' + index; note.setAttribute('role', 'note');
+        note.textContent = error ? "Couldn't build: " + error : "Couldn't build this shape.";
+        item.setAttribute('aria-describedby', note.id); edit.after(note);
+      }
+    });
+  }
   function update() {
     const on = active(), move = on && app.advanced.workspace !== 'print' && !document.body.classList.contains('ps-orca');
     positions.forEach(({ el, parent, mark }) => { const slot = $(el === browser ? 'sap-browser-slot' : 'sap-timeline-slot'); if (move && el.parentNode !== slot) slot.append(el); else if (!move && el.parentNode !== parent) parent.insertBefore(el, mark); });
+    decorateTimeline(); updateHint();
     $('sap-browser').querySelector('.sap-count').textContent = `Browser (${(store.doc.bodies || []).length + (store.doc.sketches || []).length})`;
     $('sap-timeline').querySelector('.sap-count').textContent = `Timeline (${timeline.querySelectorAll('.tl-item').length})`;
     handle.setAttribute('aria-controls', on ? 'simple-adv-panel' : 'simple-panel');
@@ -57,6 +98,9 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-loft","Loft","ad-features","loft","Blend between profiles on different planes (square to circle, to a point, along a centerline…)"],
       ["ad-rib","Rib","ad-features","rib","Reinforce: straight ribs or corner gussets standing on a flat face"],
       ["ad-keyhole","Keyhole slot","ad-features","keyhole","Cut keyhole slots in a face so the part hangs on screws"],
+      // J.Siwek 3.0.6 Create and Insert additions
+      ["ad-views3d","Views to 3D","ad-features",null,"Views to 3D: up to six pictures or drawings (front, back, sides, top, bottom) become editable sketches and a 3D object, sized to the dimensions you type"],
+      ["ad-ins-wrap","Wrap SVG / DXF","ad-insert",null,"Wrap an SVG or DXF drawing round a curved face (a cylinder, cone, sphere or fillet), raised from it or cut in, like a label round a can"],
       ["ad-mirror","Mirror","ad-features","mirror","Mirror bodies across a plane or flat face"],
       ["ad-holepattern","Hole pattern","ad-features","hole","Rows, staggered rows or a circle of round, square, hex or slot holes on a flat face"],
       ["ad-thread","Thread","ad-features","thread","Modeled metric (ISO) and inch (UNC / UNF) threads on round faces"],
@@ -115,6 +159,12 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-knurl","Knurled knob","ad-features","knurl","A knob or grip with straight V grooves all round and an optional round, hex or D bore"],
       ["ad-spring","Spring","ad-features","spring","A compression spring of round wire, with open ends or ends cut flat"]
     ]],
+    ["Modify", [ // J.Siwek 3.0.6 Advanced Modify menu
+      ["ad-router","Freehand Router","ad-advmod",null,"Freehand Router: draw on any face, flat or curved, with a finger, pen or mouse to cut a groove"],
+      ["ad-lattice","Lattice","ad-advmod",null,"Turn a solid body into a honeycomb, triangle, circle or screen-mesh lattice inside a solid frame"],
+      ["ad-expandable","Expandable","ad-advmod",null,"Make a solid shape expandable: a hollow stack of rings that slide, twist or spin out (fidget toys), printed in one piece"],
+      ["ad-puzzle","Puzzlefier","ad-advmod",null,"Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL"]
+    ]],
     ["Inspect", [
       ["ad-section","Section Analysis",null,"section","Cut the view with a plane to look inside your design (the design doesn't change)"]
     ]],
@@ -136,6 +186,8 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["sim-apply","Apply pose","ws-simulate","move","Keep the moved positions in the design"]
     ]],
     ["Studios", [
+      ["mk-storage","Storage from Shape","ad-makers","box","Turn any solid into storage that keeps its outside: stacked bins that lock together (with a lid), or a case with drawers"],
+      ["mk-flowers","Flower Studio","ad-makers",null,"Flower Studio: build flowers, arrangements, wreaths and miniature trees, lifelike or mechanical, whole or as snap-together kits"],
       ["sim-meshstep","Mesh to STEP","ws-simulate","import","Mesh to STEP Helper: turn an STL or 3MF mesh into an editable STEP solid, then open it here"],
       ["sim-bricks","Jump Brick Builder","ws-simulate","bricks","Rebuild the selected objects (or all) out of stud-and-tube building bricks you can print, press together and take apart"],
       ["sim-cam","CAM Studio","ws-simulate","cam","Plan and simulate cutting the design on a CNC router, mill or laser, then save or send the G-code (your design is not changed)"],
@@ -209,7 +261,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
   const onrail = section('Main tools','simple-arrange sadv-onrail'); more.insertBefore(onrail, more.querySelector('section'));
   for (const [set,items] of Object.entries(sets)) for (const [id,label,icon,phone,via] of items) { const b = button(id,label,icon,via); b.dataset.set = set; if (phone) b.dataset.phone = 'true'; onrail.lastChild.append(b); }
   const aliases = section('Aliases','sadv-alias');
-  for (const [id,via] of [['ad-hole-m','ad-features'],['ad-fastbtn'],['ad-ins-fast','ad-insert'],['ad-ins-hinge','ad-insert'],['ad-ins-gear','ad-insert'],['ps-r-litho']]) aliases.lastChild.append(button(id,id,'more',via));
+  for (const [id,via] of [['ad-hole-m','ad-features'],['ad-fastbtn'],['ad-ins-fast','ad-insert'],['ad-ins-hinge','ad-insert'],['ad-ins-gear','ad-insert'],['ps-r-litho'], ['mk-bins','ad-makers'],['mk-fasteners','ad-makers'],['mk-hinge','ad-makers'],['mk-gears','ad-makers'],['mk-puzzle','ad-makers'],['mk-layerscape','ad-makers'],['mk-flexigen','ad-makers'],['mk-voxel','ad-makers'],['mk-bricks','ad-makers'],['mk-cosforge','ad-makers'],['mk-helmet','ad-makers'],['mk-neon','ad-makers'],['mk-sglass','ad-makers'], ['sim-storage','sim-makers'],['sim-puzzle','sim-makers'],['sim-flowers','sim-makers']]) aliases.lastChild.append(button(id,id,'more',via)); // jumpstart-3d 3.0.6: his Makers menus repeat makers More already lists
   const other = section('Other','sadv-other');
   const titles = Object.fromEntries(groups.flatMap(([, items]) => items.map(([id,, , , title]) => [id, title]))); Object.assign(titles, {'ws-design':'Design: sketch, extrude, pattern and measure','ws-print':'3D Print Sim: orient, arrange, slice and G-code','ws-simulate':'Simulate: joint, motion, stress and voxel', 'ad-edge':'Round (fillet) or bevel (chamfer) edges; switch between them in More › Modify', 'ad-shell':'Shell: hollow out a body, leaving walls', 'ad-prims':'Primitives: shapes box cylinder'});
   let previousSet = '', menuFromRail = null, ignoreClick = false, lastRailFocus = null, restoreSketchFocus = false;
@@ -217,7 +269,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
   document.addEventListener('focusin', e => { if (!rail.contains(e.target)) lastRailFocus = null; });
   document.addEventListener('pointerdown', e => { if (!rail.contains(e.target)) lastRailFocus = null; }, true);
   const proxyFor = plate.proxyFor;
-  const canonical = {'ad-hole-m':'ad-hole', 'ad-fastbtn':'ad-fasteners', 'ad-ins-fast':'ad-fasteners', 'ad-ins-hinge':'ad-hinge', 'ad-ins-gear':'ad-gears', 'ps-r-litho':'simple-run-litho'};
+  const canonical = {'ad-hole-m':'ad-hole', 'ad-fastbtn':'ad-fasteners', 'ad-ins-fast':'ad-fasteners', 'ad-ins-hinge':'ad-hinge', 'ad-ins-gear':'ad-gears', 'ps-r-litho':'simple-run-litho', 'mk-bins':'sim-bins', 'mk-fasteners':'ad-fasteners', 'mk-hinge':'ad-hinge', 'mk-gears':'ad-gears', 'mk-puzzle':'ad-puzzle', 'mk-layerscape':'sim-layerscape', 'mk-flexigen':'sim-flexigen', 'mk-voxel':'sim-voxel', 'mk-bricks':'sim-bricks', 'mk-cosforge':'sim-cosforge', 'mk-helmet':'sim-helmet', 'mk-neon':'sim-neon', 'mk-sglass':'sim-sglass', 'sim-storage':'mk-storage', 'sim-puzzle':'ad-puzzle', 'sim-flowers':'mk-flowers'};
   plate.proxyFor = id => proxyFor(canonical[id] || id);
   rail.addEventListener('keydown', e => {
     if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key) || !e.target.closest('button')) return;
@@ -292,7 +344,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
   new MutationObserver(() => {
     const count = timeline.querySelectorAll('.tl-item').length, slot = $('sap-timeline-slot');
     if (count > timelineCount && timeline.parentNode === slot && !timeline.querySelector('.tl-now') && matchMedia('(min-width: 641px)').matches) slot.scrollTop = slot.scrollHeight;
-    timelineCount = count; update();
+    timelineCount = count; lastErrors = errorSignature(); update();
   }).observe(timeline, { childList: true });
   const refresh = app.refreshUI; app.refreshUI = function (...args) {
     const result = refresh.apply(this, args); update();
@@ -303,6 +355,13 @@ export function initSimpleAdvanced(app, plate, collapse) {
         [...rail.querySelectorAll('button:not([hidden]):not(:disabled)')].find(b => b.getClientRects().length)?.focus();
       }
     }
+    return result;
+  };
+  const errorSignature = () => [...app.scene.errors.entries()].map(([id, message]) => `${id}:${message}`).sort().join('|');
+  let lastErrors = errorSignature();
+  const showBuildErrors = app.advanced.showBuildErrors; app.advanced.showBuildErrors = function (...args) {
+    const result = showBuildErrors.apply(this, args);
+    if (active() && timeline.parentNode === $('sap-timeline-slot')) { const signature = errorSignature(); if (signature !== lastErrors) { lastErrors = signature; app.refreshUI(); } }
     return result;
   };
   const layout = plate.layout; plate.layout = (...args) => { const result = layout(...args); update(); return result; };
@@ -355,10 +414,17 @@ html[data-face="simple"] #app[data-mode="advanced"] .sap-slot:not([hidden]) { mi
 html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel #browser { display: block; position: static; width: 100%; height: auto; min-height: 0; box-sizing: border-box; box-shadow: none; border: 0; overflow: visible; }
 html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel #browser > h3, html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-title { display: none; }
 html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel #timeline { position: static; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; width: auto; height: auto; max-width: none; overflow: visible; border: 0; border-radius: 0; box-shadow: none; background: var(--panel); }
-html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel #timeline :is(.tl-item, .empty) { flex: 1 0 100%; }
+html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel #timeline .empty { flex: 1 0 100%; }
+html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel #timeline .tl-item { flex: 1 0 calc(100% - 40px); }
 html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-ctls { align-self: flex-start; }
 html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-item { display: flex; align-items: center; gap: 8px; width: 100%; height: auto; min-height: 32px; padding: 5px 8px; text-align: left; box-sizing: border-box; }
 html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-item::after { content: attr(aria-label); overflow-wrap: anywhere; }
+html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .sap-hint { margin: 0; padding: 6px 12px; font: 12px/1.35 var(--f-ui); color: var(--ink-2); border-bottom: 1px solid var(--line); }
+html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .sap-tl-edit { flex: none; width: 36px; min-height: 32px; background: transparent; border: 0; color: var(--ink-2); cursor: pointer; }
+html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .sap-tl-edit:hover { background: var(--accent-soft); color: var(--accent); }
+html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-item.tl-future + .sap-tl-edit { opacity: .35; }
+html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .sap-tl-edit svg { width: 16px; height: 16px; }
+html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .sap-tl-err { flex: 1 0 100%; box-sizing: border-box; padding: 2px 8px 6px 34px; font: 12px/1.35 var(--f-ui); color: var(--danger); overflow-wrap: anywhere; }
 #sap-sheet { display: none; }
 @media (min-width: 641px) {
  html[data-face="simple"] #app[data-mode="advanced"] #sap-browser-slot:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
@@ -367,6 +433,8 @@ html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-item::
  html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel #browser .props { flex: none; max-height: 60%; overflow: auto; }
 }
 @media (pointer: coarse) {
+ html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel #timeline .tl-item { flex-basis: calc(100% - 48px); }
+ html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .sap-tl-edit { width: 44px; min-height: 44px; }
  html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-item { min-height: 44px; }
  html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-ctl { width: 44px; height: 44px; }
 }
@@ -374,10 +442,10 @@ html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel .tl-item::
 @media (max-width: 640px) {
  html[data-face="simple"] #app[data-mode="advanced"] .work { --sap-panel-w: 0px; }
  html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel { position: relative; z-index: 35; grid-column: 1 / -1; grid-row: 1; align-self: end; height: 44px; border: 1px solid var(--line); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px #0002; }
- html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel.expanded { height: 50%; overflow-y: auto; }
+ html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel.expanded { height: var(--sheet-open-h, 50%); overflow-y: auto; }
  html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel.expanded section { flex: none; }
  html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel.expanded .sap-slot:not([hidden]) { overflow: visible; }
- html[data-face="simple"] #app[data-mode="advanced"] #sap-sheet { display: flex; flex-direction: column; align-items: center; justify-content: center; position: sticky; top: 0; z-index: 2; height: 44px; background: var(--panel); }
+ html[data-face="simple"] #app[data-mode="advanced"] #sap-sheet { display: flex; flex-direction: column; align-items: center; justify-content: center; position: sticky; top: 0; z-index: 2; height: 44px; background: var(--panel); touch-action: none; }
  html[data-face="simple"] #app[data-mode="advanced"] #sap-sheet .sap-grip { display: block; width: 36px; height: 4px; flex: none; border-radius: 2px; background: var(--line); }
  html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel.expanded #sap-sheet .sap-sheet-label { display: none; }
  html[data-face="simple"] #app[data-mode="advanced"] #simple-adv-panel:not(.expanded) > :not(#sap-sheet) { display: none; }
@@ -410,7 +478,7 @@ html[data-face="simple"][data-simple-hide~="rail"] #app[data-mode="advanced"] .w
  html[data-face="simple"] #app[data-mode="advanced"] #simple-more:not([hidden]) { left:0; right:0; top:auto; bottom:58px; width:100%; max-height:min(70vh,calc(100% - 58px)); border-radius:10px 10px 0 0; }
  html[data-face="simple"] #app[data-mode="advanced"] #simple-collapse-rail { display:none; }
  html[data-face="simple"] #app[data-mode="advanced"] .work:not(:has(#simple-adv-panel.expanded)) #viewport > .simple-collapse { bottom:44px; }
- html[data-face="simple"] #app[data-mode="advanced"] .work:has(#simple-adv-panel.expanded) #viewport > .simple-collapse { bottom:50%; }
+ html[data-face="simple"] #app[data-mode="advanced"] .work:has(#simple-adv-panel.expanded) #viewport > .simple-collapse { bottom:var(--sheet-open-h, 50%); }
  html[data-face="simple"] #simple-rail #sar button[data-short-label] span { font-size:0; }
  html[data-face="simple"] #simple-rail #sar button[data-short-label]::after { content:attr(data-short-label); font-size:10px; }
  html[data-face="simple"] #app[data-mode="advanced"] .work:has(#simple-adv-panel.expanded) #simple-rail { display:flex; }

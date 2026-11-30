@@ -35,7 +35,7 @@ export const BIN_DEFAULTS = {
 export const DV_FITS = { snug: 0.15, loose: 0.4 };
 export const dvGap = (o) => DV_FITS[o.dvFit] ?? Math.max(0, o.clear ?? 0.25);
 export const PLATE_FITS = { tight: 0.08, snug: 0.12, loose: 0.2 };
-export const BIN_STYLES = [["bin", "Open bin"], ["drawer", "Drawer"], ["tilt", "Tilt-out bin"], ["door", "Door"]];
+export const BIN_STYLES = [["bin", "Open bin"], ["drawer", "Drawer"], ["tilt", "Tilt-out bin"], ["door", "Door"], ["carousel", "Carousel"], ["round", "Round drawers"], ["swivel", "Swivel trays"], ["honey", "Honeycomb"]];
 export const BIN_LOCKS = [["dovetail", "Dovetail rails"], ["pegs", "Pegs"], ["none", "None"]];
 
 export function binParts(o0) {
@@ -251,7 +251,8 @@ const COLS = "ABCDEFGH";
 
 // all the parts of a bin set: [{ key, name, node, z, color, kind }] with z the height of its unit
 export function binSet(o0) {
-  const o = { ...BIN_DEFAULTS, ...o0 };
+  const o = { ...BIN_DEFAULTS, ...BIN_MORE_DEFAULTS, ...o0 };
+  if (BIN_MORE.has(o.style)) return binSetMore(o);
   const units = Math.max(1, Math.min(8, Math.round(o.units || 1))), across = Math.max(1, Math.min(8, Math.round(o.across || 1)));
   const side = across > 1 ? o.sideLock || "none" : "none";
   // which unit: k counts up a column, then the next column (so a set made before stays the same)
@@ -446,4 +447,150 @@ let FLAT = null;
 function rodY(len, dia) {
   // the cylinder's axis (z) turned to +y
   return group([kid(prim("cylinder", { w: dia, d: dia, h: len }), [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1])]);
+}
+
+// ------------------------------------------------------------------ more organisers (v2.9.8.9.9)
+// Carousel: wedge bins round a centre cup on a round tray that can spin on a base.
+// Round drawers: stacking round modules, each with a curved drawer whose front is part of the
+// cylinder and a round finger hole. Swivel trays: a tower of D-shaped trays that swing out on a rod
+// at the front-left corner, in a case with a rounded back. Honeycomb: hexagon cells, as wall or desk
+// shelves lying on their side or upright cups, in one piece or as separate cells.
+const PLANE_XY = { o: [0, 0, 0], x: [1, 0, 0], n: [0, 0, 1] };
+const Rz = (a, x = 0, y = 0, z = 0) => { const c = Math.cos(a), s = Math.sin(a); return [r6(c), r6(s), 0, 0, r6(-s), r6(c), 0, 0, 0, 0, 1, 0, r6(x), r6(y), r6(z), 1]; };
+function mul4(a, b) {
+  const o = new Array(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = r6(s); }
+  return o;
+}
+const pol = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+export const BIN_MORE_DEFAULTS = {
+  cDia: 240, cH: 80, cN: 8, cHub: 64, cSpin: true, cHandles: true,
+  rDia: 200, rH: 110, rOpen: 0.78,
+  sW: 110, sTrayH: 20, sN: 6, sRod: 5,
+  hF: 50, hDepth: 60, hCols: 4, hRows: 3, hOrient: "shelf", hJoin: "one", hLock: "slides",
+};
+export const BIN_MORE = new Set(["carousel", "round", "swivel", "honey"]);
+// a wedge (ring sector) outline from radius r0 to r1, angles a0 to a1, moved in by w all round
+function wedge(r0, r1, a0, a1, w = 0) {
+  const R0 = r0 + w, R1 = r1 - w, s0 = (r) => (w ? Math.asin(Math.min(0.99, w / r)) : 0);
+  return path([pol(R0, a0 + s0(R0)), pol(R1, a0 + s0(R1)), { arc: [0, 0], to: pol(R1, a1 - s0(R1)) }, pol(R0, a1 - s0(R0)), { arc: [0, 0], to: pol(R0, a0 + s0(R0)) }]);
+}
+function carouselSet(o) {
+  const D = Math.max(80, o.cDia), H = Math.max(20, o.cH), N = Math.max(3, Math.min(16, Math.round(o.cN))), hub = Math.max(20, Math.min(o.cHub, D * 0.6));
+  const w = Math.max(0.8, o.wall), fl = Math.max(0.8, o.floor), cl = Math.max(0.1, o.clear), rimT = 2.4, rimH = Math.min(16, H * 0.25), baseT = 3;
+  const parts = [];
+  // the tray: a disc with a rim, the centre cup on it, a hole in the middle to spin on the base's pin
+  const trayKids = [kid(prim("cylinder", { w: D, d: D, h: baseT })), kid(prim("tube", { w: D, d: D, h: rimH + baseT, wall: rimT })), kid(prim("tube", { w: hub, d: hub, h: H + baseT + 6, wall: Math.max(w, 1.6) }))];
+  if (o.cSpin) trayKids.push(kid(prim("cylinder", { w: 10.6, d: 10.6, h: baseT + 2 }), T(0, 0, -1), true));
+  parts.push({ key: "main", name: "Tray", node: group(trayKids), color: "#f0f0f2", kind: "tray" });
+  if (o.cSpin) parts.push({ key: "base", name: "Spin base", node: group([kid(prim("cylinder", { w: D * 0.55, d: D * 0.55, h: 4 })), kid(prim("cylinder", { w: 10, d: 10, h: 4 + baseT + 1 })), kid(prim("tube", { w: D * 0.5, d: D * 0.5, h: 5, wall: 2 }))]), z: -5, color: "#d0d4da", kind: "base" });
+  // the wedge bins
+  const r0 = hub / 2 + cl + 0.5, r1 = D / 2 - rimT - cl - 0.5, gap = 1 + 2 * cl, rm = (r0 + r1) / 2, da = (2 * Math.PI) / N, ga = gap / rm;
+  if (r1 - r0 < 12) throw new Error("The bins are too narrow: make the tray bigger or the centre smaller");
+  const cols = ["#8ed1e8", "#f5a3c7", "#b9a6e0", "#9fe0c5", "#f7c59f", "#a3c4f5", "#f3e39b", "#c5e0a3"];
+  for (let i = 0; i < N; i++) {
+    const a0 = -Math.PI / 2 - da / 2 + i * da + ga / 2, a1 = a0 + da - ga, am = (a0 + a1) / 2;
+    const kids = [kid(extr(wedge(r0, r1, a0, a1), PLANE_XY, H)), kid(extr(wedge(r0, r1, a0, a1, w), PLANE_XY, H), T(0, 0, fl), true)];
+    // a hand hole near the top of the outer wall
+    const arcW = (a1 - a0) * r1;
+    if (o.cHandles && arcW > 30 && H > 30) kids.push(kid(prim("box", { w: Math.min(36, arcW * 0.42), d: w * 4 + 6, h: Math.min(12, H * 0.18), rv: 3 }), Rz(am + Math.PI / 2, (r1 - w / 2) * Math.cos(am), (r1 - w / 2) * Math.sin(am), H - Math.min(12, H * 0.18) - 6), true));
+    parts.push({ key: "bin" + i, name: "Bin " + (i + 1), node: group(kids), z: baseT, color: cols[i % cols.length], kind: "bin" });
+  }
+  const cellArea = 0.5 * (da - ga) * ((r1 - w) ** 2 - (r0 + w) ** 2);
+  return { parts, info: `${N} wedge bins round a ${hub.toFixed(0)} mm centre cup${o.cSpin ? ", on a base it spins on (its pin goes in the tray's centre hole)" : ""}. Each bin holds about ${((cellArea * (H - fl)) / 1000).toFixed(0)} ml.`, cell: { w: r1 - r0 - 2 * w, d: (da - ga) * rm - 2 * w, h: H - fl } };
+}
+function roundSet(o) {
+  const D = Math.max(80, o.rDia), R = D / 2, H = Math.max(40, o.rH), N = Math.max(1, Math.min(8, Math.round(o.units || 1)));
+  const t = Math.max(1.6, o.caseT), fl = Math.max(1.2, o.floor), w = Math.max(0.8, o.wall), cl = Math.max(0.15, o.clear), footH = 3;
+  const Wo = Math.max(20, Math.min(D * 0.92, D * (o.rOpen || 0.78))), z0 = fl + 5, z1 = H - 5, ho = z1 - z0;
+  // the case: a cylinder hollowed from the floor up, the front cut away between z0 and z1, a foot that sits in the case below
+  const caseNode = group([kid(prim("cylinder", { w: D, d: D, h: H })), kid(prim("cylinder", { w: D - 2 * t - 2 * cl, d: D - 2 * t - 2 * cl, h: footH + 0.01 }), T(0, 0, -footH)),
+    kid(prim("cylinder", { w: D - 2 * t, d: D - 2 * t, h: H }), T(0, 0, fl), true), kid(prim("box", { w: Wo, d: R + 2, h: ho }), T(0, -R / 2 - 1, z0), true)]);
+  // the drawer: the front is the piece of the cylinder that was cut away, the body behind it a
+  // D shape that passes through the opening
+  const wb = Wo - 2 * cl - 1, ri = R - t, yb = Math.sqrt(Math.max(1, (ri - cl - 1) ** 2 - (wb / 2) ** 2)), yf = -Math.sqrt(Math.max(1, ri ** 2 - (wb / 2) ** 2));
+  const hd = ho - 2 * cl, b = Math.asin(Math.min(0.999, (Wo / 2 - cl) / R)), a0 = -Math.PI / 2 - b, a1 = -Math.PI / 2 + b;
+  const front = extr(wedge(ri - 0.4, R, a0, a1), PLANE_XY, hd);
+  const body = (inset) => extr(path([[-wb / 2 + inset, yb - inset], [-wb / 2 + inset, yf + 0.6 * inset], { arc: [0, 0], to: [wb / 2 - inset, yf + 0.6 * inset] }, [wb / 2 - inset, yb - inset]]), PLANE_XY, hd);
+  const fh = Math.min(30, hd * 0.32);
+  const drawer = group([kid(front), kid(body(0)), kid(body(w), T(0, 0, fl), true), kid(rodY(t + 8, fh), T(0, -R - 1, hd * 0.55), true)]);
+  const parts = [];
+  for (let i = 0; i < N; i++) {
+    parts.push({ key: i ? "case" + i : "main", name: N > 1 ? "Case " + (i + 1) : "Case", node: caseNode, z: footH + i * H, color: "#b9d7c8", kind: "case" });
+    parts.push({ key: "front" + i, name: N > 1 ? "Drawer " + (i + 1) : "Drawer", node: drawer, z: footH + i * H + z0 + cl, color: "#cfe6da", kind: "drawer" });
+  }
+  parts.push({ key: "lid", name: "Top", node: group([kid(prim("cylinder", { w: D, d: D, h: 3 })), kid(prim("cylinder", { w: D - 2 * t - 2 * cl, d: D - 2 * t - 2 * cl, h: footH + 0.01 }), T(0, 0, -footH))]), z: footH + N * H + footH, color: "#b9d7c8", kind: "lid" });
+  if (o.layout === "print") parts.forEach((q, i) => { q.dx = (i % 2 ? 0 : 0) + Math.floor(i / 2) * (D + 12); q.dy = q.kind === "drawer" ? -(D + 12) : 0; q.z = q.kind === "drawer" ? 0 : footH; if (q.kind === "lid") { q.dx = N * (D + 12); q.z = footH; } });
+  return { parts, info: `${N} round case${N > 1 ? "s" : ""} ${D.toFixed(0)} mm across, each ${H.toFixed(0)} mm high with a curved drawer; each case's foot sits in the case below, and the top closes the stack.`, cell: { w: wb - 2 * w, d: yb - yf - 2 * w, h: hd - fl } };
+}
+function swivelSet(o) {
+  const R = Math.max(30, o.sW / 2), Ht = Math.max(8, o.sTrayH), N = Math.max(1, Math.min(16, Math.round(o.sN))), rod = Math.max(3, o.sRod);
+  const w = Math.max(0.8, o.wall), fl = Math.max(0.8, o.floor), cl = Math.max(0.15, o.clear), t = Math.max(1.6, o.caseT), g = 1;
+  const b = rod / 2 + 2.6, s = Math.max(12, 2 * b + 3), P = [-R + b + 0.6, -s + b + 0.6];
+  // a tray: a strip across the front (for its label) and a half disc behind; the pivot boss in its front-left corner
+  const tray = path([[-R, -s], [R, -s], [R, 0], { arc: [0, 0], to: [-R, 0] }]);
+  const cut = 2 * b + 2.2, cav = path([[-R + w + cut, -s + w], [R - w, -s + w], [R - w, 0], { arc: [0, 0], to: [-R + w, 0] }, [-R + w, -s + w + cut]]);
+  const pitch = Ht + g;
+  const trayNode = group([kid(extr(tray, PLANE_XY, Ht)), kid(extr(cav, PLANE_XY, Ht), T(0, 0, fl), true), kid(prim("cylinder", { w: 2 * b, d: 2 * b, h: pitch }), T(P[0], P[1], 0)), kid(prim("cylinder", { w: rod + 2 * cl, d: rod + 2 * cl, h: pitch + 2 }), T(P[0], P[1], -1), true),
+    // a label panel: a shallow frame on the front
+    kid(prim("box", { w: Math.min(2 * R * 0.45, 40), d: 0.8, h: Ht * 0.62 }), T(R * 0.25, -s - 0.4 + 0.2, Ht * 0.19))]);
+  // the case: a base, walls round the sides and back, open at the front; the top is separate
+  const ro = R + cl + 1 + t, Hc = 3 + N * pitch + g;
+  const outer = path([[-ro, -s - 0.01], [ro, -s - 0.01], [ro, 0], { arc: [0, 0], to: [-ro, 0] }]), inner = path([[-ro + t, -s - 2], [ro - t, -s - 2], [ro - t, 0], { arc: [0, 0], to: [-ro + t, 0] }]);
+  const caseNode = group([kid(extr(outer, PLANE_XY, Hc)), kid(extr(inner, PLANE_XY, Hc), T(0, 0, 3), true), kid(prim("cylinder", { w: rod + 2 * cl, d: rod + 2 * cl, h: 2.2 }), T(P[0], P[1], 1.2), true)]);
+  const topNode = group([kid(extr(outer, PLANE_XY, 3)), kid(extr(inner, PLANE_XY, 2.2), T(0, 0, -2.2)), kid(prim("cylinder", { w: rod + 2 * cl, d: rod + 2 * cl, h: 6 }), T(P[0], P[1], -3), true)]);
+  const parts = [{ key: "main", name: "Case", node: caseNode, color: "#7a5a3c", kind: "case" }, { key: "lid", name: "Top", node: topNode, z: Hc, color: "#7a5a3c", kind: "lid" },
+    { key: "rod", name: "Pivot rod", node: prim("cylinder", { w: rod, d: rod, h: Hc + 2 }), dx: P[0], dy: P[1], z: 1.2, color: "#9aa0a8", kind: "rod" }];
+  for (let i = 0; i < N; i++) parts.push({ key: "tray" + i, name: "Tray " + (i + 1), node: trayNode, z: 3 + g / 2 + i * pitch, color: "#d9b88a", kind: "tray" });
+  if (o.layout === "print") parts.forEach((q, i) => { q.dx = i * (2 * ro + 10); q.dy = 0; q.z = 0; if (q.kind === "lid") q.z = 3; if (q.kind === "rod") { q.dx = -20; q.dy = 0; q.node = group([kid(prim("cylinder", { w: rod, d: rod, h: Hc + 2 }), Rx(Math.PI / 2, 0, 0, rod / 2))]); } });
+  return { parts, info: `${N} trays swing out of the front on the rod at the front-left corner (push the rod in through the top and every tray's corner hole). Label each tray on the front.`, cell: { w: 2 * R - 2 * w, d: R + s - 2 * w, h: Ht - fl } };
+}
+function honeySet(o) {
+  const F = Math.max(15, o.hF), L = Math.max(10, o.hDepth), C = Math.max(1, Math.min(12, Math.round(o.hCols))), Rn = Math.max(1, Math.min(12, Math.round(o.hRows)));
+  const one = o.hJoin !== "separate", join = one ? "none" : o.hLock || "slides", g = Math.max(0.1, o.clear ?? 0.25);
+  // the joints sit in the walls: separate cells get walls thick enough for a groove or a peg hole
+  const DV = { neck: Math.min(6, F * 0.14), head: Math.min(8.4, F * 0.2), h: Math.min(2.4, F * 0.06) }, PG = { d: Math.min(4, F * 0.1), h: Math.min(3, F * 0.07) };
+  const need = join === "slides" ? DV.h + g + 1.2 : join === "pegs" ? PG.h + g + 1 : 0;
+  const w = one ? Math.max(0.8, o.wall) / 2 : Math.max(0.8, o.wall, need), back = Math.max(0.8, o.floor), Rc = F / Math.sqrt(3), A = (2 * F) / Math.sqrt(3);
+  const shelf = o.hOrient !== "desk";
+  // one cell, its axis up (z), pointed along y, flat sides at ±x: from z = 0 to L, open at z = L
+  const kids = [kid(prim("prism", { w: A, d: A, h: L, sides: 6 })), kid(prim("prism", { w: A - (4 * w) / Math.sqrt(3), d: A - (4 * w) / Math.sqrt(3), h: L, sides: 6 }), T(0, 0, back), true)];
+  // the six sides, outward at 0°, 60°, ... 300°: the first three carry rails or pegs, the other three
+  // grooves or holes, so a side always meets its opposite on the next cell
+  const side = (a, u, v) => [Math.cos(a) * (F / 2 + v) - Math.sin(a) * u, Math.sin(a) * (F / 2 + v) + Math.cos(a) * u];
+  for (let f = 0; f < 6; f++) {
+    const a = f * (Math.PI / 3), male = f < 3, nrm = [Math.cos(a), Math.sin(a)];
+    if (join === "slides") {
+      // a dovetail along the cell, from the open end to just short of the back, so the next cell
+      // slides on from the open end and stops flush
+      if (male) kids.push(kid(extr(line([side(a, -DV.neck / 2, -0.3), side(a, DV.neck / 2, -0.3), side(a, DV.head / 2, DV.h), side(a, -DV.head / 2, DV.h)]), PLANE_XY, L - 2.5 - g), T(0, 0, 2.5 + g)));
+      else kids.push(kid(extr(line([side(a, -DV.neck / 2 - g, 0.6), side(a, DV.neck / 2 + g, 0.6), side(a, DV.head / 2 + g, -DV.h - g), side(a, -DV.head / 2 - g, -DV.h - g)]), PLANE_XY, L - 2.5 + 1), T(0, 0, 2.5), true));
+    } else if (join === "pegs") {
+      // two pegs a side, pressed into two holes in the next cell
+      for (const zz of [L * 0.28, L * 0.72]) {
+        if (male) kids.push(kid(rodY(PG.h + 0.4, PG.d), mul4(Rz(a - Math.PI / 2, nrm[0] * (F / 2 - 0.4), nrm[1] * (F / 2 - 0.4), zz), T())));
+        else kids.push(kid(rodY(PG.h + g + 1, PG.d + 2 * g), mul4(Rz(a - Math.PI / 2, nrm[0] * (F / 2 - PG.h - g), nrm[1] * (F / 2 - PG.h - g), zz), T()), true));
+      }
+    } else if (join === "holes") kids.push(kid(rodY(w * 4 + 2, 3.4), mul4(Rz(a - Math.PI / 2, nrm[0] * (F / 2 - w * 2 - 1), nrm[1] * (F / 2 - w * 2 - 1), L / 2), T()), true));
+  }
+  const cell = group(kids), parts = [], spots = [];
+  if (shelf) {
+    // lying on its side, open to the front (-y), flats top and bottom: columns side by side,
+    // every other column half a cell up
+    const M = mul4(Rx(Math.PI / 2), Rz(Math.PI / 2));
+    for (let c = 0; c < C; c++) for (let r = 0; r < Rn; r++) spots.push({ x: c * 1.5 * Rc, y: L, z: F / 2 + r * F + (c % 2 ? F / 2 : 0), M });
+  } else {
+    for (let r = 0; r < Rn; r++) for (let c = 0; c < C; c++) spots.push({ x: c * F + (r % 2 ? F / 2 : 0), y: r * 1.5 * Rc, z: 0, M: T() });
+  }
+  const cx = (Math.min(...spots.map((q) => q.x)) + Math.max(...spots.map((q) => q.x))) / 2;
+  if (one) parts.push({ key: "main", name: "Honeycomb", node: group(spots.map((q) => kid(cell, mul4(T(q.x - cx, q.y, q.z), q.M)))), color: "#f2b632", kind: "honey" });
+  else spots.forEach((q, i) => parts.push({ key: i ? "cell" + i : "main", name: "Cell " + (i + 1), node: group([kid(cell, q.M)]), dx: q.x - cx, dy: q.y, z: q.z, color: i % 2 ? "#f2b632" : "#f6c95a", kind: "cell" }));
+  if (!one && o.layout === "print") parts.forEach((q, i) => { q.dx = (i % C) * (A + 6); q.dy = Math.floor(i / C) * (A + 6); q.z = 0; q.node = group([kid(cell)]); });
+  return { parts, info: `${spots.length} hexagon cells, ${F.toFixed(0)} mm across the flats and ${L.toFixed(0)} mm deep, ${shelf ? "lying on their sides as shelves, open at the front" : "standing up, open at the top"}${one ? ", in one piece" : join === "slides" ? `; each cell is separate, with dovetail rails on three sides and grooves on the other three: slide the next cell on from the ${shelf ? "front" : "top"} until it stops flush (walls ${w.toFixed(1)} mm to hold the grooves)` : join === "pegs" ? `; each cell is separate, with two pegs on three sides and holes on the other three: press the next cell on (walls ${w.toFixed(1)} mm to hold the holes)` : "; each cell is separate, with a hole in every side to join it to the next with an M3 screw, a pin or a cable tie"}.`, cell: { w: F - 2 * w, d: F - 2 * w, h: L - back } };
+}
+export function binSetMore(o) {
+  if (o.style === "carousel") return carouselSet(o);
+  if (o.style === "round") return roundSet(o);
+  if (o.style === "swivel") return swivelSet(o);
+  return honeySet(o);
 }

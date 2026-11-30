@@ -82,16 +82,20 @@ export function initDropImport(app) {
       for (let i = 0; i < wanted.length; i++) {
         if (i > 0 && reason(app, true)) { notOpened(wanted.length - i); return; } // the mode or a dialog changed while the earlier files were opening
         await A.openModelFile(wanted[i]);
-        const before = lastEdit(); // after the file is handed over: an SVG or DXF dropped outside a sketch starts one (an undo entry) before its dialog opens
-        // a mesh, SVG or DXF opens a dialog (units, size); the next file waits until it is closed
-        const dlg = app.command;
-        if (dlg) {
+        // a mesh, SVG or DXF opens a dialog (units, size); the next file waits until it is closed.
+        // Since J.Siwek's 3.0 an SVG or DXF with nothing selected first asks for a face ("SVG on a face"); picking one (or the
+        // workplane) starts a sketch and opens the size dialog, so a dialog that opens another is followed to the last one.
+        let dlg = app.command, before = lastEdit();
+        while (dlg) {
           await new Promise((done) => {
             const prev = dlg.cleanup;
             dlg.cleanup = (c) => { if (prev) prev.call(dlg, c); done(); };
             const poll = setInterval(() => { if (app.command !== dlg) { clearInterval(poll); done(); } }, 500); // safety net: never leave "busy" stuck
           });
+          await new Promise((r) => setTimeout(r, 0)); // the next dialog opens right after this one closes
+          if (app.command && app.command !== dlg) { dlg = app.command; before = lastEdit(); continue; } // the follow-up dialog: wait for it too
           if (lastEdit() === before) { notOpened(wanted.length - i - 1); return; } // Cancel or Esc: the person has had enough of this drop
+          dlg = null;
         }
       }
     } finally { busy--; } // jumpstart-3d: insert supplier parts

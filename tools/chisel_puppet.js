@@ -639,9 +639,11 @@ const PUP = (() => {
     else if (!o.skel || o.skel.motion) {
       h += `<div class="sub-h">Bend it (optional)</div><p class="hint">To bend arms, legs or a tail, give <b>${esc(o.name)}</b> a skeleton, then adjust its joints to fit.</p><div class="acts two">` +
         [['humanoid', 'Person'], ['quadruped', 'Four legs'], ['chain', 'Tail / tentacle'], ['single', 'One bone']].map(([k, n]) => `<button class="action" data-skel="${k}">${n}</button>`).join('') + `</div>`;
+      h += `<div class="sub-h">Motion capture</div><button class="action primary" id="pupMocap" style="width:100%" title="Film yourself for 5 seconds: a Person skeleton is added and your motion goes on it">🎥 Motion capture (camera, 5 s)</button>`;
     } else {
       h += `<div class="seg pup-tools"><button data-ptool="pose" aria-pressed="${P.tool === 'pose'}">Pose</button><button data-ptool="rig" aria-pressed="${P.tool === 'rig'}">Adjust joints</button></div>`;
       h += `<p class="hint">${P.tool === 'pose' ? 'Drag a <b>yellow</b> joint to bend its bone, the <b>blue</b> one to move the whole character. Each pose becomes a key at the playhead.' : 'Drag joints to where they belong inside the model (knees in the knees…). The posed copy follows.'}</p>`;
+      h += `<div class="sub-h">Motion capture</div><button class="action primary" id="pupMocap" style="width:100%" title="Film yourself for 5 seconds with the camera: the motion goes on this character">🎥 Motion capture (camera, 5 s)</button>`;
       h += `<div class="sub-h">Animations</div><div class="pup-lib">${libFor(o).map((a) => `<button class="action sm" data-lib="${a.id}">${esc(a.name)}</button>`).join('')}</div>`;
       const mine = myList().filter((a) => a.rig === o.skel.rig);
       if (mine.length) h += `<div class="sub-h">My animations</div><div class="pup-lib">${mine.map((a, i) => `<span class="pup-my"><button class="action sm" data-my="${i}">${esc(a.name)}</button><button class="mini" data-mydel="${i}" title="Delete">×</button></span>`).join('')}</div>`;
@@ -662,6 +664,8 @@ const PUP = (() => {
       <button class="action primary" id="pupExport" style="width:100%;margin-top:6px" ${P.exporting ? 'disabled' : ''}>${P.exporting ? 'Exporting…' : `Export MP4 (${P.dur.toFixed(1)} s)`}</button>
       <div class="pup-prog" id="pupProg" hidden><i></i></div>
       <p class="hint">The video shows what's inside the camera frame, from the current view, at 30 frames a second.</p>
+      <div class="sub-h">Game Studio</div>
+      <button class="action" id="pupGame" style="width:100%" ${o && host && host.toGame ? '' : 'disabled'} title="Use this character (with its skeleton and animations) in a game">🎮 Send to Game Studio</button>
       <button class="action" id="pupBack" style="width:100%;margin-top:8px">← Back to sculpting</button>`;
     sec.innerHTML = h;
     for (let i = 0; i < 3; i++) for (const w of ['Move', 'Turn']) {
@@ -685,6 +689,8 @@ const PUP = (() => {
     const fc = $('#pupFloorCol'); if (fc) fc.oninput = () => { s.floorColor = fc.value; floorMat.color.set(fc.value); req(); };
     $('#pupFrameChk').onchange = (e) => { s.frame = e.target.checked; layoutSet(); };
     sec.querySelectorAll('[data-res]').forEach((b) => b.onclick = () => { P.res = +b.dataset.res; renderPanel(); });
+    const mcb = $('#pupMocap'); if (mcb) mcb.onclick = () => mcOpen();
+    const gmb = $('#pupGame'); if (gmb) gmb.onclick = () => { if (sel && host && host.toGame) host.toGame([gameAsset(sel)]); };
     $('#pupExport').onclick = () => exportVideo();
     $('#pupBack').onclick = () => leave();
   }
@@ -771,6 +777,313 @@ const PUP = (() => {
     return { bytes: new Uint8Array(await new Blob(parts).arrayBuffer()), ext: type.startsWith('video/mp4') ? 'mp4' : 'webm' };
   }
 
+  // ---------------------------------------------------------------- motion capture (webcam, 5 seconds)
+  // The camera picture goes to the pose model (MoveNet, built into JumpStart 3D, so it works
+  // offline): 17 body points per frame. Those become a rig (a stick figure) you can play back,
+  // then the rig's motion is put on the character's skeleton as keys (a Person skeleton is added
+  // first if it has none). A video file can be used instead of the camera.
+  const MC = { el: null, stream: null, video: null, frames: [], state: 'idle', dur: 5, mirror: false, travel: true, raf: 0, t0: 0, src: 'camera', fps: 0 };
+  const KPN = ['nose', 'eyeL', 'eyeR', 'earL', 'earR', 'shL', 'shR', 'elL', 'elR', 'wrL', 'wrR', 'hipL', 'hipR', 'knL', 'knR', 'anL', 'anR'];
+  const KI = Object.fromEntries(KPN.map((n, i) => [n, i]));
+  const RIG_LINES = [['shL', 'shR'], ['hipL', 'hipR'], ['shL', 'hipL'], ['shR', 'hipR'], ['shL', 'elL'], ['elL', 'wrL'], ['shR', 'elR'], ['elR', 'wrR'], ['hipL', 'knL'], ['knL', 'anL'], ['hipR', 'knR'], ['knR', 'anR'], ['nose', 'eyeL'], ['nose', 'eyeR'], ['eyeL', 'earL'], ['eyeR', 'earR']];
+  const poseApi = () => (host && host.pose) || null;
+  const grab = document.createElement('canvas'); grab.width = grab.height = 192;
+  const gctx = grab.getContext('2d', { willReadFrequently: true });
+  // the middle square of the picture (the model wants a square)
+  function sq(v) { const w = v.videoWidth || v.width, h = v.videoHeight || v.height, s = Math.min(w, h); return { sx: (w - s) / 2, sy: (h - s) / 2, s }; }
+  async function detectNow(v) {
+    const r = sq(v); if (!r.s) return null;
+    gctx.drawImage(v, r.sx, r.sy, r.s, r.s, 0, 0, 192, 192);
+    return poseApi().detect(gctx.getImageData(0, 0, 192, 192));
+  }
+  function mcUI() {
+    if (MC.el) return MC.el;
+    const d = document.createElement('div'); d.id = 'mocap';
+    d.innerHTML = `<div class="mc-box" role="dialog" aria-label="Motion capture">
+      <div class="mc-head"><b>Motion capture</b><span id="mcFor"></span><button class="mini" id="mcX" title="Close">×</button></div>
+      <div class="mc-stage"><video id="mcVid" playsinline muted></video><canvas id="mcCan" width="480" height="480"></canvas><div id="mcCount"></div></div>
+      <div class="mc-bar"><i id="mcBar"></i></div>
+      <p class="hint" id="mcMsg">Stand back so the camera sees you from head to feet, then press Record. You get 3 seconds to get ready, then 5 seconds of moving.</p>
+      <div class="mc-opts"><label class="check"><input type="checkbox" id="mcMirror">Mirror (my right hand moves the hand on the same side of the screen)</label>
+      <label class="check"><input type="checkbox" id="mcTravel" checked>Move around and jump (not only in place)</label>
+      <label>Length <select id="mcLen"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="8">8 s</option><option value="10">10 s</option></select></label></div>
+      <div class="acts mc-acts"><button class="action" id="mcCam">Start camera</button><button class="action" id="mcFile">Use a video file…</button><button class="action primary" id="mcRec" disabled>● Record</button><button class="action" id="mcRetake" hidden>Retake</button><button class="action primary" id="mcApply" hidden>Put it on the character</button></div>
+    </div>`;
+    document.body.append(d); MC.el = d;
+    const st = document.createElement('style');
+    st.textContent = `#mocap{position:fixed;inset:0;padding-top:20px;background:rgba(0,0,0,.55);z-index:500;display:flex;align-items:center;justify-content:center}
+#mocap[hidden]{display:none}.mc-box{background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:12px;width:min(560px,96vw);max-height:96vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.mc-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}.mc-head b{font-size:15px}.mc-head span{flex:1;opacity:.7}
+.mc-stage{position:relative;width:min(100%,50vh);margin:0 auto;aspect-ratio:1;background:#000;border-radius:8px;overflow:hidden}
+.mc-stage video,.mc-stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mc-stage.mir video,.mc-stage.mir canvas{transform:scaleX(-1)}
+#mcCount{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:96px;font-weight:800;color:#fff;text-shadow:0 4px 18px #000;pointer-events:none}
+.mc-bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0;overflow:hidden}.mc-bar i{display:block;height:100%;width:0;background:var(--accent)}
+.mc-opts{display:flex;flex-direction:column;gap:4px;margin:6px 0}.mc-acts{display:flex;flex-wrap:wrap;gap:6px}.mc-acts .action{flex:1 1 auto}`;
+    document.head.append(st);
+    MC.video = d.querySelector('#mcVid');
+    d.querySelector('#mcX').onclick = () => mcClose();
+    d.querySelector('#mcCam').onclick = () => mcCamera();
+    d.querySelector('#mcFile').onclick = () => mcFile();
+    d.querySelector('#mcRec').onclick = () => mcRecord();
+    d.querySelector('#mcRetake').onclick = () => { MC.frames = []; MC.state = 'live'; mcButtons(); mcMsg('Press Record when ready.'); };
+    d.querySelector('#mcApply').onclick = () => mcApply();
+    d.querySelector('#mcMirror').onchange = (e) => { MC.mirror = e.target.checked; d.querySelector('.mc-stage').classList.toggle('mir', MC.mirror && MC.src === 'camera'); };
+    d.querySelector('#mcTravel').onchange = (e) => { MC.travel = e.target.checked; };
+    d.querySelector('#mcLen').onchange = (e) => { MC.dur = +e.target.value; };
+    d.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') mcClose(); });
+    return d;
+  }
+  const mcMsg = (m) => { const e = MC.el && MC.el.querySelector('#mcMsg'); if (e) e.textContent = m; };
+  function mcButtons() {
+    const q = (s) => MC.el.querySelector(s), s = MC.state;
+    q('#mcRec').disabled = !(s === 'live');
+    q('#mcRec').hidden = s === 'done';
+    q('#mcRetake').hidden = s !== 'done';
+    q('#mcApply').hidden = s !== 'done';
+    q('#mcCam').disabled = s === 'count' || s === 'rec' || s === 'loading';
+    q('#mcFile').disabled = s === 'count' || s === 'rec' || s === 'loading';
+  }
+  async function mcOpen() {
+    const o = sel; if (!o) { toast('Select the character to animate first', true); return; }
+    if (!poseApi()) { toast('Motion capture works inside JumpStart 3D (it brings the pose model)', true); return; }
+    mcUI(); MC.el.hidden = false; MC.frames = []; MC.state = 'loading'; mcButtons();
+    MC.el.querySelector('#mcFor').textContent = 'for ' + o.name;
+    mcMsg('Loading the pose model (built in, works offline)…');
+    try { await poseApi().load((m) => mcMsg(m)); MC.state = 'idle'; mcMsg('Start the camera (or use a video file). Stand back so it sees you from head to feet.'); }
+    catch (e) { MC.state = 'idle'; mcMsg("The pose model couldn't start in this browser: " + (e.message || e)); }
+    mcButtons();
+  }
+  function mcStop() {
+    cancelAnimationFrame(MC.raf); MC.raf = 0;
+    if (MC.stream) { MC.stream.getTracks().forEach((t) => t.stop()); MC.stream = null; }
+    if (MC.video) { MC.video.pause(); MC.video.srcObject = null; if (MC.video._url) { URL.revokeObjectURL(MC.video._url); MC.video._url = null; } MC.video.removeAttribute('src'); }
+  }
+  function mcClose() { mcStop(); MC.state = 'idle'; if (MC.el) MC.el.hidden = true; }
+  async function mcCamera() {
+    mcStop(); MC.src = 'camera';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { mcMsg('This browser has no camera access here. Use a video file instead.'); return; }
+    try { MC.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false }); }
+    catch (e) { mcMsg("Couldn't open the camera (" + (e.name || e.message || e) + '). Allow camera access, or use a video file.'); return; }
+    MC.video.srcObject = MC.stream; await MC.video.play().catch(() => {});
+    MC.el.querySelector('.mc-stage').classList.toggle('mir', MC.mirror);
+    MC.state = 'live'; mcButtons(); mcMsg('Camera on. Check the yellow rig follows you, then press Record.'); mcLoop();
+  }
+  function mcFile() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'video/*';
+    inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return;
+      mcStop(); MC.src = 'file';
+      MC.video._url = URL.createObjectURL(f); MC.video.src = MC.video._url; MC.video.loop = false;
+      MC.el.querySelector('.mc-stage').classList.remove('mir');
+      await new Promise((r) => { MC.video.onloadeddata = r; MC.video.onerror = r; });
+      MC.state = 'live'; mcButtons(); mcMsg(`Video loaded (${(MC.video.duration || 0).toFixed(1)} s). Record captures from the start of it.`); mcLoop();
+    };
+    inp.click();
+  }
+  // live view: the rig drawn over the picture
+  function mcLoop() {
+    cancelAnimationFrame(MC.raf);
+    let busy = false;
+    const step = async () => {
+      MC.raf = requestAnimationFrame(step);
+      if (busy || MC.state === 'done') return;
+      const v = MC.video; if (!v || v.readyState < 2) return;
+      busy = true;
+      try {
+        const kp = await detectNow(v);
+        if (kp && MC.state === 'rec') {
+          const t = MC.src === 'file' ? v.currentTime : (performance.now() - MC.t0) / 1000;
+          if (t <= MC.dur + 0.01) MC.frames.push({ t, kp });
+          const bar = MC.el.querySelector('#mcBar'); bar.style.width = Math.min(100, (t / MC.dur) * 100) + '%';
+          if (t >= MC.dur || (MC.src === 'file' && v.ended)) mcFinish();
+        }
+        if (kp && MC.state !== 'done') drawRig(kp, true);
+      } catch (e) { mcMsg('Pose error: ' + (e.message || e)); }
+      busy = false;
+    };
+    MC.raf = requestAnimationFrame(step);
+  }
+  function drawRig(kp, live) {
+    const c = MC.el.querySelector('#mcCan'), g = c.getContext('2d'), W = c.width;
+    g.clearRect(0, 0, W, W);
+    if (!live) { g.fillStyle = '#10141a'; g.fillRect(0, 0, W, W); }
+    g.lineWidth = 5; g.lineCap = 'round';
+    for (const [a, b] of RIG_LINES) {
+      const p = kp[KI[a]], q = kp[KI[b]]; if (p.s < 0.25 || q.s < 0.25) continue;
+      g.strokeStyle = a.endsWith('L') || b.endsWith('L') ? '#ffc23d' : a.endsWith('R') || b.endsWith('R') ? '#3dd6ff' : '#ffffff';
+      g.beginPath(); g.moveTo(p.x * W, p.y * W); g.lineTo(q.x * W, q.y * W); g.stroke();
+    }
+    g.fillStyle = '#ff5a36';
+    for (const p of kp) if (p.s >= 0.25) { g.beginPath(); g.arc(p.x * W, p.y * W, 5, 0, Math.PI * 2); g.fill(); }
+  }
+  async function mcRecord() {
+    if (MC.state !== 'live') return;
+    MC.frames = [];
+    if (MC.src === 'file') { MC.video.currentTime = 0; await MC.video.play().catch(() => {}); MC.state = 'rec'; MC.t0 = performance.now(); mcButtons(); mcMsg('Capturing from the video…'); return; }
+    MC.state = 'count'; mcButtons();
+    const cnt = MC.el.querySelector('#mcCount');
+    for (let i = 3; i > 0; i--) { cnt.textContent = i; mcMsg('Get ready…'); await new Promise((r) => setTimeout(r, 1000)); if (MC.state !== 'count') { cnt.textContent = ''; return; } }
+    cnt.textContent = ''; MC.state = 'rec'; MC.t0 = performance.now(); mcButtons(); mcMsg(`Recording ${MC.dur} seconds: move!`);
+  }
+  function mcFinish() {
+    mcUI(); MC.state = 'done'; mcButtons();
+    if (MC.src === 'file') MC.video.pause();
+    const good = MC.frames.filter((f) => f.kp[KI.hipL].s > 0.2 && f.kp[KI.shL].s > 0.2).length;
+    MC.fps = MC.frames.length / Math.max(0.1, MC.dur);
+    if (good < 3) { mcMsg("Couldn't see a person well enough. Stand further back in good light, then Retake."); MC.el.querySelector('#mcApply').hidden = true; return; }
+    mcMsg(`Captured ${MC.frames.length} frames (${MC.fps.toFixed(0)} a second). This is the rig it made: put it on the character, or Retake.`);
+    // play the captured rig back in a loop
+    cancelAnimationFrame(MC.raf);
+    const F = smoothFrames(MC.frames), t0 = performance.now();
+    const step = () => {
+      MC.raf = requestAnimationFrame(step);
+      const t = ((performance.now() - t0) / 1000) % MC.dur;
+      drawRig(sampleFrames(F, t), false);
+    };
+    MC.raf = requestAnimationFrame(step);
+  }
+  // fill points the model wasn't sure about from the frames around them, then smooth a little
+  function smoothFrames(frames) {
+    const n = frames.length, out = frames.map((f) => ({ t: f.t, kp: f.kp.map((p) => ({ ...p })) }));
+    for (let k = 0; k < 17; k++) {
+      let last = null;
+      for (let i = 0; i < n; i++) { const p = out[i].kp[k]; if (p.s >= 0.25) last = p; else if (last) Object.assign(p, { x: last.x, y: last.y }); }
+      let next = null;
+      for (let i = n - 1; i >= 0; i--) { const p = out[i].kp[k], f = frames[i].kp[k]; if (f.s >= 0.25) next = f; else if (next && !out.slice(0, i).some((q) => q.kp[k].s >= 0.25)) Object.assign(p, { x: next.x, y: next.y }); }
+    }
+    const sm = out.map((f, i) => ({ t: f.t, kp: f.kp.map((p, k) => {
+      let sx = 0, sy = 0, sw = 0;
+      for (let j = -2; j <= 2; j++) { const q = out[i + j]; if (!q) continue; const w = [0.1, 0.22, 0.36, 0.22, 0.1][j + 2]; sx += q.kp[k].x * w; sy += q.kp[k].y * w; sw += w; }
+      return { x: sx / sw, y: sy / sw, s: Math.max(...[-1, 0, 1].map((j) => (frames[i + j] ? frames[i + j].kp[k].s : 0))) };
+    }) }));
+    return sm;
+  }
+  function sampleFrames(F, t) {
+    if (!F.length) return [];
+    if (t <= F[0].t) return F[0].kp;
+    for (let i = 1; i < F.length; i++) if (F[i].t >= t) {
+      const a = F[i - 1], b = F[i], u = (t - a.t) / Math.max(1e-6, b.t - a.t);
+      return a.kp.map((p, k) => ({ x: p.x + (b.kp[k].x - p.x) * u, y: p.y + (b.kp[k].y - p.y) * u, s: Math.min(p.s, b.kp[k].s) }));
+    }
+    return F[F.length - 1].kp;
+  }
+  // the captured rig -> keys on the character's skeleton
+  function retarget(o, frames, opt) {
+    const F = smoothFrames(frames), dur = opt.dur, fps = 15, n = Math.max(2, Math.round(dur * fps) + 1);
+    const B = o.skel.bones, bi = new Map(B.map((b, i) => [b.name, i]));
+    const rest = (nm) => { const b = B[bi.get(nm)]; return b ? new V3(b.tail[0] - b.head[0], b.tail[1] - b.head[1], b.tail[2] - b.head[2]).normalize() : new V3(0, 1, 0); };
+    // the person's points in the character's space: x across (their left is +X), y up
+    const sx = opt.mirror ? -1 : 1;
+    const swap = (nm) => (opt.mirror ? nm.replace(/L$/, '#').replace(/R$/, 'L').replace(/#$/, 'R') : nm);
+    const P2 = (kp, nm) => { const p = kp[KI[swap(nm)]]; return new V3((p.x - 0.5) * sx, 0.5 - p.y, 0); };
+    // how tall the person is in the picture (for moving around), and each limb's longest 2D length
+    const segs = { upperArm: ['sh', 'el'], lowerArm: ['el', 'wr'], upperLeg: ['hip', 'kn'], lowerLeg: ['kn', 'an'] };
+    const maxLen = {};
+    const hts = [];
+    for (const f of F) {
+      for (const side of ['L', 'R']) for (const [k, [a, b]] of Object.entries(segs)) { const l = P2(f.kp, a + side).distanceTo(P2(f.kp, b + side)); const key = k + side; maxLen[key] = Math.max(maxLen[key] || 0, l); }
+      const sh = P2(f.kp, 'shL').add(P2(f.kp, 'shR')).multiplyScalar(0.5), hp = P2(f.kp, 'hipL').add(P2(f.kp, 'hipR')).multiplyScalar(0.5);
+      hts.push(sh.distanceTo(hp) * 3.4);
+    }
+    hts.sort((a, b) => a - b);
+    const personH = hts[hts.length >> 1] || 0.5, k = height(o) / personH;
+    const midHip = (kp) => P2(kp, 'hipL').add(P2(kp, 'hipR')).multiplyScalar(0.5);
+    const hip0 = midHip(sampleFrames(F, 0));
+    // a limb's direction, with the depth guessed from how much shorter it looks than its longest
+    const dir = (kp, a, b, key, sgn) => {
+      const d = P2(kp, b).sub(P2(kp, a)), l = d.length(), L = maxLen[key] || l;
+      d.z = sgn * Math.sqrt(Math.max(0, L * L - l * l)) * 0.85;
+      return d.lengthSq() > 1e-10 ? d.normalize() : null;
+    };
+    const frameQ = (xAxis, yAxis) => {
+      const x = xAxis.clone().normalize(), y = yAxis.clone().sub(x.clone().multiplyScalar(yAxis.dot(x))).normalize(), z = new V3().crossVectors(x, y);
+      return new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+    };
+    const keys = [];
+    for (let i = 0; i < n; i++) {
+      const t = Math.min(dur, i / fps), kp = sampleFrames(F, t);
+      const W = {};
+      const shM = P2(kp, 'shL').add(P2(kp, 'shR')).multiplyScalar(0.5), hpM = midHip(kp), up = shM.clone().sub(hpM);
+      W.hips = frameQ(P2(kp, 'hipL').sub(P2(kp, 'hipR')), up);
+      W.spine = W.hips.clone();
+      W.chest = frameQ(P2(kp, 'shL').sub(P2(kp, 'shR')), up);
+      // child bones: the parent's turn, then the least extra turn that points the bone the right way
+      const aim = (nm, parentW, d) => { if (!d || !bi.has(nm)) return parentW.clone(); const d0 = rest(nm).applyQuaternion(parentW); return new Q().setFromUnitVectors(d0, d).multiply(parentW); };
+      const ears = kp[KI.earL].s > 0.3 && kp[KI.earR].s > 0.3 ? P2(kp, 'earL').add(P2(kp, 'earR')).multiplyScalar(0.5) : P2(kp, 'nose');
+      W.neck = aim('neck', W.chest, ears.clone().sub(shM).normalize());
+      W.head = W.neck.clone();
+      for (const s of ['L', 'R']) {
+        W['shoulder.' + s] = W.chest.clone();
+        W['upperArm.' + s] = aim('upperArm.' + s, W['shoulder.' + s], dir(kp, 'sh' + s, 'el' + s, 'upperArm' + s, 1));
+        W['lowerArm.' + s] = aim('lowerArm.' + s, W['upperArm.' + s], dir(kp, 'el' + s, 'wr' + s, 'lowerArm' + s, 1));
+        W['hand.' + s] = W['lowerArm.' + s].clone();
+        W['upperLeg.' + s] = aim('upperLeg.' + s, W.hips, dir(kp, 'hip' + s, 'kn' + s, 'upperLeg' + s, 1));
+        W['lowerLeg.' + s] = aim('lowerLeg.' + s, W['upperLeg.' + s], dir(kp, 'kn' + s, 'an' + s, 'lowerLeg' + s, -1));
+        W['foot.' + s] = W['lowerLeg.' + s].clone();
+      }
+      const q = {};
+      for (const b of B) {
+        const w = W[b.name]; if (!w) continue;
+        const pw = b.parent != null && W[b.parent] ? W[b.parent] : null;
+        const lq = pw ? pw.clone().invert().multiply(w) : w.clone();
+        q[b.name] = [lq.x, lq.y, lq.z, lq.w].map((v) => +v.toFixed(5));
+      }
+      const off = hpM.clone().sub(hip0).multiplyScalar(k);
+      const root = opt.travel ? [+off.x.toFixed(4), +off.y.toFixed(4), 0] : [0, 0, 0];
+      keys.push({ t: Math.round(t * P.fps) / P.fps, ease: false, q, root });
+    }
+    return keys;
+  }
+  function mcApply() {
+    const o = sel; if (!o || !MC.frames.length) return;
+    if (!o.skel || o.skel.rig !== 'humanoid' || o.skel.motion) addSkeleton(o, 'humanoid');
+    else pushUndo();
+    const keys = retarget(o, MC.frames, { dur: MC.dur, mirror: MC.mirror, travel: MC.travel });
+    o.anim = { keys, dur: MC.dur, mocap: true };
+    P.dur = MC.dur; for (const x of rigged()) if (x.anim) x.anim.dur = P.dur;
+    bump(o); o._w = null;
+    mcClose(); P.tool = 'pose';
+    seek(0); renderPanel(); renderTimeline(); markers(); play(true);
+    toast(`Motion capture on ${o.name}: ${keys.length} keys over ${MC.dur} s. Save it to My animations to use it again.`);
+  }
+
+  // ---------------------------------------------------------------- Game Studio hand-off
+  // a sculpt as a game asset: its mesh (in its own space), colors, and when it has a skeleton the
+  // bones, skin weights and animation clips (the ready-made ones for its kind of skeleton, its own
+  // keys, e.g. a motion capture, and the ones saved in My animations)
+  function bakeClip(o, a) {
+    const H = height(o), names = o.skel.bones.map((b) => b.name), rootName = o.skel.bones.find((b) => b.parent == null)?.name, keys = [];
+    const toKey = (t, f, ease) => {
+      const q = {}; let root = [0, 0, 0];
+      for (const [k, v] of Object.entries(f)) {
+        if (k === 'root') root = [v[0] * H, v[1] * H, v[2] * H];
+        else if (k === '_rootSpin') { if (rootName) { const qq = eq(0, v, 0); q[rootName] = [qq.x, qq.y, qq.z, qq.w]; } }
+        else if (names.includes(k)) { const qq = eq(v[0], v[1], v[2]); q[k] = [qq.x, qq.y, qq.z, qq.w]; }
+      }
+      keys.push({ t: +t.toFixed(3), ease, q, root });
+    };
+    const len = a.cycle ? a.cycle * Math.max(1, Math.round(a.len / a.cycle)) : a.len;
+    if (a.keys) for (const [t, f, r] of a.keys) toKey(t, { ...f, root: r }, true);
+    else { const n = Math.max(2, Math.round(len * 12)); for (let i = 0; i <= n; i++) { const t = (i / n) * len; toKey(t, a.f(t, names), false); } }
+    return { name: a.name, id: a.id, dur: len, keys, loop: !!a.cycle || ['idle', 'dance', 'wiggle', 'float', 'flap', 'swim', 'wag', 'look'].includes(a.id) };
+  }
+  function gameAsset(o) {
+    const g = o.mesh.geometry, c = g.attributes.color;
+    o.mesh.updateMatrixWorld(true);
+    const a = { name: o.name, pos: Array.from(o.pos, (v) => +v.toFixed(4)), idx: Array.from(o.idx), col: c ? Array.from(c.array, (v) => +v.toFixed(3)) : null,
+      color: o.mesh.material && o.mesh.material.color ? '#' + o.mesh.material.color.getHexString() : '#c8b8a8', matrix: o.mesh.matrixWorld.elements.slice() };
+    if (o.skel && o.skel.bones && o.skel.bones.length && !o.skel.motion) {
+      const w = weights(o);
+      a.skel = { rig: o.skel.rig, bones: o.skel.bones.map((b) => ({ name: b.name, parent: b.parent, head: b.head, tail: b.tail })) };
+      a.bi = Array.from(w.bi); a.bw = Array.from(w.bw, (v) => +v.toFixed(3));
+      a.clips = libFor(o).map((x) => bakeClip(o, x));
+      if (o.anim && o.anim.keys && o.anim.keys.length > 1) a.clips.unshift({ name: o.anim.mocap ? 'Motion capture' : 'My animation', id: o.anim.mocap ? 'mocap' : 'mine', dur: o.anim.dur || P.dur, keys: JSON.parse(JSON.stringify(o.anim.keys)), loop: true });
+      for (const m of myList().filter((x) => x.rig === o.skel.rig)) a.clips.push({ name: m.name, id: 'my:' + m.name, dur: m.anim.dur || 4, keys: m.anim.keys, loop: true });
+    }
+    return a;
+  }
+
   // ---------------------------------------------------------------- saving with the sculpt
   const data = (o) => (o.skel ? { skel: { rig: o.skel.rig, motion: o.skel.motion || undefined, ver: o.skel.ver || 1, k: o.skel.k, parts: o.skel.parts || undefined, bones: o.skel.bones.map((b) => ({ name: b.name, parent: b.parent, head: b.head, tail: b.tail })) }, anim: o.anim ? { dur: o.anim.dur || P.dur, keys: o.anim.keys } : null } : null);
   function adopt(o, d) { if (!d || !d.skel) return; o.skel = JSON.parse(JSON.stringify(d.skel)); o.skel.ver = o.skel.ver || 1; o.anim = d.anim ? JSON.parse(JSON.stringify(d.anim)) : { keys: [] }; o._w = null; }
@@ -782,9 +1095,14 @@ const PUP = (() => {
   btn.onclick = () => (P.on ? leave() : enter());
   const fb = $('#frameBtn'); if (fb) fb.before(btn);
 
-  return { P, enter, leave, frame, down, move, up, hover, key, data, adopt, seek, play, setKey, applyLib, addSkeleton, skin, solve, LIB, renderPanel, renderTimeline, get on() { return P.on; }, exportVideo, poseAt };
+  return { P, enter, leave, frame, down, move, up, hover, key, data, adopt, seek, play, setKey, applyLib, addSkeleton, skin, solve, LIB, renderPanel, renderTimeline, get on() { return P.on; }, exportVideo, poseAt, weights, gameAsset, mcOpen, retarget, MC, mcApply, mcFinish };
 })();
 
+// ---- Game Studio: JumpStart 3D asks for the sculpts (selected one first, or all that are shown)
+window.__chiselGame = (which) => {
+  const list = which === 'selected' && sel ? [sel] : objects.filter((o) => o.visible && o.idx && o.idx.length);
+  return list.map((o) => PUP.gameAsset(o));
+};
 // ---- History: every sculpting step, on a strip under the view; click a dot to go back to it
 const HIST = (() => {
   const el = document.createElement('div'); el.id = 'hist'; view.append(el);

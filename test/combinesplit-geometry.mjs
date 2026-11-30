@@ -231,8 +231,10 @@ test("real kernel: Ungroup after a film was dropped works, and editing the cutte
   const h = await mk();
   try {
     await h.commitCombine(h.app, doc => h.groupBodiesInDoc(doc, doc.bodies.map(b => b.id)), "Group");
+    // since 3.0.6.13 J.Siwek's kernel drops a paper-thin film itself (sheet removal), so the group may need no "keep one piece" step at all
     const mod = h.store.doc.bodies[0].node.mods[0];
-    assert.equal(mod.t, "keeppiece"); assert.equal(mod.sole, true);
+    if (mod) { assert.equal(mod.t, "keeppiece"); assert.equal(mod.sole, true); }
+    assert.equal(h.results()[0].solidCount, 1);
     // the cutter now sits on the floor: no film, one solid; the sole selector passes it through
     h.store.update(doc => { doc.bodies[0].node.children.find(c => c.hole).m[14] = 0; }, "Move cutter");
     assert.deepEqual(volumes(h.results()), [7200]);

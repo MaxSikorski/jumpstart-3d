@@ -10,11 +10,14 @@ import FONTS_MORE from "./fonts_more.js"; // text, not a module: tools/helper-fi
 import FLOORPLAN from "./floorplan.html";
 import NEON from "./neon.html";
 import LAYERSCAPE from "./layerscape.html";
+import POSE_MODEL from "./pose_model.txt";
+import TFJS from "./tfjs_esm.txt";
+import GAME_PLAYER from "./gameplayer.bundle.txt";
 import { embedActive } from "./embedmode.js";
 import { withFonts } from "./helperfonts.js";
 
 // "" in the site build (build.mjs empties these imports), the whole text in the single file
-const INLINE = { "chisel.html": CHISEL, "flexigen.html": FLEXIGEN, "meshstep.html": MESHSTEP, "helper-three.html": THREE, "fonts_more.js": FONTS_MORE, "floorplan.html": FLOORPLAN, "neon.html": NEON, "layerscape.html": LAYERSCAPE };
+const INLINE = { "chisel.html": CHISEL, "flexigen.html": FLEXIGEN, "meshstep.html": MESHSTEP, "helper-three.html": THREE, "fonts_more.js": FONTS_MORE, "floorplan.html": FLOORPLAN, "neon.html": NEON, "layerscape.html": LAYERSCAPE, "pose_model.txt": POSE_MODEL, "tfjs_esm.txt": TFJS, "gameplayer.bundle.txt": GAME_PLAYER };
 const STAMP = /^js3d-build:([0-9a-f]+)\n/; // the first line of every file in helpers/ (build.mjs): which build wrote it
 const loaded = new Map();
 
