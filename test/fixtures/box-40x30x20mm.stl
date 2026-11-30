@@ -1,0 +1,86 @@
+solid box-40x30x20mm
+ facet normal 0 0 0
+  outer loop
+   vertex 0 0 0
+   vertex 40 30 0
+   vertex 40 0 0
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 0 0
+   vertex 0 30 0
+   vertex 40 30 0
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 0 20
+   vertex 40 0 20
+   vertex 40 30 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 0 20
+   vertex 40 30 20
+   vertex 0 30 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 0 0
+   vertex 40 0 0
+   vertex 40 0 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 0 0
+   vertex 40 0 20
+   vertex 0 0 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 40 0 0
+   vertex 40 30 0
+   vertex 40 30 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 40 0 0
+   vertex 40 30 20
+   vertex 40 0 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 40 30 0
+   vertex 0 30 0
+   vertex 0 30 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 40 30 0
+   vertex 0 30 20
+   vertex 40 30 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 30 0
+   vertex 0 0 0
+   vertex 0 0 20
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 30 0
+   vertex 0 0 20
+   vertex 0 30 20
+  endloop
+ endfacet
+endsolid box-40x30x20mm

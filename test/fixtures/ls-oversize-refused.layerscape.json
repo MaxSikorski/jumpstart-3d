@@ -1,0 +1,23 @@
+{
+ "app": "layerscape",
+ "version": 1,
+ "name": "LS oversize (should be refused)",
+ "W": 20000,
+ "H": 20000,
+ "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mM4ERDwH4QZYAwAVUQJnRIh49EAAAAASUVORK5CYII=",
+ "owner": "-1:400000000",
+ "nextId": 2,
+ "horizon": 0.6,
+ "pieces": [
+  {
+   "id": 1,
+   "name": "Piece",
+   "type": "standee",
+   "color": "#c08a4a",
+   "auto": true,
+   "depth": 0.5,
+   "flatBase": true,
+   "scale": 1
+  }
+ ]
+}

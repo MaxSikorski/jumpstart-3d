@@ -28,6 +28,9 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 | `embed.test.mjs` | Embed origin, channel and scratch history checks |
 | `embed.spec.mjs` | Browser iframe and activation checks |
 | `safeurl.test.mjs` | Allowed raster data, rejected addresses and kinds, document cleanup |
+| `meshrepair.test.mjs` | Open-box repair dimensions, surface area, triangle count and import confirmation versus a closed box |
+| `gptreview40.spec.mjs` | Open-top STL asks first with a sized repair note, closed box imports at once, Simple Find a tool ranking, OBJ export and re-import keep 20 mm |
+| `lsguard-kit.test.mjs` | Layerscape review fixtures covering crafted piece IDs, external addresses and oversized projects |
 | `mediasrc.spec.mjs` | Both builds: no project URL requests through load or direct use; embedded pictures still display |
 
 ## How CI runs it

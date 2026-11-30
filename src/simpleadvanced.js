@@ -278,14 +278,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
     const step = ['ArrowRight','ArrowDown'].includes(e.key) ? 1 : -1;
     buttons[(buttons.indexOf(e.target.closest('button')) + step + buttons.length) % buttons.length]?.focus();
   });
-  more.addEventListener('keydown', e => {
-    if (e.target.id !== 'simple-find' || e.key !== 'Enter' || !active()) return;
-    const q = e.target.value.trim().toLowerCase();
-    const buttons = [...more.querySelectorAll('button[data-for]')].filter(b => !b.disabled && b.getClientRects().length);
-    const label = b => b.textContent.trim().toLowerCase();
-    const best = buttons.find(b => label(b) === q) || buttons.find(b => label(b).startsWith(q)) || buttons.find(b => label(b).includes(q)) || buttons.find(b => b.title.toLowerCase().includes(q));
-    if (best) { e.preventDefault(); e.stopPropagation(); best.click(); }
-  }, true);
+  // jumpstart-3d: the shared More panel ranks visible tools and handles Enter in both modes.
   more.addEventListener('click', e => {
     const b = e.target.closest('button[data-for="sk-rect"][data-via="sk-rect-more"]');
     if (!b) return;

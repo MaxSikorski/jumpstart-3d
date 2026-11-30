@@ -31,6 +31,7 @@ import { initSimulate } from "./simulate.js";
 import { readMeshFile, simplify, packMesh, meshBounds, toB64, contentId, MESH_LIMIT } from "./meshimport.js";
 import { previewWorldBox } from "./meshpreview.js"; // jumpstart-3d: import preview
 import { importsAtOnce, showImportToast } from "./importtoast.js"; // jumpstart-3d: import units
+import { holesText } from "./meshimport.js"; // jumpstart-3d: import repair
 import { readLayerscape, addMeshBodies } from "./lsimport.js";
 import { initMeasure } from "./measure.js";
 import { commitCombine, hasLaterKeepPiece } from "./combinesplit.js"; // jumpstart-3d: separate Combine pieces
@@ -3839,7 +3840,7 @@ export function initAdvanced(app) {
     if (rep.flipped) fixes.push(`turned ${rep.flipped.toLocaleString()} inside-out triangle${rep.flipped > 1 ? "s" : ""} the right way`);
     if (rep.dupes) fixes.push(`removed ${rep.dupes.toLocaleString()} duplicate triangle${rep.dupes > 1 ? "s" : ""}`);
     if (rep.degenerate) fixes.push(`removed ${rep.degenerate.toLocaleString()} squashed triangle${rep.degenerate > 1 ? "s" : ""}`);
-    if (rep.filled) fixes.push(`closed ${rep.filled} small hole${rep.filled > 1 ? "s" : ""}`);
+    if (rep.filled) fixes.push(holesText(rep, st.unit)); // jumpstart-3d: import repair. the size of what was closed, in the units the dialog starts on, not "small hole"
     const def = {
       title: "Import " + (info.format || "STL"),
       valid: () => true,
