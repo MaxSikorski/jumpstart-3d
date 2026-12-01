@@ -19,6 +19,7 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 
 | File | Coverage |
 |---|---|
+| `shapefit.test.mjs` | Box fitting, shell rejection and dense-mesh timing checks |
 | `api-docs.test.mjs` | API manifest, documentation and discovery checks |
 | `api.spec.mjs` | Browser API discovery and state checks |
 | `bridgenode.mjs` | Node harness for the scripting bridge |
