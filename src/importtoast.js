@@ -17,6 +17,7 @@ const TITLES = { mm: "Millimetres", cm: "Centimetres", in: "Inches" };
 
 const CSS = `
 .toast.imp-toast { pointer-events: auto; display: flex; flex-direction: column; gap: 6px; }
+.imp-toast-text { white-space: pre-line; }
 .imp-toast .imp-units { display: flex; align-items: center; gap: 4px; font-size: 11.5px; }
 .imp-toast .imp-units > span { opacity: .8; margin-right: 2px; }
 .imp-toast button { font: inherit; font-size: 11.5px; min-width: 38px; min-height: 26px; padding: 2px 8px; border-radius: 5px; cursor: pointer; border: 1px solid currentColor; background: transparent; color: inherit; }
@@ -86,7 +87,8 @@ export function showImportToast({ app, bodyId, fileName, mesh, ntOrig, info, fra
     if (!bodyNow()) { close(); return; } // undone, deleted or merged into something else: the buttons no longer have a body
     const k = kNow();
     const extras = extrasAt(k);
-    const msg = `Imported ${fileName}: ${size.map((v) => showLen(v * k, 1)).join(" × ")} ${getUnit()}` + (extras.length ? " · " + extras.join(" · ") : "");
+    const tip = ["OBJ", "GLB", "STL"].includes(info.format) && !(info.parts > 1) ? "\nFrom Tinkercad? Export OBJ, and put shapes you want separate in a bundle group first." : "";
+    const msg = `Imported ${fileName}: ${size.map((v) => showLen(v * k, 1)).join(" × ")} ${getUnit()}` + (extras.length ? " · " + extras.join(" · ") : "") + tip;
     if (text.textContent !== msg) text.textContent = msg; // the toast area is a live region: say it again only when it changed
     for (const b of buttons) b.setAttribute("aria-pressed", String(Math.abs(MM_PER[b.dataset.unit] / fileMM - k) < 1e-9));
   }

@@ -618,3 +618,6 @@ separately; no Playwright run was authorized during implementation.
 | `../mcp/test/checkpoint.test.mjs` | Tool arguments, forwarding and matching chat descriptions |
 
 - `mcp/test/proof.test.mjs` exercises the full agent build, inspect and STL export loop through the MCP server.
+
+- `partsimport.test.mjs` (node test): multi-part OBJ, OBJ zip and GLB parsing, hierarchy, units and errors.
+- `partsimport.spec.mjs`: OBJ zip and GLB import in both modes, grouping, undo and picker support.
