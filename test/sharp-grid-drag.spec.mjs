@@ -102,3 +102,21 @@ test("high: orbiting with a right drag and zooming with the wheel keep the resti
   expect(await run(() => window.__app.vp.view.dist), "the view zoomed in").toBeLessThan(view0.dist);
   expectRest(zoom, "high", "while zooming");
 });
+
+test("high: Chisel keeps its resting resolution while you drag in its view", async () => {
+  await run(() => { localStorage.setItem("jumpstart.chisel.intro", "1"); window.__app.setPerf("high", true); });
+  await page.click("#mode-chisel");
+  const frame = await (await page.waitForSelector("#chisel-host iframe")).contentFrame();
+  await frame.waitForSelector('#shapes .chip[data-shape="sphere"]', { timeout: 30_000 });
+  await run(() => window.__app.setPerf("high", true)); // reaches Chisel now its page is open
+  const scale = () => frame.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { const c = document.getElementById("gl"); r(c.width / c.clientWidth); }))));
+  await expect.poll(scale, { timeout: 5000 }).toBeCloseTo(REST.high, 1);
+  const box = await (await frame.$("#gl")).boundingBox();
+  const x = box.x + box.width * 0.2, y = box.y + box.height * 0.3; // away from the shape in the middle
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: "right" });
+  const seen = [];
+  for (let i = 1; i <= 10; i++) { await page.mouse.move(x + i * 8, y + i * 3); seen.push(await scale()); }
+  await page.mouse.up({ button: "right" });
+  for (const s of seen) expect(s, "Chisel canvas pixels per CSS pixel while dragging").toBeCloseTo(REST.high, 1);
+});
