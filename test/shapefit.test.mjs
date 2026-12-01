@@ -297,6 +297,35 @@ test("rejects a 100 mm cylinder with a 120° gap in its middle ring", () => {
   assert.equal(fitShape(mesh), null);
 });
 
+test("rejects a staggered notch in the middle ring of a 1000 mm cylinder", () => {
+  const rings = [0, 14.8, 15, 15.2, 30].map(z => ring(24, 1000, 1000, z));
+  const middle = rings[2];
+  // The −X corner is index 6. Weld it to index 5 and stagger the flanks.
+  middle[6] = middle[5];
+  middle[5][2] -= 0.03;
+  middle[7][2] += 0.03;
+  assert.equal(fitShape(bandedRings(rings)), null);
+});
+
+test("rejects a point inserted into a phased 1000 mm cylinder's middle ring", () => {
+  const mesh = bandedRings([0, 15, 30].map(z => ring(12, 1000, 1000, z, Math.PI / 12)));
+  const inserted = mesh.vertices.length / 3;
+  mesh.vertices.push(500, 0, 15);
+  // The +X edge wraps from the last middle-ring vertex (23) to the first (12).
+  // Preserve each adjacent triangle's winding when splitting the edge.
+  for (let i = 0, end = mesh.triangles.length; i < end; i += 3) {
+    const face = mesh.triangles.slice(i, i + 3);
+    for (let j = 0; j < 3; j++) {
+      const a = face[j], b = face[(j + 1) % 3], c = face[(j + 2) % 3];
+      if ((a === 23 && b === 12) || (a === 12 && b === 23)) {
+        mesh.triangles.splice(i, 3, a, inserted, c);
+        mesh.triangles.push(inserted, b, c);
+      }
+    }
+  }
+  assert.equal(fitShape(mesh), null);
+});
+
 test("rejects the mid-wall groove in a thin 800 mm oval cylinder", () => {
   const rings = [[20, 0], [20, 14.9], [2, 15], [20, 15.1], [20, 30]];
   const mesh = bandedRings(rings.map(([d, z]) => ring(12, 800, d, z)));

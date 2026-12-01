@@ -307,13 +307,22 @@ function prefer(best, fit) {
   return fit && (!best || fit.err < best.err - 1e-9) ? fit : best;
 }
 
+function flatRims(kind, w, d, h) {
+  if (kind === "wedge") {
+    const rim = y => [[-w / 2, y, 0], [w / 2, y, 0], [-w / 2, y, h]];
+    return [rim(-d / 2), rim(d / 2)];
+  }
+  const rim = z => [[-w / 2, -d / 2, z], [w / 2, -d / 2, z], [w / 2, d / 2, z], [-w / 2, d / 2, z]];
+  return [rim(0), rim(h)];
+}
+
 // Box: centered in X/Y, with the base at Z = 0.
 function fitBox(s, axes, tol, corners) {
   const { w: width, d: depth, h: height, origin } = bounds(s, axes);
   const [w, d, h] = [width, depth, height].map(round);
   if (!matchesVolume(s, w * d * h, 0.005)) return null;
-  const errCorners = cornerError(corners, axes, origin, [-d / 2, d / 2].flatMap(y =>
-    [-w / 2, w / 2].flatMap(x => [[x, y, 0], [x, y, h]])));
+  const [base, lid] = flatRims("box", w, d, h);
+  const errCorners = cornerError(corners, axes, origin, [0, 1, 3, 2].flatMap(i => [base[i], lid[i]]));
   if (errCorners > tol) return null;
   const distance = localDistance(axes, origin, (x, y, z) =>
     Math.min(Math.abs(w / 2 - Math.abs(x)), Math.abs(d / 2 - Math.abs(y)), Math.abs(z), Math.abs(h - z)));
@@ -358,8 +367,7 @@ function fitWedge(s, axes, tol) {
   const { w: width, d: depth, h: height, origin } = bounds(s, axes);
   const [w, d, h] = [width, depth, height].map(round);
   if (!matchesVolume(s, w * d * h / 2, 0.005)) return null;
-  const errCorners = cornerError(s.corners, axes, origin, [-d / 2, d / 2].flatMap(y =>
-    [[-w / 2, y, 0], [w / 2, y, 0], [-w / 2, y, h]]));
+  const errCorners = cornerError(s.corners, axes, origin, flatRims("wedge", w, d, h).flat());
   if (errCorners > tol) return null;
   const diagonal = Math.hypot(w, h);
   const distance = localDistance(axes, origin, (x, y, z) => {
@@ -734,13 +742,19 @@ function denseOvalCaps(base, lid, angles, capDistance, tol, indices) {
   });
 }
 
-function setSideRingSteps(side, level, tol, steps) {
+function* sideRings(side, level, tol) {
   const sorted = side.map(p => ({ p, z: level(p) })).sort((a, b) => a.z - b.z);
   for (let first = 0, end = 0; first < sorted.length; first = end) {
     while (end < sorted.length && sorted[end].z - sorted[first].z <= tol) end++;
+    yield sorted.slice(first, end);
+  }
+}
+
+function setSideRingSteps(side, level, tol, steps) {
+  for (const ring of sideRings(side, level, tol)) {
     // Count samples around the whole ring so a missing section cannot set the step.
-    const step = TAU / Math.max(12, end - first);
-    for (let i = first; i < end; i++) steps.set(sorted[i].p, step);
+    const step = TAU / Math.max(12, ring.length);
+    for (const { p } of ring) steps.set(p, step);
   }
 }
 
@@ -975,6 +989,215 @@ function fitSphere(s, pca, tol) {
   return fit || ellipsoidSurface(s, initial, tol);
 }
 
+function segmentDistance2(p, a, b) {
+  const ab = sub(b, a);
+  const ap = sub(p, a);
+  const t = Math.max(0, Math.min(1, dot(ap, ab) / (length2(ab) || 1)));
+  return length2(sub(ap, mul(ab, t)));
+}
+
+function triangleDistance2(p, [a, b, c]) {
+  const ab = sub(b, a);
+  const bc = sub(c, b);
+  const ca = sub(a, c);
+  const normal = cross(ab, bc);
+  const normal2 = length2(normal);
+  const ap = sub(p, a);
+  // The projected point is inside when it is on the inner side of all three edges.
+  if (normal2 > 0 && dot(cross(ab, ap), normal) >= 0
+    && dot(cross(bc, sub(p, b)), normal) >= 0 && dot(cross(ca, sub(p, c)), normal) >= 0) {
+    return dot(ap, normal) ** 2 / normal2;
+  }
+  return Math.min(segmentDistance2(p, a, b), segmentDistance2(p, b, c), segmentDistance2(p, c, a));
+}
+
+function sectionDistance2(p, [a, b, c]) {
+  if (a[2] > b[2]) [a, b] = [b, a];
+  if (b[2] > c[2]) [b, c] = [c, b];
+  if (a[2] > b[2]) [a, b] = [b, a];
+  const z = p[2];
+  if (a[2] === c[2]) return triangleDistance2(p, [a, b, c]);
+  const atHeight = (u, v) => {
+    const t = (z - u[2]) / (v[2] - u[2]);
+    return [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, z];
+  };
+  const end = z < b[2] ? atHeight(a, b) : b[2] < c[2] ? atHeight(b, c) : b;
+  return segmentDistance2(p, atHeight(a, c), end);
+}
+
+function triangleGrid(points, ids) {
+  const triangles = [];
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < ids.length; i += 3) {
+    const a = points[ids[i]], b = points[ids[i + 1]], c = points[ids[i + 2]];
+    const lo = a.map((v, k) => Math.min(v, b[k], c[k]));
+    const hi = a.map((v, k) => Math.max(v, b[k], c[k]));
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], lo[k]);
+      max[k] = Math.max(max[k], hi[k]);
+    }
+    triangles.push({ vertices: [a, b, c], lo, hi });
+  }
+
+  const size = Math.min(32, Math.ceil(Math.cbrt(triangles.length)));
+  const scale = min.map((v, k) => size / (max[k] - v || 1));
+  const cell = (v, k) => Math.min(size - 1, Math.max(0, Math.floor((v - min[k]) * scale[k])));
+  const bins = Array(size ** 3);
+  const broad = [];
+  for (let i = 0; i < triangles.length; i++) {
+    const { lo, hi } = triangles[i];
+    const [x0, y0, z0] = lo.map(cell);
+    const [x1, y1, z1] = hi.map(cell);
+    // Large cap and wall triangles can span many cells. Store those once.
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 4 * size) {
+      broad.push(i);
+      continue;
+    }
+    for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      (bins[(z * size + y) * size + x] ??= []).push(i);
+    }
+  }
+
+  const seen = new Uint32Array(triangles.length);
+  let query = 0;
+  return (p, tol, { section = false, cap, sagitta } = {}) => {
+    const reach = tol + (sagitta?.max ?? 0);
+    const lo = p.map((v, k) => section && k === 2 ? v : v - reach);
+    const hi = p.map((v, k) => section && k === 2 ? v : v + reach);
+    const [x0, y0, z0] = lo.map(cell);
+    const [x1, y1, z1] = hi.map(cell);
+    const distance2 = section ? sectionDistance2 : triangleDistance2;
+    query++;
+    const close = i => {
+      if (seen[i] === query) return false;
+      seen[i] = query;
+      const t = triangles[i];
+      if (cap && (t.lo[2] < cap[0] || t.hi[2] > cap[1])) return false;
+      for (let k = 0; k < 3; k++) if (t.hi[k] < lo[k] || t.lo[k] > hi[k]) return false;
+      const limit = sagitta ? tol + sagitta.facets[i] : tol;
+      return distance2(p, t.vertices) <= limit ** 2;
+    };
+    for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const bin = bins[(z * size + y) * size + x];
+      if (bin?.some(close)) return true;
+    }
+    return broad.some(close);
+  };
+}
+
+function flatSurfaceCovered(near, kind, { w, d, h }, tol) {
+  const [base, lid] = flatRims(kind, w, d, h);
+  for (const rim of [base, lid]) {
+    const center = [0, 0, 0];
+    for (let i = 0; i < rim.length; i++) {
+      const a = rim[i], b = rim[(i + 1) % rim.length];
+      if (!near(a, tol) || !near(a.map((v, k) => (v + b[k]) / 2), tol)) return false;
+      for (let k = 0; k < 3; k++) center[k] += a[k] / rim.length;
+    }
+    if (!near(center, tol)) return false;
+  }
+  for (let i = 0; i < base.length; i++) {
+    const j = (i + 1) % base.length;
+    const edge = base[i].map((v, k) => (v + lid[i][k]) / 2);
+    const face = base[i].map((v, k) => (v + lid[i][k] + base[j][k] + lid[j][k]) / 4);
+    if (!near(edge, tol) || !near(face, tol)) return false;
+  }
+  return true;
+}
+
+function ringSurfaceCovered(near, corners, { w, d, h, top = 1, sides }, tol) {
+  const zAxis = WORLD[2];
+  const [lo, hi] = extent(corners, zAxis);
+  const ringTol = Math.min(tol, h / 10);
+  const [base, lid, side] = capRings(corners, zAxis, lo, hi, ringTol);
+  const polygon = sides && Array.from({ length: sides }, (_, i) => {
+    const angle = Math.PI / 2 + TAU * i / sides;
+    return [w / 2 * Math.cos(angle), d / 2 * Math.sin(angle)];
+  });
+  const sampleRing = (z, n, options) => {
+    const scale = 1 - (1 - top) * z / h;
+    const radius = Math.max(w, d) / 2 * scale;
+    const reach = tol + (sides ? 0 : radius * (1 - Math.cos(Math.PI / n)));
+    const count = Math.max(48, 4 * n);
+    for (let i = 0; i < count; i++) {
+      let x, y;
+      if (polygon) {
+        const position = i * sides / count;
+        const index = Math.floor(position);
+        const fraction = position - index;
+        const a = polygon[index], b = polygon[(index + 1) % sides];
+        x = a[0] + (b[0] - a[0]) * fraction;
+        y = a[1] + (b[1] - a[1]) * fraction;
+      } else {
+        const angle = TAU * i / count;
+        x = w / 2 * scale * Math.cos(angle);
+        y = d / 2 * scale * Math.sin(angle);
+      }
+      if (!near([x, y, z], reach, options)) return false;
+    }
+    return !options.cap || near([0, 0, z], reach, options);
+  };
+  const baseCap = { cap: [-Infinity, lo + ringTol] };
+  const topCap = { cap: [hi - ringTol, Infinity] };
+  if (!sampleRing(0, base.length, baseCap)) return false;
+  if (top ? !sampleRing(h, lid.length, topCap) : !near([0, 0, h], tol)) return false;
+  // A nearby ring can hide a narrow notch in unrestricted 3D distance.
+  // Compare side outlines to the triangle intersections at each ring's height.
+  const section = { section: true };
+  for (const ring of sideRings(side, p => p[2], ringTol)) {
+    if (ring.length < 3) continue;
+    const z = ring[Math.floor(ring.length / 2)].z;
+    if (!sampleRing(z, ring.length, section)) return false;
+  }
+  return true;
+}
+
+function sphereSurfaceCovered(near, points, ids, { w, d, h }, tol) {
+  const rx = w / 2, ry = d / 2, rz = h / 2;
+  const radius = Math.max(rx, ry, rz);
+  const unit = points.map(([x, y, z]) => norm([x / rx, y / ry, (z - rz) / rz]));
+  const center = [0, 0, 0];
+  const facets = new Float64Array(ids.length / 3);
+  let max = 0;
+  for (let i = 0; i < ids.length; i += 3) {
+    const triangle = [unit[ids[i]], unit[ids[i + 1]], unit[ids[i + 2]]];
+    // In unit-sphere coordinates the nearest point to the center gives the
+    // facet's maximum sagitta. The longest radius bounds its world distance.
+    const sagitta = radius * Math.max(0, 1 - Math.sqrt(triangleDistance2(center, triangle)));
+    facets[i / 3] = sagitta;
+    max = Math.max(max, sagitta);
+  }
+  const options = { sagitta: { facets, max } };
+  for (let row = 0; row < 12; row++) {
+    const phi = Math.PI * row / 11;
+    const z = rz * (1 - Math.cos(phi));
+    const radial = Math.sin(phi);
+    const columns = row === 0 || row === 11 ? 1 : 24;
+    for (let i = 0; i < columns; i++) {
+      const angle = TAU * i / columns;
+      if (!near([rx * radial * Math.cos(angle), ry * radial * Math.sin(angle), z], tol, options)) return false;
+    }
+  }
+  return true;
+}
+
+function verifiedFit(s, fit, tol) {
+  if (!fit) return null;
+  const { kind, p, m } = fit;
+  const axes = [m.slice(0, 3), m.slice(4, 7), m.slice(8, 11)];
+  const origin = sub(m.slice(12, 15), s.offset);
+  const project = point => {
+    const delta = sub(point, origin);
+    return axes.map(axis => dot(axis, delta));
+  };
+  const points = s.points.map(project);
+  const near = triangleGrid(points, s.ids);
+  if (kind === "box" || kind === "wedge") return flatSurfaceCovered(near, kind, p, tol) ? fit : null;
+  if (kind === "sphere") return sphereSurfaceCovered(near, points, s.ids, p, tol) ? fit : null;
+  return ringSurfaceCovered(near, s.corners.map(project), p, tol) ? fit : null;
+}
+
 // Project the two end sections and the source mesh onto the body's world axes.
 export function keepsRoundBounds(fit, { vertices }, placement) {
   if (fit.kind !== "cylinder" && fit.kind !== "cone") return true;
@@ -1024,11 +1247,11 @@ export function fitShape({ vertices, triangles } = {}, { tol } = {}) {
   // Keep the first such frame, ordered by alignment to the mesh axes.
   const precision = Math.min(epsilon, WELD, largest * 2e-7);
   let best = fitFlat(s, groups, [], epsilon, precision, null);
-  if (best?.err <= precision) return best;
+  if (best?.err <= precision) return verifiedFit(s, best, epsilon);
   const pca = surfacePca(s);
   best = fitFlat(s, groups, pca, epsilon, precision, best);
-  if (best?.err <= precision) return best;
+  if (best?.err <= precision) return verifiedFit(s, best, epsilon);
   best = ringFrames(s, groups, pca, epsilon, best);
-  if (best?.err <= 1e-9) return best;
-  return prefer(best, fitSphere(s, pca, epsilon));
+  if (!(best?.err <= 1e-9)) best = prefer(best, fitSphere(s, pca, epsilon));
+  return verifiedFit(s, best, epsilon);
 }
