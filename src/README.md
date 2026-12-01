@@ -10,7 +10,7 @@ Files J.Siwek never shipped. Their first line usually says what they do. Keep th
 
 | File | What it does |
 |---|---|
-| `shapefit.js` | Work in progress: closed-shell validation and box fitting for Make editable |
+| `shapefit.js` | Fits boxes, cylinders, cones, spheres, wedges and prisms to closed meshes for Make editable |
 | `apicontract.js` | Versioned scripting API call and property manifest |
 | `teach.js` | Short, safe values for API error messages |
 | `kernelhints.js` | Suggestions for recognized geometry-engine errors |

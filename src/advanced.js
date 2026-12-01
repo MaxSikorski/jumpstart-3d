@@ -42,6 +42,7 @@ import { initPipeCoil } from "./pipecoil.js";
 import { initFasteners, MAX_TURNS, WARN_TURNS, tooMany } from "./fasteners.js"; // jumpstart-3d: fasteners (JS3D.fastener, the turns guard)
 import { initHolePattern } from "./holepattern.js"; // jumpstart-3d: hole pattern
 import { initFillOpenings } from "./fillopenings.js"; // jumpstart-3d: fill openings
+import { fitShape } from "./shapefit.js"; // jumpstart-3d: make editable
 import { initFaceBox } from "./facebox.js"; // jumpstart-3d: box on face
 import { initGears } from "./gears.js"; // jumpstart-3d: gears
 import { snapSwitch, fine, makeGizmo, axisAlong, ringDrag, turnFeedback, placePill } from "./rotationui.js"; // jumpstart-3d: rotation access
@@ -9157,6 +9158,52 @@ export function initAdvanced(app) {
     return p ? new THREE.Matrix4().makeTranslation(round(p.x, g), round(p.y, g), 0) : null;
   }
 
+  // Cache both matches and rejections for the current design's built geometry. // jumpstart-3d: make editable
+  const shapeFits = new Map(); // jumpstart-3d: make editable
+  store.on((kind) => { if (kind === "load") shapeFits.clear(); }); // jumpstart-3d: make editable
+  function fitBody(id) { // jumpstart-3d: make editable
+    if (store.view !== store.doc) return null; // jumpstart-3d: make editable
+    const b = findBody(store.doc, id); // jumpstart-3d: make editable
+    if (!b?._key || (b.node.t !== "mesh" && b.node.t !== "step") || b.node.mods?.length) return null; // jumpstart-3d: make editable
+    if (shapeFits.has(b._key)) return shapeFits.get(b._key); // jumpstart-3d: make editable
+    const res = app.kernel.get(b._key); // jumpstart-3d: make editable
+    if (!res?.ok || !res.mesh) return null; // jumpstart-3d: make editable
+    const fit = fitShape(res.mesh); // jumpstart-3d: make editable
+    shapeFits.set(b._key, fit); // jumpstart-3d: make editable
+    return fit; // jumpstart-3d: make editable
+  } // jumpstart-3d: make editable
+  app.onBuilt = () => { // jumpstart-3d: make editable
+    const inspector = app.mode === "beginner"; // jumpstart-3d: make editable
+    const properties = app.mode === "advanced" && app.sel.length === 1; // jumpstart-3d: make editable
+    if ((!inspector && !properties) || app.command || app.sketcher.active) return; // jumpstart-3d: make editable
+    if (app.selected().some((b) => !b.locked && !shapeFits.has(b._key) && fitBody(b.id))) app.refreshUI("geometry"); // jumpstart-3d: make editable
+  }; // jumpstart-3d: make editable
+  function makeEditable(ids) { // jumpstart-3d: make editable
+    if (app.simLock || store.view !== store.doc) return; // jumpstart-3d: make editable
+    const selected = [...new Set(ids)]; // jumpstart-3d: make editable
+    const unlocked = selected.filter((id) => !app.isLocked(id)); // jumpstart-3d: make editable
+    const matches = unlocked.map((id) => ({ id, fit: fitBody(id) })).filter(({ fit }) => fit); // jumpstart-3d: make editable
+    const locked = selected.length - unlocked.length; // jumpstart-3d: make editable
+    if (!matches.length) { // jumpstart-3d: make editable
+      if (unlocked.length === 1) app.toast("That isn't a simple shape (box, cylinder, cone, sphere or wedge), so it stays a mesh."); // jumpstart-3d: make editable
+      else if (unlocked.length) app.toast("None of those shapes are simple shapes (box, cylinder, cone, sphere or wedge)."); // jumpstart-3d: make editable
+      if (locked) app.toast("Locked shapes were kept."); // jumpstart-3d: make editable
+      return; // jumpstart-3d: make editable
+    } // jumpstart-3d: make editable
+    store.update((doc) => { // jumpstart-3d: make editable
+      for (const { id, fit } of matches) { // jumpstart-3d: make editable
+        const b = findBody(doc, id); // jumpstart-3d: make editable
+        b.node = { t: "prim", kind: fit.kind, p: { ...PRIM_DEFAULTS[fit.kind], ...fit.p }, mods: [] }; // jumpstart-3d: make editable
+        b.m = arr(M4(b.m).multiply(M4(fit.m))); // jumpstart-3d: make editable
+      } // jumpstart-3d: make editable
+    }, "Make editable"); // jumpstart-3d: make editable
+    const count = matches.length < selected.length ? `${matches.length} of ${selected.length}` : String(matches.length); // jumpstart-3d: make editable
+    const names = new Intl.ListFormat("en").format(matches.map(({ fit }) => `a ${fit.kind}`)); // jumpstart-3d: make editable
+    const shape = selected.length === 1 ? "shape" : "shapes"; // jumpstart-3d: make editable
+    const others = matches.length < unlocked.length ? ` The other${locked ? " unlocked" : ""} shapes aren't simple shapes.` : ""; // jumpstart-3d: make editable
+    app.toast(`Made ${count} ${shape} editable: ${names}.${others}${locked ? " Locked shapes were kept." : ""}`); // jumpstart-3d: make editable
+  } // jumpstart-3d: make editable
+
   // ------------------------------------------------------------------ edit / delete features
   function editBody(b) {
     if (b.locked) { app.toast("This body is locked. Unlock it to edit (Ctrl+L)."); return; }
@@ -9971,9 +10018,11 @@ export function initAdvanced(app) {
       const name = el("input", { class: "num", value: b.name, id: "prop-name", style: { fontFamily: "var(--f-ui)" } });
       name.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") name.blur(); };
       name.onchange = () => store.update((d) => { findBody(d, b.id).name = name.value.trim() || b.name; }, "Rename");
+      const fit = !b.locked && fitBody(b.id); // jumpstart-3d: make editable
       browser.append(el("div", { class: "props" }, el("div", { style: { display: "flex", gap: "6px", marginBottom: "8px" } }, name, color), dl,
         el("div", { style: { display: "flex", gap: "6px", marginTop: "8px", flexWrap: "wrap" } },
           el("button", { class: "btn", disabled: !!b.locked, onclick: () => editBody(b) }, "Edit"),
+          fit ? el("button", { class: "btn", id: "prop-makeeditable", title: `Looks like a ${fit.label}`, onclick: () => makeEditable([b.id]) }, "Make editable") : null, // jumpstart-3d: make editable
           el("button", { class: "btn", id: "prop-lock", onclick: () => toggleLock([b.id]) }, b.locked ? "Unlock" : "Lock"),
           el("button", { class: "btn danger", disabled: !!b.locked, onclick: () => deleteSelected() }, "Delete"))));
     } else if (sel.length > 1) {
@@ -10421,6 +10470,7 @@ export function initAdvanced(app) {
     fastener: () => fastenerCmd(), addFastener: (spec) => fasteners.add(spec), // jumpstart-3d: fasteners (one dialog: J.Siwek's library)
     holePattern: () => holePattern.cmd(), addHolePattern: (spec) => holePattern.add(spec), addHoles: (spec) => holePattern.addAt(spec), // jumpstart-3d: hole pattern, JS3D.hole
     fillOpenings: () => fillOpen.cmd(), // jumpstart-3d: fill openings
+    fitBody, makeEditable, // jumpstart-3d: make editable
     faceBox: () => faceBox.cmd(), // jumpstart-3d: box on face
     rib: () => ribCmd(), keyhole: () => keyholeCmd(), jigs: () => jigCmd(), // jumpstart-3d: Simple mode's More reaches his Rib, Keyhole slot and Jig Maker
     gear: () => gears.cmd(), addGear: (spec) => gears.add(spec), // jumpstart-3d: gears
