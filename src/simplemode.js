@@ -344,13 +344,14 @@ function initCollapse(app, plate) {
     for (const part of parts) { const closed = hidden.includes(part), b = buttons[part]; b.setAttribute("aria-expanded", String(!closed)); b.setAttribute("aria-label", (closed ? "Show the " : "Hide the ") + names[part]); b.title = b.getAttribute("aria-label"); b.textContent = part === "rail" ? (closed ? "›" : "‹") : part === "panel" ? (closed ? "‹" : "›") : part === "top" ? (closed ? "⌄" : "⌃") : (closed ? "⌃" : "⌄"); }
     buttons.panel.classList.toggle("selected", !!app.sel.length); whole.setAttribute("aria-pressed", String(before !== null));
   }
-  function setHidden(next, refit = true) {
+  // jumpstart-3d: hiding or showing a panel keeps the view (same zoom, focus point and angle); only "Show the whole plate" asks to reframe (refit = true).
+  function setHidden(next, refit = false) {
     hidden = parts.filter(x => next.includes(x));
     syncing = true; if (active && $("shapes").classList.contains("tucked") !== hidden.includes("bottom")) toggleDock(); syncing = false;
     if (hidden.includes("rail")) plate.close(); draw(); save();
-    if (refit && app.face === "simple") requestAnimationFrame(() => { window.dispatchEvent(new Event("resize")); requestAnimationFrame(() => { const d = plateDims(getPlatePref().printer) || { w: 256, d: 256, h: null }, vpEl = $("viewport"), k = Math.max(1, 0.6 * vpEl.clientHeight / Math.max(1, vpEl.clientWidth)); app.vp.setView("home", new THREE.Box3(new THREE.Vector3(-d.w * k / 2, -d.d * k / 2, 0), new THREE.Vector3(d.w * k / 2, d.d * k / 2, Math.min(d.h ?? 40, 40)))); /* a tall, narrow view (a phone) is limited by its width */ }); }); // frame the whole printer plate, not just the shapes
+    if (app.face === "simple") requestAnimationFrame(() => { window.dispatchEvent(new Event("resize")); if (refit) requestAnimationFrame(() => { const d = plateDims(getPlatePref().printer) || { w: 256, d: 256, h: null }, vpEl = $("viewport"), k = Math.max(1, 0.6 * vpEl.clientHeight / Math.max(1, vpEl.clientWidth)); app.vp.setView("home", new THREE.Box3(new THREE.Vector3(-d.w * k / 2, -d.d * k / 2, 0), new THREE.Vector3(d.w * k / 2, d.d * k / 2, Math.min(d.h ?? 40, 40)))); /* a tall, narrow view (a phone) is limited by its width */ }); }); // frame the whole printer plate, not just the shapes
   }
-  whole.onclick = () => { if (before !== null) { const restore = before; before = null; setHidden(restore); } else { before = hidden.slice(); setHidden(parts); } };
+  whole.onclick = () => { if (before !== null) { const restore = before; before = null; setHidden(restore, true); } else { before = hidden.slice(); setHidden(parts, true); } };
   // Keep the original dock control authoritative, including clicks made by Beginner tools.
   new MutationObserver(() => { if (syncing || app.face !== "simple" || app.mode !== "beginner") return; const tucked = $("shapes").classList.contains("tucked"); if (tucked !== hidden.includes("bottom")) { before = null; setHidden(tucked ? [...hidden, "bottom"] : hidden.filter(x => x !== "bottom")); } }).observe($("shapes"), { attributes: true, attributeFilter: ["class"] });
   window.addEventListener("keydown", e => { if (app.face !== "simple" || !["beginner", "advanced"].includes(app.mode) || !e.shiftKey || !e.altKey || e.ctrlKey || e.metaKey || e.code !== "KeyP" || e.target.closest("input, textarea, select, [contenteditable=true]")) return; e.preventDefault(); e.stopImmediatePropagation(); whole.click(); }, true);
