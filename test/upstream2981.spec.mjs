@@ -6,7 +6,7 @@
 //    (this replaces our build-31 fix in bins.js)
 // His own tests (JumpStart-3D-v2.9.8.1-full-source/tests/tdoorcatch.cjs, tsa2981.cjs) are screenshot scripts; the checks below assert real state.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, openMaker } from "./helpers.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -23,9 +23,9 @@ const okAll = async () => { const list = await bodies(page); for (const b of lis
 // one door case through the dialog (Advanced → Simulate → Box Maker), with the given catch
 async function makeDoor(doorCatch) {
   await page.click("#ws-simulate");
-  await page.click("#sim-bins");
+  await openMaker(page, "sim-bins");
   await expect(page.locator("#cmd")).toBeVisible();
-  await page.locator("#bn-style button", { hasText: "Door" }).click();
+  await page.locator("#bn-style").getByRole("button", { name: "Door", exact: true }).click();
   for (const k of ["units", "across"]) { await page.locator("#bn-" + k).fill("1"); await page.locator("#bn-" + k).press("Tab"); }
   await page.locator("#bn-catch button", { hasText: doorCatch }).click();
   await page.locator("#bn-layout button", { hasText: "Assembled" }).click();
