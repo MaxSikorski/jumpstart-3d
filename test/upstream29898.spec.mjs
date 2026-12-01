@@ -217,7 +217,6 @@ test("Color Lithophane exports a multi-object 3MF from an uploaded picture", asy
 // ours: the design keeps its painted filaments (doc.printPaint) while the lithophane plate is in the sim and after Back to my design
 test("the colour lithophane plate never replaces the design's painted filaments", async () => {
   test.setTimeout(180_000);
-  test.fixme(true, "makers-menu-v3: page error \"Map maximum size exceeded\" when the colour lithophane plate is loaded into the print sim (fails alone on main, build 39)");
   // two bodies on two filaments: the app keeps paint only when at least two filaments are used
   const paint = { slots: ["#ff0000", "#00aa00"], of: { bx: 0, by: 1 }, faces: {} };
   const doc = newDoc("Painted", "advanced", { bodies: [body("bx", "Red box", prim("box", { w: 30, d: 30, h: 10 })), body("by", "Green box", prim("box", { w: 20, d: 20, h: 10 }))] });
@@ -235,6 +234,7 @@ test("the colour lithophane plate never replaces the design's painted filaments"
   const kept = async () => { const pp = await run(() => window.__store.doc.printPaint); return pp && { slots: pp.slots.slice(0, 2), of: pp.of }; };
   await run(() => window.__store.update((d) => { d.name = "Painted 2"; }, "rename"));
   expect(await kept()).toEqual({ slots: paint.slots, of: paint.of });
+  await expect(page.locator("#ps-status")).toContainText("Sliced", { timeout: 120_000 });
   await page.click("#ps-ext-back");
   await expect.poll(() => run(() => window.__app.advanced.printSim.hasExternal())).toBe(false);
   expect(await run(() => window.__app.advanced.printSim.st.slots.slice(0, 2).map((q) => q.color))).toEqual(paint.slots);
