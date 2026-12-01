@@ -690,12 +690,11 @@ function ringFacesMatch(s, indices, n, pointed) {
     && sideCounts.every(count => count === (pointed ? 1 : 2));
 }
 
-function facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, tol) {
+function facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, tol, indices = new Map()) {
   const n = base.length;
   const area = n * rx * ry * Math.sin(TAU / n) / 2;
   if (!matchesVolume(s, area * h * (1 + top + top * top) / 3, 0.005)) return Infinity;
 
-  const indices = new Map();
   const baseError = matchRing(base, frame, origin, rx, ry, 0, phase, tol, indices, 0);
   if (baseError > tol) return Infinity;
   let lidError;
@@ -709,48 +708,109 @@ function facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, to
   return Math.max(baseError, lidError);
 }
 
-function smoothRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol) {
+function denseOvalCaps(base, lid, angles, capDistance, tol, indices) {
   const n = base.length;
-  const volume = Math.PI * rx * ry * h * (1 + top + top * top) / 3;
-  const polygonRatio = n * Math.sin(TAU / n) / TAU;
-  if (s.volume < volume * polygonRatio * 0.995 || s.volume > volume * 1.005) return Infinity;
+  const anchor = angles.get(base[0]);
+  const precedingGap = Math.min(...base.slice(1).map(p => (anchor - angles.get(p) + TAU) % TAU));
+  const cut = anchor - precedingGap / 2;
+  return [base, lid].map((ring, layer) => {
+    // Use the same angular cut for both caps so the side indices correspond.
+    const ordered = ring.map(p => ({ p, a: (angles.get(p) - cut + TAU) % TAU })).sort((a, b) => a.a - b.a);
+    let step = 0;
+    let areaFactor = 0;
+    let err = 0;
+    for (let i = 0; i < n; i++) {
+      const { p, a } = ordered[i];
+      const next = ordered[(i + 1) % n];
+      const gap = next.a - a + (i === n - 1 ? TAU : 0);
+      const midpoint = p.map((v, j) => (v + next.p[j]) / 2);
+      err = Math.max(err, capDistance(p, layer));
+      if (gap > TAU / 12 || err > tol || capDistance(midpoint, layer) > tol) return null;
+      step = Math.max(step, gap);
+      areaFactor += Math.sin(gap) / 2;
+      indices.set(p, i + layer * n);
+    }
+    return { step, areaFactor, err };
+  });
+}
 
-  const indices = new Map();
-  let err = matchRing(base, frame, origin, rx, ry, 0, phase, tol, indices, 0);
-  if (top) {
-    const lidPhase = ringPhase(lid, frame, origin, rx, ry);
-    err = Math.max(err, matchRing(lid, frame, origin, top * rx, top * ry, h, lidPhase, tol, indices, 1));
-  } else {
-    err = Math.max(err, Math.sqrt(length2(sub(sub(lid[0], origin), mul(frame[2], h)))));
+function setSideRingSteps(side, level, tol, steps) {
+  const sorted = side.map(p => ({ p, z: level(p) })).sort((a, b) => a.z - b.z);
+  for (let first = 0, end = 0; first < sorted.length; first = end) {
+    while (end < sorted.length && sorted[end].z - sorted[first].z <= tol) end++;
+    // Count samples around the whole ring so a missing section cannot set the step.
+    const step = TAU / Math.max(12, end - first);
+    for (let i = first; i < end; i++) steps.set(sorted[i].p, step);
   }
-  if (err > tol) return Infinity;
+}
 
+function roundRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol) {
+  const n = base.length;
+  const step = TAU / n;
+  let baseStep = step;
+  let lidStep = step;
+  const indices = new Map();
+  const ringPoints = [...base, ...side, ...(top ? lid : [])];
+  const angles = new Map(ringPoints.map(p => [p, ringAngle(p, frame, origin, rx, ry)]));
+  const level = localDistance(frame, origin, (_x, _y, z) => z);
   const scaleAt = z => 1 - (1 - top) * z / h;
   const distance = localDistance(frame, origin, (x, y, z) => {
     const scale = scaleAt(z);
     return scale > 0 ? ellipsoidDistance([x, y], [rx * scale, ry * scale], Math.min(rx, ry) * scale) : Infinity;
   });
+  let err;
+  if (side.length) {
+    const volume = Math.PI * rx * ry * h * (1 + top + top * top) / 3;
+    const polygonRatio = n * Math.sin(step) / TAU;
+    if (s.volume < volume * polygonRatio * 0.995 || s.volume > volume * 1.005) return Infinity;
+    err = matchRing(base, frame, origin, rx, ry, 0, phase, tol, indices, 0);
+    if (top) {
+      const lidPhase = ringPhase(lid, frame, origin, rx, ry);
+      err = Math.max(err, matchRing(lid, frame, origin, top * rx, top * ry, h, lidPhase, tol, indices, 1));
+    } else {
+      err = Math.max(err, Math.sqrt(length2(sub(sub(lid[0], origin), mul(frame[2], h)))));
+    }
+  } else {
+    err = facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, tol, indices);
+    // The kernel samples oval cylinders by curvature, with unequal angular steps.
+    if (err > tol && top === 1 && rx !== ry) {
+      const capDistance = (p, layer) => Math.hypot(distance(p), level(p) - layer * h);
+      const [bottom, upper] = denseOvalCaps(base, lid, angles, capDistance, tol, indices);
+      if (!bottom || !upper || !ringFacesMatch(s, indices, n, false)) return Infinity;
+      const volume = rx * ry * h * (bottom.areaFactor + upper.areaFactor) / 2;
+      if (!matchesVolume(s, volume, 0.005)) return Infinity;
+      baseStep = bottom.step;
+      lidStep = upper.step;
+      err = Math.max(bottom.err, upper.err);
+    }
+  }
+  if (err > tol) return Infinity;
+
   for (const p of side) {
     err = Math.max(err, distance(p));
     if (err > tol) return Infinity;
   }
 
-  const angles = new Map([...base, ...side, ...(top ? lid : [])].map(p => [p, ringAngle(p, frame, origin, rx, ry)]));
-  const level = localDistance(frame, origin, (_x, _y, z) => z);
+  const steps = new Map(base.map(p => [p, baseStep]));
+  if (top) for (const p of lid) steps.set(p, lidStep);
+  setSideRingSteps(side, level, Math.min(tol, h / 10), steps);
   const caps = [0, 0];
   for (let i = 0; i < s.ids.length; i += 3) {
     const points = [0, 1, 2].map(j => s.points[s.ids[i + j]]);
     if (points.every(p => indices.get(p) < n)) { caps[0]++; continue; }
     if (points.every(p => indices.get(p) >= n)) { caps[1]++; continue; }
-    const arc = points.map(p => angles.get(p)).filter(a => a !== undefined).sort((a, b) => a - b);
+    const corners = points.filter(p => angles.has(p));
+    const arc = corners.map(p => angles.get(p)).sort((a, b) => a - b);
     const gaps = arc.slice(1).map((a, j) => a - arc[j]);
     const span = TAU - Math.max(TAU + arc[0] - arc.at(-1), ...gaps);
-    if (span >= Math.PI) return Infinity;
+    const cornerSteps = corners.map(p => steps.get(p));
+    const finest = Math.min(...cornerSteps);
+    // A transition can span one coarser step, limited to two finer steps.
+    const limit = Math.min(2 * finest, Math.max(...cornerSteps));
+    if (span > 1.01 * limit) return Infinity;
     const center = s.faces[i / 3].center;
-    // In a horizontal slice the facet spans at most this angular arc. Its
-    // chord sagitta scales with the largest semi-axis at the slice height.
-    const sagitta = scaleAt(level(center)) * Math.max(rx, ry) * (1 - Math.cos(span / 2));
-    if (distance(center) > tol + sagitta) return Infinity;
+    const sagitta = Math.max(rx, ry) * (1 - Math.cos(span / 2));
+    if (distance(center) > tol + scaleAt(level(center)) * sagitta) return Infinity;
   }
   return caps[0] === n - 2 && caps[1] === (top ? n - 2 : 0) ? err : Infinity;
 }
@@ -776,10 +836,17 @@ function fitRoundRings(s, base, lid, side, axes, z0, h, tol) {
     if (top > 1 || top < 0.005) return null;
   }
   const phase = ringPhase(base, frame, origin, rx, ry);
-  const err = side.length
-    ? smoothRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol)
-    : facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, tol);
+  const err = roundRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol);
   if (err > tol) return null;
+  if (!top) {
+    const [w, d] = frame.slice(0, 2).map(axis => {
+      const [lo, hi] = extent(s.corners, axis);
+      const mid = dot(axis, origin);
+      return round(2 * Math.max(mid - lo, hi - mid));
+    });
+    const fit = result(s, "cone", frame, origin, { w, d, h, top }, err);
+    return fit && { ...fit, baseSides: base.length };
+  }
   const measured = bounds(s, frame);
   const p = { w: round(measured.w), d: round(measured.d), h };
   if (top === 1) return result(s, "cylinder", frame, measured.origin, { ...p, r: 0, c: 0 }, err);
@@ -880,14 +947,17 @@ function ellipsoidSurface(s, { axes, radii, center }, tol) {
   const curvatureRadius = shortest ** 2 / Math.max(...rounded);
   for (const f of s.faces) {
     const deviation = distance(f.center);
-    if (deviation > tol + 1.5 * f.edge2 / (8 * curvatureRadius)) return null;
-    // Thin triangles can have steep normals even when their centers are within tolerance.
-    if (deviation > tol) {
-      const r = sub(f.center, center);
-      const gradient = framePoint(axes, ...axes.map((axis, i) => dot(axis, r) / rounded[i] ** 2));
-      const facetAngle = Math.asin(Math.min(1, Math.sqrt(f.edge2) / shortest));
-      if (!(length2(gradient) > 0 && dot(f.n, norm(gradient)) >= Math.cos(facetAngle + 2 * ANGLE))) return null;
-    }
+    const sagitta = f.edge2 / (8 * curvatureRadius);
+    if (deviation > tol + 1.5 * sagitta) return null;
+    const r = sub(f.center, center);
+    const gradient = framePoint(axes, ...axes.map((axis, i) => dot(axis, r) / rounded[i] ** 2));
+    const edge = Math.sqrt(f.edge2);
+    const altitude = 2 * f.area / edge;
+    const edgeAngle = Math.asin(Math.min(1, edge / shortest));
+    // A thin triangle can tilt further when its altitude is small relative to its chord sagitta.
+    const tilt = Math.atan2(sagitta / 3, altitude);
+    const normalLimit = Math.min(Math.PI / 2, Math.max(edgeAngle, tilt) + 2 * ANGLE);
+    if (!(length2(gradient) > 0 && dot(f.n, norm(gradient)) >= Math.cos(normalLimit))) return null;
     err = Math.max(err, deviation);
   }
   const origin = center.map((v, i) => v - rz * axes[2][i]);
@@ -913,6 +983,7 @@ export function keepsRoundBounds(fit, { vertices }, placement) {
   const y = m.slice(4, 7);
   const z = m.slice(8, 11);
   const origin = m.slice(12, 15);
+  const sagittaRatio = fit.baseSides % 2 === 1 ? 1 - Math.cos(Math.PI / fit.baseSides) : 0;
   for (let axis = 0; axis < 3; axis++) {
     const row = [placement[axis], placement[axis + 4], placement[axis + 8]];
     const base = dot(row, origin);
@@ -927,8 +998,11 @@ export function keepsRoundBounds(fit, { vertices }, placement) {
       meshMin = Math.min(meshMin, t);
       meshMax = Math.max(meshMax, t);
     }
-    const error = Math.max(Math.abs(fittedMin - meshMin), Math.abs(fittedMax - meshMax));
-    if (error > 0.05) return false;
+    const lowGrowth = meshMin - fittedMin;
+    const highGrowth = fittedMax - meshMax;
+    // A pointed cone's odd base can miss a support point on one side.
+    if (Math.abs(Math.min(lowGrowth, highGrowth)) > 0.05) return false;
+    if (Math.max(lowGrowth, highGrowth) > Math.max(0.05, radius * sagittaRatio + 1e-9)) return false;
   }
   return true;
 }

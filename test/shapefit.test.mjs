@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { Matrix4, Vector3 } from "../third_party/three/build/three.module.js";
-import { repairMesh } from "../src/meshimport.js";
+import { packMesh, parseSTL, repairMesh } from "../src/meshimport.js";
 import { fitShape, keepsRoundBounds } from "../src/shapefit.js";
+import { makeSTL } from "../src/simexport.js";
 
 const TAU = 2 * Math.PI;
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -179,14 +180,44 @@ async function loadKernel() {
       flatbush: `${vendor}flatbush/index.js`, flatqueue: `${vendor}flatqueue/index.js`,
     },
   });
-  const { initKernel, buildBodies } = await import(`data:text/javascript;base64,${Buffer.from(kernel.text).toString("base64")}`);
+  const api = await import(`data:text/javascript;base64,${Buffer.from(kernel.text).toString("base64")}`);
   const { default: opencascade } = await import("../third_party/replicad-opencascadejs/dist/replicad_single.js");
-  await initKernel(opencascade, gunzipSync(readFileSync(`${root}src/occt-gz.wasm`)));
-  return buildBodies;
+  await api.initKernel(opencascade, gunzipSync(readFileSync(`${root}src/occt-gz.wasm`)));
+  return api;
+}
+
+const STL_PLACEMENT = new Matrix4().makeRotationAxis(new Vector3(1, 2, 3).normalize(), 37 * Math.PI / 180)
+  .setPosition(12, 6, 8);
+
+for (const [name, kind, p] of [
+  ["cone", "cone", { w: 19.25, d: 19.25, h: 27.35, top: 0 }],
+  ["cylinder", "cylinder", { w: 19.25, d: 19.25, h: 27.35 }],
+  ["oval cylinder", "cylinder", { w: 27.35, d: 19.25, h: 27.35 }],
+]) {
+  test(`fits the rotated kernel ${name} from Fine STL`, async () => {
+    const { buildBodies, exportMeshes, setAsset } = await (kernelReady ??= loadKernel());
+    const node = { t: "prim", kind, p, mods: [] };
+    const body = { id: name, rev: name, node };
+    const [built] = buildBodies([body]);
+    assert.ok(built.ok, built.error);
+    const [exported] = exportMeshes([body], "fine");
+    assert.ok(exported.ok, exported.error);
+
+    const { vertices, triangles } = moved(exported.mesh, STL_PLACEMENT.elements);
+    const bytes = makeSTL([{ V: vertices, I: triangles }], { w: 0, d: 0 });
+    const asset = `${name}-stl`;
+    setAsset(asset, "mesh", packMesh(parseSTL(bytes.buffer)));
+    const [imported] = buildBodies([{ id: asset, rev: asset, node: { t: "mesh", asset, mods: [] } }]);
+    assert.ok(imported.ok, imported.error);
+    const { mesh } = imported;
+    const fit = fitShape(mesh);
+    assertParams(fit, kind, p);
+    assert.ok(keepsRoundBounds(fit, mesh, rotation(0, 21 * Math.PI / 180)));
+  });
 }
 
 test("kernel-built smooth replacements preserve the phased mesh bounds", async () => {
-  const buildBodies = await (kernelReady ??= loadKernel());
+  const { buildBodies } = await (kernelReady ??= loadKernel());
   for (const [kind, w, d, top, phase] of [
     ["cylinder", 800, 20, 1, Math.PI / 12], ["cone", 800, 20, 0.5, Math.PI / 12],
     ["cylinder", 20, 20, 1, 0], ["cylinder", 20, 20, 1, Math.PI / 12],
@@ -208,16 +239,62 @@ test("kernel-built smooth replacements preserve the phased mesh bounds", async (
   }
 });
 
+test("keeps the rebuilt apex of a pointed 800 × 20 × 30 mm cone with a 13-sided base", async () => {
+  const mesh = ringMesh(13, 800, 20, 30, 0, 0);
+  const fit = fitShape(mesh);
+  assertParams(fit, "cone", { h: 30, top: 0 });
+  const { buildBodies } = await (kernelReady ??= loadKernel());
+  const node = { t: "prim", kind: "cone", p: fit.p, mods: [] };
+  const [built] = buildBodies([{ id: "odd-cone", rev: "odd-cone", node }]);
+  assert.ok(built.ok, built.error);
+  const expected = mesh.vertices.slice(-3);
+  const rebuilt = moved(built.mesh, fit.m).vertices;
+  let apex = rebuilt.slice(0, 3);
+  for (let i = 0; i < rebuilt.length; i += 3) {
+    if (rebuilt[i + 2] > apex[2]) apex = rebuilt.slice(i, i + 3);
+  }
+  const apexError = Math.hypot(...expected.map((v, i) => apex[i] - v));
+  assert.ok(apexError <= 0.05, `apex moved ${apexError} mm`);
+  assertParams(fit, "cone", { w: 800, d: 20 * Math.cos(Math.PI / 26) });
+  assert.ok(keepsRoundBounds(fit, mesh, IDENTITY));
+});
+
+test("allows one side of the world box to grow by one facet sagitta for an odd pointed cone", () => {
+  const mesh = ringMesh(13, 800, 20, 30, 0, 0);
+  const fit = fitShape(mesh);
+  const [[xMin, xMax], [yMin, yMax]] = meshBounds(mesh);
+  const sagitta = 400 * (1 - Math.cos(Math.PI / 13));
+  assert.ok(close(xMin + 400, sagitta));
+  assert.ok(keepsRoundBounds(fit, mesh, rotation(Math.PI, 0)));
+  const keepsBounds = (lo, hi) => keepsRoundBounds(fit, { vertices: [lo, yMin, 0, hi, yMax, 30] }, IDENTITY);
+  assert.ok(keepsBounds(xMin, xMax));
+  assert.equal(keepsBounds(xMin + 0.001, xMax), false);
+  assert.equal(keepsBounds(xMin, xMax - 0.06), false);
+  assert.equal(keepsBounds(xMin, xMax + 0.06), false);
+});
+
 test("fits a pointed cone with fine side rings at differing angles", () => {
   const n = 64;
   const w = 19.25;
   const h = 27.35;
-  const rings = Array.from({ length: 8 }, (_, i) => ring(n, w * (1 - i / 8), w * (1 - i / 8), h * i / 8, i * 0.012));
-  const mesh = moved(bandedRings(rings, [0, 0, h]), TILTED);
+  const makeCone = twist => {
+    const rings = Array.from({ length: 8 }, (_, i) => ring(n, w * (1 - i / 8), w * (1 - i / 8), h * i / 8, i * twist));
+    return moved(bandedRings(rings, [0, 0, h]), TILTED);
+  };
+  const mesh = makeCone(0.008 * TAU / n);
   const fit = fitShape(mesh);
   assertParams(fit, "cone", { h, top: 0 });
   assertRoundFrame(fit, mesh);
   assertSmoothBounds(fit, mesh);
+  assert.equal(fitShape(makeCone(0.012 * TAU / n)), null);
+});
+
+test("rejects a 100 mm cylinder with a 120° gap in its middle ring", () => {
+  const rings = [0, 14.9, 15, 15.1, 30].map(z => ring(24, 100, 100, z));
+  // Weld the missing corners to the first one, leaving a chord across the gap.
+  rings[2].fill(rings[2][0], 1, 8);
+  const mesh = bandedRings(rings);
+  assert.equal(fitShape(mesh), null);
 });
 
 test("rejects the mid-wall groove in a thin 800 mm oval cylinder", () => {
@@ -345,10 +422,12 @@ function uvSphere(w, d, h, cut, bands = 12) {
   return { vertices, triangles };
 }
 
-test("rejects a 100 mm sphere clipped 35° from the pole", () => {
-  const mesh = uvSphere(100, 100, 100, Math.PI * 145 / 180, 24);
-  assert.equal(fitShape(mesh), null);
-});
+for (const [clip, bands] of [[35, 24], [5, 48]]) {
+  test(`rejects a 100 mm sphere clipped ${clip}° from the pole`, () => {
+    const mesh = uvSphere(100, 100, 100, Math.PI * (180 - clip) / 180, bands);
+    assert.equal(fitShape(mesh), null);
+  });
+}
 
 test("rejects a dented UV ellipsoid", () => {
   const mesh = uvSphere(20, 16, 30);
@@ -359,14 +438,12 @@ test("rejects a dented UV ellipsoid", () => {
 });
 
 test("fits the rotated kernel sphere tessellation from STL", async () => {
-  const buildBodies = await (kernelReady ??= loadKernel());
+  const { buildBodies } = await (kernelReady ??= loadKernel());
   const p = { w: 19.25, d: 27.35, h: 13.45 };
   const node = { t: "prim", kind: "sphere", p, mods: [] };
   const [built] = buildBodies([{ id: "sphere", rev: "sphere", node }]);
   assert.ok(built.ok, built.error);
-  const matrix = new Matrix4().makeRotationAxis(new Vector3(1, 2, 3).normalize(), 37 * Math.PI / 180)
-    .setPosition(12, 6, 8);
-  const { vertices, triangles } = moved(built.mesh, matrix.elements);
+  const { vertices, triangles } = moved(built.mesh, STL_PLACEMENT.elements);
   const corners = Float32Array.from(triangles.flatMap(i => vertices.slice(3 * i, 3 * i + 3)));
   const { mesh: { V, I } } = repairMesh(corners);
   assertParams(fitShape({ vertices: V, triangles: I }), "sphere", p);
