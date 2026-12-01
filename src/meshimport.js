@@ -7,6 +7,7 @@ import { objPositions } from "./objimport.js"; // jumpstart-3d: OBJ import
 
 // jumpstart-3d: imports still simplify to the CAD target until full-detail support is ready.
 export const CAD_TRIANGLE_TARGET = 20_000;
+export const MESH_LIMIT = CAD_TRIANGLE_TARGET; // jumpstart-3d: his untouched carve.js and cosforge.js still import this name
 export const FULL_DETAIL_IMPORT_LIMIT = IS_IOS || IS_ANDROID || LOW_MEMORY ? 300_000 : 1_500_000;
 
 // Count every placement, including repeated instances of the same mesh.

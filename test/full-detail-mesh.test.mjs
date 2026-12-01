@@ -70,6 +70,7 @@ for (const [device, navigator, expected] of [
   ["desktop-mode iPad", { platform: "MacIntel", maxTouchPoints: 5 }, 300_000],
   ["4 GB desktop", { deviceMemory: 4 }, 300_000],
   ["8 GB desktop", { deviceMemory: 8 }, 1_500_000],
+  ["desktop-mode Android tablet", { userAgent: "Mozilla/5.0 (X11; Linux x86_64)", userAgentData: { platform: "Android" }, deviceMemory: 8 }, 300_000],
 ]) {
   test(device + " counts every placed part and accepts exactly the ceiling", () => {
     const meshImport = new URL("../src/meshimport.js", import.meta.url).href;
@@ -83,3 +84,8 @@ for (const [device, navigator, expected] of [
     `]);
   });
 }
+
+test("a broken triangle count never fits the full-detail ceiling", async () => {
+  const { fitsFullDetailImport } = await import("../src/meshimport.js");
+  for (const bad of [-1, 1.5, NaN, Infinity]) assert.ok(!fitsFullDetailImport([bad]), String(bad));
+});
