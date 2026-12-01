@@ -716,14 +716,24 @@ function facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, to
   return Math.max(baseError, lidError);
 }
 
-function denseOvalCaps(base, lid, angles, capDistance, tol, indices) {
-  const n = base.length;
+function ovalRingCut(base, angles) {
   const anchor = angles.get(base[0]);
-  const precedingGap = Math.min(...base.slice(1).map(p => (anchor - angles.get(p) + TAU) % TAU));
-  const cut = anchor - precedingGap / 2;
+  let precedingGap = TAU;
+  for (let i = 1; i < base.length; i++) {
+    precedingGap = Math.min(precedingGap, (anchor - angles.get(base[i]) + TAU) % TAU);
+  }
+  return anchor - precedingGap / 2;
+}
+
+function orderOvalRing(ring, angles, cut) {
+  return ring.map(p => ({ p, a: (angles.get(p) - cut + TAU) % TAU })).sort((a, b) => a.a - b.a);
+}
+
+function denseOvalCaps(base, lid, angles, cut, capDistance, tol, indices) {
+  const n = base.length;
   return [base, lid].map((ring, layer) => {
     // Use the same angular cut for both caps so the side indices correspond.
-    const ordered = ring.map(p => ({ p, a: (angles.get(p) - cut + TAU) % TAU })).sort((a, b) => a.a - b.a);
+    const ordered = orderOvalRing(ring, angles, cut);
     let step = 0;
     let areaFactor = 0;
     let err = 0;
@@ -750,15 +760,14 @@ function* sideRings(side, level, tol) {
   }
 }
 
-function setSideRingSteps(side, level, tol, steps) {
-  for (const ring of sideRings(side, level, tol)) {
-    // Count samples around the whole ring so a missing section cannot set the step.
-    const step = TAU / Math.max(12, ring.length);
-    for (const { p } of ring) steps.set(p, step);
+function setSideRingSteps(side, level, distance, h, n, tol, steps) {
+  for (const ring of sideRings(side, level, Math.min(tol, h / 10))) {
+    if (ring.length !== n || ring.some(({ p }) => distance(p) > tol)) continue;
+    for (const { p } of ring) steps.set(p, TAU / n);
   }
 }
 
-function roundRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol) {
+function roundRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol, surface) {
   const n = base.length;
   const step = TAU / n;
   let baseStep = step;
@@ -789,31 +798,31 @@ function roundRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase
     // The kernel samples oval cylinders by curvature, with unequal angular steps.
     if (err > tol && top === 1 && rx !== ry) {
       const capDistance = (p, layer) => Math.hypot(distance(p), level(p) - layer * h);
-      const [bottom, upper] = denseOvalCaps(base, lid, angles, capDistance, tol, indices);
+      const cut = ovalRingCut(base, angles);
+      const [bottom, upper] = denseOvalCaps(base, lid, angles, cut, capDistance, tol, indices);
       if (!bottom || !upper || !ringFacesMatch(s, indices, n, false)) return Infinity;
       const volume = rx * ry * h * (bottom.areaFactor + upper.areaFactor) / 2;
       if (!matchesVolume(s, volume, 0.005)) return Infinity;
       baseStep = bottom.step;
       lidStep = upper.step;
       err = Math.max(bottom.err, upper.err);
+      surface.angles = angles;
+      surface.cut = cut;
     }
   }
   if (err > tol) return Infinity;
 
-  for (const p of side) {
-    err = Math.max(err, distance(p));
-    if (err > tol) return Infinity;
-  }
-
   const steps = new Map(base.map(p => [p, baseStep]));
   if (top) for (const p of lid) steps.set(p, lidStep);
-  setSideRingSteps(side, level, Math.min(tol, h / 10), steps);
+  setSideRingSteps(side, level, distance, h, n, tol, steps);
   const caps = [0, 0];
   for (let i = 0; i < s.ids.length; i += 3) {
     const points = [0, 1, 2].map(j => s.points[s.ids[i + j]]);
     if (points.every(p => indices.get(p) < n)) { caps[0]++; continue; }
     if (points.every(p => indices.get(p) >= n)) { caps[1]++; continue; }
     const corners = points.filter(p => angles.has(p));
+    // Facets with extra vertices are checked against the fitted polygon wall.
+    if (corners.some(p => !steps.has(p))) continue;
     const arc = corners.map(p => angles.get(p)).sort((a, b) => a - b);
     const gaps = arc.slice(1).map((a, j) => a - arc[j]);
     const span = TAU - Math.max(TAU + arc[0] - arc.at(-1), ...gaps);
@@ -850,21 +859,26 @@ function fitRoundRings(s, base, lid, side, axes, z0, h, tol) {
     if (top > 1 || top < 0.005) return null;
   }
   const phase = ringPhase(base, frame, origin, rx, ry);
-  const err = roundRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol);
+  // The published dimensions preserve the mesh bounds. The faceted surface
+  // uses the circumradii and center that were fitted to the cap vertices.
+  const surface = { axes: frame, origin, rx, ry, phase, base, lid, side };
+  const err = roundRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol, surface);
   if (err > tol) return null;
+  let fit;
   if (!top) {
     const [w, d] = frame.slice(0, 2).map(axis => {
       const [lo, hi] = extent(s.corners, axis);
       const mid = dot(axis, origin);
       return round(2 * Math.max(mid - lo, hi - mid));
     });
-    const fit = result(s, "cone", frame, origin, { w, d, h, top }, err);
-    return fit && { ...fit, baseSides: base.length };
+    fit = result(s, "cone", frame, origin, { w, d, h, top }, err);
+    return fit && { ...fit, baseSides: base.length, surface };
   }
   const measured = bounds(s, frame);
   const p = { w: round(measured.w), d: round(measured.d), h };
-  if (top === 1) return result(s, "cylinder", frame, measured.origin, { ...p, r: 0, c: 0 }, err);
-  return result(s, "cone", frame, measured.origin, { ...p, top }, err);
+  fit = top === 1 ? result(s, "cylinder", frame, measured.origin, { ...p, r: 0, c: 0 }, err)
+    : result(s, "cone", frame, measured.origin, { ...p, top }, err);
+  return fit && { ...fit, surface };
 }
 
 function capRings(corners, z, lo, hi, tol) {
@@ -996,33 +1010,19 @@ function segmentDistance2(p, a, b) {
   return length2(sub(ap, mul(ab, t)));
 }
 
-function triangleDistance2(p, [a, b, c]) {
-  const ab = sub(b, a);
-  const bc = sub(c, b);
-  const ca = sub(a, c);
-  const normal = cross(ab, bc);
-  const normal2 = length2(normal);
+function triangleWithin(p, { vertices: [a, b, c], normal, inward }, tol2) {
   const ap = sub(p, a);
-  // The projected point is inside when it is on the inner side of all three edges.
-  if (normal2 > 0 && dot(cross(ab, ap), normal) >= 0
-    && dot(cross(bc, sub(p, b)), normal) >= 0 && dot(cross(ca, sub(p, c)), normal) >= 0) {
-    return dot(ap, normal) ** 2 / normal2;
-  }
-  return Math.min(segmentDistance2(p, a, b), segmentDistance2(p, b, c), segmentDistance2(p, c, a));
-}
-
-function sectionDistance2(p, [a, b, c]) {
-  if (a[2] > b[2]) [a, b] = [b, a];
-  if (b[2] > c[2]) [b, c] = [c, b];
-  if (a[2] > b[2]) [a, b] = [b, a];
-  const z = p[2];
-  if (a[2] === c[2]) return triangleDistance2(p, [a, b, c]);
-  const atHeight = (u, v) => {
-    const t = (z - u[2]) / (v[2] - u[2]);
-    return [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, z];
-  };
-  const end = z < b[2] ? atHeight(a, b) : b[2] < c[2] ? atHeight(b, c) : b;
-  return segmentDistance2(p, atHeight(a, c), end);
+  const remaining = tol2 - dot(ap, normal) ** 2;
+  if (remaining < 0) return false;
+  // Cull points outside the triangle's edge planes before testing its segments.
+  const u = dot(ap, inward[0]);
+  if (u < 0 && u * u > remaining) return false;
+  const v = dot(sub(p, b), inward[1]);
+  if (v < 0 && v * v > remaining) return false;
+  const w = dot(sub(p, c), inward[2]);
+  if (w < 0 && w * w > remaining) return false;
+  return (u >= 0 && v >= 0 && w >= 0) || segmentDistance2(p, a, b) <= tol2
+    || segmentDistance2(p, b, c) <= tol2 || segmentDistance2(p, c, a) <= tol2;
 }
 
 function triangleGrid(points, ids) {
@@ -1037,9 +1037,15 @@ function triangleGrid(points, ids) {
       min[k] = Math.min(min[k], lo[k]);
       max[k] = Math.max(max[k], hi[k]);
     }
-    triangles.push({ vertices: [a, b, c], lo, hi });
+    const span = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    const ab = sub(b, a), bc = sub(c, b), ca = sub(a, c);
+    const normal = norm(cross(ab, bc));
+    const inward = [ab, bc, ca].map(edge => norm(cross(normal, edge)));
+    triangles.push({ vertices: [a, b, c], lo, hi, span, normal, inward });
   }
 
+  // At a dense rim, nearby wall triangles should be tried before a cap fan.
+  triangles.sort((a, b) => a.span - b.span);
   const size = Math.min(32, Math.ceil(Math.cbrt(triangles.length)));
   const scale = min.map((v, k) => size / (max[k] - v || 1));
   const cell = (v, k) => Math.min(size - 1, Math.max(0, Math.floor((v - min[k]) * scale[k])));
@@ -1061,22 +1067,19 @@ function triangleGrid(points, ids) {
 
   const seen = new Uint32Array(triangles.length);
   let query = 0;
-  return (p, tol, { section = false, cap, sagitta } = {}) => {
-    const reach = tol + (sagitta?.max ?? 0);
-    const lo = p.map((v, k) => section && k === 2 ? v : v - reach);
-    const hi = p.map((v, k) => section && k === 2 ? v : v + reach);
+  return (p, tol) => {
+    const lo = p.map(v => v - tol);
+    const hi = p.map(v => v + tol);
     const [x0, y0, z0] = lo.map(cell);
     const [x1, y1, z1] = hi.map(cell);
-    const distance2 = section ? sectionDistance2 : triangleDistance2;
+    const tol2 = tol * tol;
     query++;
     const close = i => {
       if (seen[i] === query) return false;
       seen[i] = query;
       const t = triangles[i];
-      if (cap && (t.lo[2] < cap[0] || t.hi[2] > cap[1])) return false;
       for (let k = 0; k < 3; k++) if (t.hi[k] < lo[k] || t.lo[k] > hi[k]) return false;
-      const limit = sagitta ? tol + sagitta.facets[i] : tol;
-      return distance2(p, t.vertices) <= limit ** 2;
+      return triangleWithin(p, t, tol2);
     };
     for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const bin = bins[(z * size + y) * size + x];
@@ -1086,116 +1089,400 @@ function triangleGrid(points, ids) {
   };
 }
 
-function flatSurfaceCovered(near, kind, { w, d, h }, tol) {
-  const [base, lid] = flatRims(kind, w, d, h);
-  for (const rim of [base, lid]) {
-    const center = [0, 0, 0];
-    for (let i = 0; i < rim.length; i++) {
-      const a = rim[i], b = rim[(i + 1) % rim.length];
-      if (!near(a, tol) || !near(a.map((v, k) => (v + b[k]) / 2), tol)) return false;
-      for (let k = 0; k < 3; k++) center[k] += a[k] / rim.length;
-    }
-    if (!near(center, tol)) return false;
-  }
-  for (let i = 0; i < base.length; i++) {
-    const j = (i + 1) % base.length;
-    const edge = base[i].map((v, k) => (v + lid[i][k]) / 2);
-    const face = base[i].map((v, k) => (v + lid[i][k] + base[j][k] + lid[j][k]) / 4);
-    if (!near(edge, tol) || !near(face, tol)) return false;
-  }
-  return true;
+const mix = (a, b, t) => a.map((v, k) => v + t * (b[k] - v));
+const centroid = (a, b, c) => a.map((v, k) => (v + b[k] + c[k]) / 3);
+
+function polygonRing(n, phase, rx, ry, z, angles) {
+  const directions = angles ?? Array.from({ length: n }, (_, i) => phase + i * TAU / n);
+  return directions.map(a => [rx * Math.cos(a), ry * Math.sin(a), z]);
 }
 
-function ringSurfaceCovered(near, corners, { w, d, h, top = 1, sides }, tol) {
-  const zAxis = WORLD[2];
-  const [lo, hi] = extent(corners, zAxis);
-  const ringTol = Math.min(tol, h / 10);
-  const [base, lid, side] = capRings(corners, zAxis, lo, hi, ringTol);
-  const polygon = sides && Array.from({ length: sides }, (_, i) => {
-    const angle = Math.PI / 2 + TAU * i / sides;
-    return [w / 2 * Math.cos(angle), d / 2 * Math.sin(angle)];
-  });
-  const sampleRing = (z, n, options) => {
-    const scale = 1 - (1 - top) * z / h;
-    const radius = Math.max(w, d) / 2 * scale;
-    const reach = tol + (sides ? 0 : radius * (1 - Math.cos(Math.PI / n)));
-    const count = Math.max(48, 4 * n);
-    for (let i = 0; i < count; i++) {
-      let x, y;
-      if (polygon) {
-        const position = i * sides / count;
-        const index = Math.floor(position);
-        const fraction = position - index;
-        const a = polygon[index], b = polygon[(index + 1) % sides];
-        x = a[0] + (b[0] - a[0]) * fraction;
-        y = a[1] + (b[1] - a[1]) * fraction;
-      } else {
-        const angle = TAU * i / count;
-        x = w / 2 * scale * Math.cos(angle);
-        y = d / 2 * scale * Math.sin(angle);
-      }
-      if (!near([x, y, z], reach, options)) return false;
+const pole = z => [[0, 0, z]];
+
+function withinCap([x, y, z], rim, tol) {
+  if (Math.abs(z - rim[0][2]) > tol) return false;
+  const leftOf = (a, b) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+  // Search the fan about the first vertex of this convex polygon.
+  const a = rim[0];
+  let lo = 1, hi = rim.length - 1;
+  if (leftOf(a, rim[lo]) < 0 || leftOf(a, rim[hi]) > 0) return false;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (leftOf(a, rim[mid]) >= 0) lo = mid;
+    else hi = mid;
+  }
+  return leftOf(rim[lo], rim[hi]) >= 0;
+}
+
+function* bandFaces(rings) {
+  let start = 0;
+  for (let row = 1; row < rings.length; row++) {
+    const a = rings[row - 1].length, b = rings[row].length;
+    const next = start + a;
+    for (let i = 0, n = Math.max(a, b); i < n; i++) {
+      const j = (i + 1) % n;
+      if (a === 1) yield [start, next + j, next + i];
+      else if (b === 1) yield [start + i, start + j, next];
+      else yield [start + i, start + j, next + j, next + i];
     }
-    return !options.cap || near([0, 0, z], reach, options);
+    start = next;
+  }
+}
+
+function matchesBands(rings, points, ids, indexOf, tol) {
+  const vertices = rings.flat();
+  const size = vertices.length;
+  if (size !== points.length || size ** 3 > Number.MAX_SAFE_INTEGER || ids.length !== 6 * (size - 2)) return false;
+  const indices = new Uint32Array(size);
+  const used = new Uint8Array(size);
+  const tol2 = tol * tol;
+  for (let i = 0; i < size; i++) {
+    const index = indexOf(points[i]);
+    if (!vertices[index] || used[index] || length2(sub(points[i], vertices[index])) > tol2) return false;
+    used[index] = 1;
+    indices[i] = index;
+  }
+  const key = (a, b, c) => {
+    const lo = Math.min(a, b, c), hi = Math.max(a, b, c);
+    return (lo * size + (a + b + c - lo - hi)) * size + hi;
   };
-  const baseCap = { cap: [-Infinity, lo + ringTol] };
-  const topCap = { cap: [hi - ringTol, Infinity] };
-  if (!sampleRing(0, base.length, baseCap)) return false;
-  if (top ? !sampleRing(h, lid.length, topCap) : !near([0, 0, h], tol)) return false;
-  // A nearby ring can hide a narrow notch in unrestricted 3D distance.
-  // Compare side outlines to the triangle intersections at each ring's height.
-  const section = { section: true };
-  for (const ring of sideRings(side, p => p[2], ringTol)) {
-    if (ring.length < 3) continue;
-    const z = ring[Math.floor(ring.length / 2)].z;
-    if (!sampleRing(z, ring.length, section)) return false;
+  const faces = new Set();
+  for (let i = 0; i < ids.length; i += 3) faces.add(key(indices[ids[i]], indices[ids[i + 1]], indices[ids[i + 2]]));
+  if (faces.size * 3 !== ids.length) return false;
+  // Corresponding triangle corners within tolerance also bound every point on
+  // those triangles, by interpolation. Accept either diagonal of each quad.
+  for (const [a, b, c, d] of bandFaces(rings)) {
+    if (d === undefined) {
+      if (!faces.has(key(a, b, c))) return false;
+    } else if (!(faces.has(key(a, b, c)) && faces.has(key(a, c, d)))
+      && !(faces.has(key(a, b, d)) && faces.has(key(b, c, d)))) return false;
   }
   return true;
 }
 
-function sphereSurfaceCovered(near, points, ids, { w, d, h }, tol) {
-  const rx = w / 2, ry = d / 2, rz = h / 2;
-  const radius = Math.max(rx, ry, rz);
-  const unit = points.map(([x, y, z]) => norm([x / rx, y / ry, (z - rz) / rz]));
-  const center = [0, 0, 0];
-  const facets = new Float64Array(ids.length / 3);
-  let max = 0;
-  for (let i = 0; i < ids.length; i += 3) {
-    const triangle = [unit[ids[i]], unit[ids[i + 1]], unit[ids[i + 2]]];
-    // In unit-sphere coordinates the nearest point to the center gives the
-    // facet's maximum sagitta. The longest radius bounds its world distance.
-    const sagitta = radius * Math.max(0, 1 - Math.sqrt(triangleDistance2(center, triangle)));
-    facets[i / 3] = sagitta;
-    max = Math.max(max, sagitta);
+function bandedSurface(rings, capped) {
+  const points = rings.flat();
+  const ids = [];
+  for (const [a, b, c, d] of bandFaces(rings)) {
+    ids.push(a, b, c);
+    if (d === undefined) continue;
+    ids.push(a, c, d);
+    // UV quads can be nonplanar when the phase changes between rows.
+    if (!capped) ids.push(a, b, d, b, c, d);
   }
-  const options = { sagitta: { facets, max } };
-  for (let row = 0; row < 12; row++) {
-    const phi = Math.PI * row / 11;
-    const z = rz * (1 - Math.cos(phi));
-    const radial = Math.sin(phi);
-    const columns = row === 0 || row === 11 ? 1 : 24;
-    for (let i = 0; i < columns; i++) {
-      const angle = TAU * i / columns;
-      if (!near([rx * radial * Math.cos(angle), ry * radial * Math.sin(angle), z], tol, options)) return false;
+  const caps = capped ? [rings[0], rings.at(-1)].filter(rim => rim.length > 1) : [];
+  return { points, ids, caps, *samples() {
+    for (const rim of rings) {
+      const n = rim.length;
+      const count = n === 1 ? 1 : Math.min(4 * n, 2048);
+      for (let i = 0; i < count; i++) {
+        const t = i * n / count;
+        const edge = Math.floor(t);
+        yield mix(rim[edge], rim[(edge + 1) % n], t - edge);
+      }
+      for (let i = 0; n > 1 && i < n; i++) {
+        if ((2 * i + 1) * count % (2 * n)) yield mix(rim[i], rim[(i + 1) % n], 0.5);
+      }
+    }
+    for (let row = 1; row < rings.length; row++) {
+      const a = rings[row - 1], b = rings[row];
+      const n = Math.max(a.length, b.length);
+      for (let i = 0; i < n; i++) yield mix(a[i % a.length], b[i % b.length], 0.5);
+      if (!capped) continue;
+      for (let j = 0; j < n; j++) {
+        const k = (j + 1) % n;
+        if (b.length === 1) yield centroid(a[j], a[k], b[0]);
+        else {
+          yield centroid(a[j], a[k], b[k]);
+          yield centroid(a[j], b[k], b[j]);
+        }
+      }
+    }
+    for (const rim of caps) {
+      const center = [0, 0, rim[0][2]];
+      yield center;
+      const count = Math.min(rim.length, 511);
+      for (let i = 0; i < count; i++) {
+        const j = Math.floor(i * rim.length / count);
+        yield centroid(center, rim[j], rim[(j + 1) % rim.length]);
+      }
+    }
+  }, coversBands(near) {
+    if (capped) return true;
+    for (const face of bandFaces(rings)) {
+      const [a, b, c, d] = face.map(i => points[i]);
+      if (d === undefined) {
+        if (!near(centroid(a, b, c))) return false;
+      } else if (!(near(mix(a, c, 0.5)) && near(centroid(a, b, c)) && near(centroid(a, c, d)))
+        && !(near(mix(b, d, 0.5)) && near(centroid(a, b, d)) && near(centroid(b, c, d)))) return false;
+    }
+    return true;
+  } };
+}
+
+function roundSurface({ axes, origin, rx, ry, phase, base, lid, side, angles, cut }, { h, top = 1 }, tol) {
+  const level = localDistance(axes, origin, (_x, _y, z) => z);
+  const capAngles = ring => angles && orderOvalRing(ring, angles, cut).map(({ a }) => a + cut);
+  const rings = [polygonRing(base.length, phase, rx, ry, 0, capAngles(base))];
+  if (!angles) {
+    for (const ring of sideRings(side, level, Math.min(tol, h / 10))) {
+      if (ring.length !== base.length) continue;
+      const z = ring[Math.floor(ring.length / 2)].z;
+      const scale = 1 - (1 - top) * z / h;
+      if (matchRing(ring.map(({ p }) => p), axes, origin, rx * scale, ry * scale, z, phase, tol, new Map(), 0) <= tol) {
+        rings.push(polygonRing(base.length, phase, rx * scale, ry * scale, z));
+      }
+    }
+  }
+  rings.push(top ? polygonRing(base.length, phase, rx * top, ry * top, h, capAngles(lid)) : pole(h));
+  return bandedSurface(rings, true);
+}
+
+function flatSurface(s, kind, { w, d, h, sides }, axes, project) {
+  const [base, lid] = sides
+    ? [0, h].map(z => polygonRing(sides, Math.PI / 2, w / 2, d / 2, z))
+    : flatRims(kind, w, d, h);
+  const points = [...base, ...lid];
+  const n = base.length;
+  const faces = [base.map((_, i) => i), lid.map((_, i) => n + i)];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    faces.push([i, j, n + j, n + i]);
+  }
+  const ids = [];
+  for (const [a, ...rest] of faces) {
+    for (let i = 1; i < rest.length; i++) ids.push(a, rest[i - 1], rest[i]);
+  }
+  // Use the spacing of the mesh facets on each ideal face.
+  const meshPlanes = new Map();
+  for (let i = 0; i < s.ids.length; i += 3) {
+    const { plane, center } = s.faces[i / 3];
+    const [a, b, c] = [s.points[s.ids[i]], s.points[s.ids[i + 1]], s.points[s.ids[i + 2]]];
+    if (!meshPlanes.has(plane)) meshPlanes.set(plane, { center, edges: [] });
+    meshPlanes.get(plane).edges.push(length2(sub(b, a)), length2(sub(c, b)), length2(sub(a, c)));
+  }
+  const spacing = [...meshPlanes].map(([plane, { center, edges }]) => {
+    edges.sort((a, b) => a - b);
+    return {
+      normal: axes.map(axis => dot(axis, plane.n)),
+      center: project(center),
+      step: Math.sqrt(edges[edges.length >> 1]),
+    };
+  });
+  return { points, ids, *samples() {
+    for (const face of faces.map(face => face.map(i => points[i]))) {
+      const [a, b, c, d] = face;
+      const normal = norm(cross(sub(b, a), sub(c, a)));
+      const parallel = spacing.filter(mesh => Math.abs(dot(mesh.normal, normal)) >= PLANE_COS);
+      const distance = mesh => Math.abs(dot(mesh.normal, sub(a, mesh.center)));
+      const { step } = parallel.reduce((best, mesh) =>
+        distance(mesh) < distance(best) ? mesh : best, parallel[0] ?? spacing[0]);
+      const size = Math.sqrt(Math.max(...face.map(p => length2(sub(p, a)))));
+      const budget = face.length === 4 ? 512 : Math.floor(512 / (face.length - 2));
+      const steps = Math.max(2, Math.min(Math.floor(Math.sqrt(budget)) - 1, Math.ceil(size / step)));
+      if (face.length === 4) {
+        for (let i = 0; i <= steps; i++) {
+          const low = mix(a, b, i / steps), high = mix(d, c, i / steps);
+          for (let j = 0; j <= steps; j++) {
+            yield mix(low, high, j / steps);
+          }
+        }
+      } else {
+        for (let k = 2; k < face.length; k++) {
+          const b = face[k - 1], c = face[k];
+          for (let i = 0; i <= steps; i++) {
+            for (let j = 0; j <= steps - i; j++) {
+              yield a.map((x, k) => x + ((b[k] - x) * i + (c[k] - x) * j) / steps);
+            }
+          }
+          yield centroid(a, b, c);
+        }
+      }
+    }
+  } };
+}
+
+function latitudeRows(points, tol) {
+  const counts = new Map();
+  const rows = [];
+  for (const row of sideRings(points, p => p[2], tol)) {
+    if (row.length < 3 || row.some(({ z }) => Math.abs(z) >= 1)) continue;
+    const angles = row.map(({ p }) => Math.atan2(p[1], p[0])).sort((a, b) => a - b);
+    const limit = 2 * TAU / angles.length;
+    if (TAU + angles[0] - angles.at(-1) > limit || angles.slice(1).some((a, i) => a - angles[i] > limit)) continue;
+    counts.set(row.length, (counts.get(row.length) ?? 0) + 1);
+    rows.push(row);
+  }
+  const [n, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
+  if (count < 3 || n * count < 0.9 * points.length) return null;
+  return { n, latitudes: rows.filter(row => row.length === n).map(row => ({
+    phi: Math.acos(-row.reduce((sum, { z }) => sum + z, 0) / row.length),
+    phase: ringPhase(row.map(({ p }) => p), WORLD, [0, 0, 0], 1, 1),
+  })) };
+}
+
+function uniformLatitudes({ latitudes }, tol) {
+  const step = Math.PI / (latitudes.length + 1);
+  return latitudes.every(({ phi }, i) => Math.abs(Math.cos(phi) - Math.cos((i + 1) * step)) <= tol);
+}
+
+function sphereBands(s, radial, axes, radii, ringTol) {
+  // The latitude axis can differ from the fitted frame. A flat polar rim
+  // provides another axis on meshes where the underlying sphere is rotated.
+  const plane = s.faces.reduce((best, f) => f.plane.count > best.count ? f.plane : best, s.faces[0].plane);
+  const normal = axes.map((axis, i) => dot(axis, plane.n) * radii[i]);
+  let adaptive;
+  for (const z of uniqueAxes([WORLD[2], WORLD[0], WORLD[1], norm(normal)])) {
+    const x = inPlane(WORLD.find(axis => Math.abs(dot(axis, z)) < 0.8), z);
+    const frame = [x, cross(z, x), z];
+    const points = radial.map(p => frame.map(axis => dot(axis, p)));
+    const grid = latitudeRows(points, ringTol);
+    if (grid && uniformLatitudes(grid, ringTol)) return { ...grid, frame, uniform: true };
+    // Nearly coplanar rings can still provide spacing for analytic coverage.
+    const relaxed = latitudeRows(points, 2.1e-4) ?? grid;
+    if (relaxed) {
+      const count = relaxed.n * relaxed.latitudes.length;
+      const best = adaptive && adaptive.n * adaptive.latitudes.length;
+      if (!adaptive || count > best || (count === best && relaxed.n > adaptive.n)) adaptive = { ...relaxed, frame };
+    }
+  }
+  return adaptive;
+}
+
+function coversLatitudeBands({ latitudes, n, frame }, near, tol) {
+  const rows = [{ phi: 0 }, ...latitudes, { phi: Math.PI }];
+  const turn = TAU / n;
+  for (let i = 1; i < rows.length; i++) {
+    const { phi: a, phase: lowPhase } = rows[i - 1];
+    const { phi: b, phase: highPhase } = rows[i];
+    const mid = (a + b) / 2;
+    const phaseDelta = lowPhase === undefined || highPhase === undefined ? 0 : highPhase - lowPhase;
+    const twist = Math.abs(phaseDelta - turn * Math.round(phaseDelta / turn));
+    const longitudeSagitta = 1 - Math.cos((turn + twist) / 2);
+    // The projection of the band corners onto the middle direction bounds
+    // the chord error across the patch.
+    const sagitta = 1 - Math.cos((b - a) / 2)
+      + Math.sin(mid) * Math.max(Math.sin(a), Math.sin(b)) * longitudeSagitta;
+    for (const phi of [a, mid, b]) {
+      const radius = Math.sin(phi);
+      const ring = phi === 0 || phi === Math.PI ? pole(-Math.cos(phi))
+        : polygonRing(2 * n, 0, radius, radius, -Math.cos(phi));
+      for (const p of ring) if (!near(framePoint(frame, ...p), tol + sagitta)) return false;
     }
   }
   return true;
+}
+
+function coversIrregularSphere(radial, ids, near, tol) {
+  const bands = Math.min(256, Math.max(12, Math.ceil(Math.sqrt(radial.length / 2))));
+  const step = Math.PI / bands;
+  const latitudes = radial.map(p => Math.acos(Math.max(-1, Math.min(1, -p[2]))));
+  const edges = new Float64Array(bands);
+  for (let i = 0; i < ids.length; i += 3) {
+    const a = ids[i], b = ids[i + 1], c = ids[i + 2];
+    const lo = Math.min(latitudes[a], latitudes[b], latitudes[c]);
+    const hi = Math.max(latitudes[a], latitudes[b], latitudes[c]);
+    // A flat polar lid provides no evidence of meridional tessellation spacing.
+    if (hi - lo <= 1e-5) continue;
+    const edge2 = Math.max(length2(sub(radial[a], radial[b])), length2(sub(radial[b], radial[c])), length2(sub(radial[c], radial[a])));
+    for (let j = Math.floor(lo / step); j <= Math.min(bands - 1, Math.floor(hi / step)); j++) {
+      edges[j] = Math.max(edges[j], edge2);
+    }
+  }
+  const populated = Array.from(edges.keys()).filter(i => edges[i] > 0);
+  if (!populated.length) return false;
+  for (let i = 0, j = 0; i < bands; i++) {
+    // Unsampled extrema inherit the spacing of their nearest sampled band.
+    if (j + 1 < populated.length && Math.abs(populated[j + 1] - i) < Math.abs(populated[j] - i)) j++;
+    const edge2 = edges[populated[j]];
+    const allowed = tol + 1 - Math.sqrt(Math.max(0, 1 - edge2 / 3));
+    for (const phi of [i * step, (i + 0.5) * step, (i + 1) * step]) {
+      const radius = Math.sin(phi);
+      const count = Math.max(4, Math.ceil(2 * bands * radius / 4) * 4);
+      for (const p of polygonRing(count, 0, radius, radius, -Math.cos(phi))) {
+        if (!near(p, allowed)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+function verifySphere(s, points, corners, axes, { w, d, h }, tol) {
+  const radii = [w / 2, d / 2, h / 2];
+  const [rx, ry, rz] = radii;
+  const normalize = ([x, y, z]) => [x / rx, y / ry, (z - rz) / rz];
+  const normalizedTol = tol / Math.max(...radii);
+  const radial = corners.map(normalize);
+  const grid = sphereBands(s, radial, axes, radii, Math.min(normalizedTol, 1e-5));
+  if (!grid?.uniform) {
+    const mesh = points === corners ? radial : points.map(normalize);
+    const near = triangleGrid(mesh, s.ids);
+    return grid ? coversLatitudeBands(grid, near, normalizedTol) : coversIrregularSphere(mesh, s.ids, near, normalizedTol);
+  }
+
+  const { n, latitudes, frame } = grid;
+  const step = Math.PI / (latitudes.length + 1);
+  const turn = TAU / n;
+  const phases = [];
+  const rings = [pole(-1)];
+  for (let i = 0; i < latitudes.length; i++) {
+    const phi = (i + 1) * step;
+    const { phase } = latitudes[i];
+    const prev = phases.at(-1) ?? phase;
+    const aligned = phase + turn * Math.round((prev - phase) / turn);
+    phases.push(aligned);
+    rings.push(polygonRing(n, aligned, Math.sin(phi), Math.sin(phi), -Math.cos(phi)));
+  }
+  rings.push(pole(1));
+  const ideal = rings.map(ring => ring.map(p => {
+    const [x, y, z] = framePoint(frame, ...p);
+    return [rx * x, ry * y, rz * (z + 1)];
+  }));
+  const indexOf = point => {
+    const p = normalize(point);
+    const z = dot(frame[2], p);
+    const row = Math.round(Math.acos(Math.max(-1, Math.min(1, -z))) / step);
+    if (row === 0) return 0;
+    if (row === rings.length - 1) return 1 + n * latitudes.length;
+    const angle = Math.atan2(dot(frame[1], p), dot(frame[0], p));
+    const col = Math.round((angle - phases[row - 1]) / turn);
+    return 1 + (row - 1) * n + (col % n + n) % n;
+  };
+  if (matchesBands(ideal, points, s.ids, indexOf, tol)) return true;
+  return verifySurface(s, bandedSurface(ideal, false), points, corners, tol);
+}
+
+function verifySurface(s, ideal, points, corners, tol) {
+  let idealGrid;
+  const matches = point => ideal.caps?.some(rim => withinCap(point, rim, tol))
+    || (idealGrid ??= triangleGrid(ideal.points, ideal.ids))(point, tol);
+  for (const corner of corners) if (!matches(corner)) return false;
+  for (let i = 0; i < s.ids.length; i += 3) {
+    const a = points[s.ids[i]], b = points[s.ids[i + 1]], c = points[s.ids[i + 2]];
+    if (!matches(centroid(a, b, c))) return false;
+  }
+
+  const nearMesh = triangleGrid(points, s.ids);
+  const covered = point => nearMesh(point, tol);
+  for (const point of ideal.samples()) if (!covered(point)) return false;
+  return !ideal.coversBands || ideal.coversBands(covered);
 }
 
 function verifiedFit(s, fit, tol) {
   if (!fit) return null;
-  const { kind, p, m } = fit;
-  const axes = [m.slice(0, 3), m.slice(4, 7), m.slice(8, 11)];
-  const origin = sub(m.slice(12, 15), s.offset);
+  const { surface, ...result } = fit;
+  const { kind, p, m } = result;
+  const axes = surface?.axes ?? [m.slice(0, 3), m.slice(4, 7), m.slice(8, 11)];
+  const origin = surface?.origin ?? sub(m.slice(12, 15), s.offset);
   const project = point => {
     const delta = sub(point, origin);
     return axes.map(axis => dot(axis, delta));
   };
   const points = s.points.map(project);
-  const near = triangleGrid(points, s.ids);
-  if (kind === "box" || kind === "wedge") return flatSurfaceCovered(near, kind, p, tol) ? fit : null;
-  if (kind === "sphere") return sphereSurfaceCovered(near, points, s.ids, p, tol) ? fit : null;
-  return ringSurfaceCovered(near, s.corners.map(project), p, tol) ? fit : null;
+  const corners = s.corners.length === points.length ? points : s.corners.map(project);
+  if (kind === "sphere") return verifySphere(s, points, corners, axes, p, tol) ? result : null;
+  const ideal = surface ? roundSurface(surface, p, tol) : flatSurface(s, kind, p, axes, project);
+  return verifySurface(s, ideal, points, corners, tol) ? result : null;
 }
 
 // Project the two end sections and the source mesh onto the body's world axes.

@@ -424,16 +424,19 @@ for (const [top, d] of [[0, 20], [0.5, 20], [0.5, 14]]) {
   });
 }
 
-function uvSphere(w, d, h, cut, bands = 12) {
-  const n = 24;
+function uvSphere(w, d, h, cut, bands = 12, {
+  n = 24, latitudeOffset = () => 0, longitudeOffset = () => 0, forwardDiagonal = false, northFanBands = 1,
+} = {}) {
   const vertices = [0, 0, 0];
   const triangles = [];
   const at = (row, col) => 1 + row * n + col % n;
-  for (let row = 1; row < bands; row++) {
+  const lastRow = cut ? Math.ceil(cut * bands / Math.PI) : bands - northFanBands;
+  for (let row = 1; row <= lastRow; row++) {
     const phi = Math.min(Math.PI * row / bands, cut ?? Math.PI);
     for (let i = 0; i < n; i++) {
-      const theta = TAU * i / n;
-      vertices.push(w * Math.sin(phi) * Math.cos(theta) / 2, d * Math.sin(phi) * Math.sin(theta) / 2, h * (1 - Math.cos(phi)) / 2);
+      const latitude = phi === cut ? phi : phi + latitudeOffset(i);
+      const theta = TAU * i / n + longitudeOffset(row, i);
+      vertices.push(w * Math.sin(latitude) * Math.cos(theta) / 2, d * Math.sin(latitude) * Math.sin(theta) / 2, h * (1 - Math.cos(latitude)) / 2);
     }
     if (phi === cut) break;
   }
@@ -443,13 +446,204 @@ function uvSphere(w, d, h, cut, bands = 12) {
   for (let i = 0; i < n; i++) {
     triangles.push(0, at(0, i + 1), at(0, i));
     for (let row = 0; row < last; row++) {
-      triangles.push(at(row, i), at(row, i + 1), at(row + 1, i), at(row, i + 1), at(row + 1, i + 1), at(row + 1, i));
+      const a = at(row, i), b = at(row, i + 1), c = at(row + 1, i + 1), d = at(row + 1, i);
+      if (forwardDiagonal) triangles.push(a, b, c, a, c, d);
+      else triangles.push(a, b, d, b, c, d);
     }
     if (!cut) triangles.push(at(last, i), at(last, i + 1), top);
   }
   if (cut) for (let i = 1; i < n - 1; i++) triangles.push(at(last, 0), at(last, i), at(last, i + 1));
   return { vertices, triangles };
 }
+
+async function importThroughKernel(mesh, name) {
+  const { buildBodies, setAsset } = await (kernelReady ??= loadKernel());
+  const bytes = makeSTL([{ V: mesh.vertices, I: mesh.triangles }], { w: 0, d: 0 });
+  setAsset(name, "mesh", packMesh(parseSTL(bytes.buffer)));
+  const [imported] = buildBodies([{ id: name, rev: name, node: { t: "mesh", asset: name, mods: [] } }]);
+  assert.ok(imported.ok, imported.error);
+  return imported.mesh;
+}
+
+test("rejects a staggered notch after kernel import", async () => {
+  const rings = [0, 14.8, 15, 15.2, 30].map(z => ring(24, 1000, 1000, z));
+  rings[2][6] = rings[2][5];
+  rings[2][5][2] -= 0.03;
+  rings[2][7][2] += 0.03;
+  assert.equal(fitShape(await importThroughKernel(bandedRings(rings), "notch-gate")), null);
+});
+
+test("rejects an off-ring corner after kernel import", async () => {
+  const mesh = bandedRings([0, 15, 30].map(z => ring(12, 1000, 1000, z, Math.PI / 12)));
+  const inserted = mesh.vertices.length / 3;
+  mesh.vertices.push(499.695, 17.450, 15);
+  for (let i = 0, end = mesh.triangles.length; i < end; i += 3) {
+    const face = mesh.triangles.slice(i, i + 3);
+    for (let j = 0; j < 3; j++) {
+      const a = face[j], b = face[(j + 1) % 3], c = face[(j + 2) % 3];
+      if ((a === 23 && b === 12) || (a === 12 && b === 23)) {
+        mesh.triangles.splice(i, 3, a, inserted, c);
+        mesh.triangles.push(inserted, b, c);
+      }
+    }
+  }
+  const fit = fitShape(await importThroughKernel(mesh, "off-ring-gate"));
+  assert.ok(!fit || Math.hypot(fit.m[12], fit.m[13]) <= 0.05);
+});
+
+function flatRimSphere(options) {
+  const mesh = uvSphere(500, 500, 500, 5 * Math.PI / 6, 60, options);
+  const last = mesh.vertices.length / 3 - 24;
+  for (let i = 0; i < 24; i++) {
+    const source = last + 3 * Math.floor(i / 3);
+    mesh.vertices.splice(3 * (last + i), 3, ...mesh.vertices.slice(3 * source, 3 * source + 3));
+  }
+  return mesh;
+}
+
+test("rejects a 500 mm sphere with a flat eight-point rim", () => {
+  assert.equal(fitShape(flatRimSphere()), null);
+});
+
+test("rejects a flat eight-point sphere rim with jittered latitudes", () => {
+  assert.equal(fitShape(flatRimSphere({ latitudeOffset: i => 0.01 * (i / 24 - 0.5) })), null);
+});
+
+function splitVerticalEdge(mesh, n, column, z) {
+  const lo = column, hi = n + column;
+  const midpoint = mesh.vertices.length / 3;
+  mesh.vertices.push(...mesh.vertices.slice(3 * lo, 3 * lo + 2), z);
+  const triangles = [];
+  for (let i = 0; i < mesh.triangles.length; i += 3) {
+    const face = mesh.triangles.slice(i, i + 3);
+    if (face.includes(lo) && face.includes(hi)) {
+      const edge = face.findIndex((a, j) => (a === lo && face[(j + 1) % 3] === hi)
+        || (a === hi && face[(j + 1) % 3] === lo));
+      const [a, b, c] = [0, 1, 2].map(j => face[(edge + j) % 3]);
+      triangles.push(a, midpoint, c, midpoint, b, c);
+    } else {
+      triangles.push(...face);
+    }
+  }
+  mesh.triangles = triangles;
+  return midpoint;
+}
+
+test("fits a cylinder with three adjacent vertical edges split at mid-height", () => {
+  const mesh = ringMesh(12, 100, 100, 30);
+  for (const column of [0, 1, 2]) splitVerticalEdge(mesh, 12, column, 15);
+  assertParams(fitShape(mesh), "cylinder", { w: 100, d: 100, h: 30 });
+});
+
+test("fits a phase-advanced UV sphere with forward quad diagonals", () => {
+  const mesh = uvSphere(200, 200, 200, undefined, 24, {
+    longitudeOffset: row => 0.02 * row, forwardDiagonal: true,
+  });
+  assertParams(fitShape(mesh), "sphere", { w: 200, d: 200, h: 200 });
+});
+
+test("fits a cube with a 30 × 30 grid in a 0.02 mm patch in under 500 ms", t => {
+  const mesh = box(20, 20, 20);
+  mesh.triangles.splice(6, 6);
+  const n = 30;
+  const at = (i, j) => 8 + j * (n + 1) + i;
+  for (let j = 0; j <= n; j++) {
+    for (let i = 0; i <= n; i++) mesh.vertices.push(0.02 * (i / n - 0.5), 0.02 * (j / n - 0.5), 20);
+  }
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
+      mesh.triangles.push(a, b, c, a, c, d);
+    }
+  }
+  const boundaries = [i => at(i, 0), i => at(n, i), i => at(n - i, n), i => at(0, n - i)];
+  boundaries.forEach((inner, side) => {
+    const a = 4 + side, b = 4 + (side + 1) % 4;
+    mesh.triangles.push(a, b, inner(n));
+    for (let i = n; i > 0; i--) mesh.triangles.push(a, inner(i), inner(i - 1));
+  });
+  const start = performance.now();
+  const fit = fitShape(mesh);
+  const elapsed = performance.now() - start;
+  t.diagnostic(`patch fit took ${elapsed.toFixed(1)} ms`);
+  assertParams(fit, "box", { w: 20, d: 20, h: 20 });
+  assert.ok(elapsed < 500, `fit took ${elapsed.toFixed(1)} ms`);
+});
+
+test("rejects a 144-column UV sphere with one column shifted 1.25°", () => {
+  const mesh = uvSphere(43, 43, 43, undefined, 12, {
+    n: 144, longitudeOffset: (_row, i) => i === 2 ? 1.25 * Math.PI / 180 : 0,
+  });
+  assert.equal(fitShape(mesh), null);
+});
+
+function diamondNotchCylinder(n, diameter, z, height, inset = 0) {
+  const mesh = ringMesh(n, diameter, diameter, 30);
+  const walls = 6 * (n - 2);
+  mesh.triangles.splice(walls + 6 * (n - 1), 6);
+  mesh.triangles.splice(walls, 6);
+  const left = splitVerticalEdge(mesh, n, n - 1, z);
+  const right = splitVerticalEdge(mesh, n, 1, z);
+  for (const flank of [left, right]) {
+    mesh.vertices[3 * flank] *= 1 - 2 * inset / diameter;
+    mesh.vertices[3 * flank + 1] *= 1 - 2 * inset / diameter;
+  }
+  const low = mesh.vertices.length / 3, high = low + 1;
+  const [x, y] = mesh.vertices;
+  mesh.vertices.push(x, y, z - height / 2, x, y, z + height / 2);
+  mesh.triangles.push(
+    n - 1, 0, low, n - 1, low, left, left, high, n, left, n, 2 * n - 1,
+    0, 1, right, 0, right, low, high, right, n + 1, high, n + 1, n,
+    left, low, right, left, right, high,
+  );
+  return mesh;
+}
+
+test("rejects a diamond notch across one edge of a 270-sided cylinder", () => {
+  assert.equal(fitShape(diamondNotchCylinder(270, 100, 15, 0.07)), null);
+});
+
+test("round 3 rejects a diamond notch after STL import of a 680-sided cylinder", async () => {
+  const mesh = diamondNotchCylinder(680, 500, 10, 0.4, 0.004);
+  assert.equal(fitShape(await importThroughKernel(mesh, "dense-notch-gate")), null);
+});
+
+test("round 3 rejects a 200 mm sphere with a 4° flat polar rim after STL import", async () => {
+  const mesh = uvSphere(200, 200, 200, 176 * Math.PI / 180);
+  assert.equal(fitShape(await importThroughKernel(mesh, "polar-rim-gate")), null);
+});
+
+test("round 3 fits an STL sphere with alternating ring phases", async () => {
+  const mesh = uvSphere(20, 20, 20, undefined, 24, { longitudeOffset: row => row % 2 * 0.04 });
+  assertParams(fitShape(await importThroughKernel(mesh, "alternating-phase-gate")), "sphere", { w: 20, d: 20, h: 20 });
+});
+
+test("round 3 fits a sphere with jittered latitudes and a 15° north fan", () => {
+  const mesh = uvSphere(200, 200, 200, undefined, 24, {
+    n: 48, latitudeOffset: i => i % 2 ? 0.0001 : -0.0001, northFanBands: 2,
+  });
+  assertParams(fitShape(mesh), "sphere", { w: 200, d: 200, h: 200 });
+});
+
+test("round 3 fits a 144 × 72 UV sphere in under 300 ms", t => {
+  const mesh = uvSphere(200, 200, 200, undefined, 72, { n: 144 });
+  const start = performance.now();
+  const fit = fitShape(mesh);
+  const elapsed = performance.now() - start;
+  t.diagnostic(`144 × 72 sphere fit took ${elapsed.toFixed(1)} ms`);
+  assertParams(fit, "sphere", { w: 200, d: 200, h: 200 });
+  assert.ok(elapsed < 300, `fit took ${elapsed.toFixed(1)} ms`);
+});
+
+test("fits a cylinder with 5001-point rings in under 500 ms", t => {
+  const mesh = ringMesh(5001, 1000, 1000, 30);
+  const start = performance.now();
+  const fit = fitShape(mesh);
+  const elapsed = performance.now() - start;
+  t.diagnostic(`5001-point fit took ${elapsed.toFixed(1)} ms`);
+  assert.equal(fit?.kind, "cylinder");
+  assert.ok(elapsed < 500, `fit took ${elapsed.toFixed(1)} ms`);
+});
 
 for (const [clip, bands] of [[35, 24], [5, 48]]) {
   test(`rejects a 100 mm sphere clipped ${clip}° from the pole`, () => {
