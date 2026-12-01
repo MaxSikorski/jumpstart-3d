@@ -30,7 +30,7 @@ import { Sketcher } from "./sketcher.js";
 import { store, findBody } from "./store.js";
 import { setCustomTextureSource } from "./texture.js";
 setCustomTextureSource(() => ({ ...(store.doc.texImages || {}), ...((store.preview && store.preview.texImages) || {}) }));
-import { el, parseLength, fmt, IS_MAC, IS_IOS, IS_IPHONE, watchMacLabels } from "./util.js";
+import { el, parseLength, fmt, IS_MAC, IS_IOS, IS_IPHONE, LOW_MEMORY, watchMacLabels } from "./util.js"; // jumpstart-3d: shared device memory signal
 const parseLengthMM = parseLength;
 import { evalExpr, exprScope } from "./params.js"; // jumpstart-3d: parameters
 import { getUnit, setUnit, onUnit, toU, fromU, showLen, parseLen, unitName, SNAP_SIZES } from "./units.js";
@@ -632,7 +632,7 @@ function detectPerf() {
   // memory limit Safari sets for a web page make the middle mode the safe start
   if (IS_IOS) return "high";
   if (mem <= 2 || cores <= 2) return "normal";
-  if (/CrOS/.test(ua) || mem <= 4 || cores <= 4 || /Mali|PowerVR|Adreno|Intel.*(HD Graphics( [45]\d\d)?$|HD Graphics [45]\d\d|UHD Graphics 6\d\d)/i.test(gpu)) return "high";
+  if (/CrOS/.test(ua) || LOW_MEMORY || cores <= 4 || /Mali|PowerVR|Adreno|Intel.*(HD Graphics( [45]\d\d)?$|HD Graphics [45]\d\d|UHD Graphics 6\d\d)/i.test(gpu)) return "high"; // jumpstart-3d: shared device memory signal
   return "ultra";
 }
 // from the sharpest to the lightest (Auto steps along this when things get slow)

@@ -1,10 +1,25 @@
 // Reading mesh files for import (STL and 3MF): parse, repair (weld shared corners, drop
 // duplicates, make every triangle face outwards), simplify very dense meshes while keeping
 // their shape, and pack them for the geometry worker ("assets": see kernel.js).
+import { IS_IOS, IS_ANDROID, LOW_MEMORY } from "./util.js"; // jumpstart-3d: device import budget
 import { inflate } from "./inflate.js";
 import { objPositions } from "./objimport.js"; // jumpstart-3d: OBJ import
 
-export const MESH_LIMIT = 20000; // triangles kept for editing (more makes the engine crawl)
+// jumpstart-3d: imports still simplify to the CAD target until full-detail support is ready.
+export const CAD_TRIANGLE_TARGET = 20_000;
+export const MESH_LIMIT = CAD_TRIANGLE_TARGET; // jumpstart-3d: his untouched carve.js and cosforge.js still import this name
+export const FULL_DETAIL_IMPORT_LIMIT = IS_IOS || IS_ANDROID || LOW_MEMORY ? 300_000 : 1_500_000;
+
+// Count every placement, including repeated instances of the same mesh.
+export function fitsFullDetailImport(placedTriangleCounts) {
+  let total = 0;
+  for (const count of placedTriangleCounts) {
+    if (!Number.isSafeInteger(count) || count < 0) return false;
+    total += count;
+    if (total > FULL_DETAIL_IMPORT_LIMIT) return false;
+  }
+  return true;
+}
 
 // ------------------------------------------------------------------ STL
 // raw triangle corners (9 numbers per triangle), in the file's units
@@ -425,7 +440,7 @@ export function meshBounds({ V }) {
 // merge changes the shape least, so flat faces stay flat and sharp edges stay sharp.
 // Returns { mesh, err } where err is roughly the largest distance (in the mesh's units)
 // any part of the surface moved.
-export function simplify(mesh, limit = MESH_LIMIT) {
+export function simplify(mesh, limit = CAD_TRIANGLE_TARGET) { // jumpstart-3d: retain the CAD target
   let nt = mesh.I.length / 3;
   if (nt <= limit) return { mesh, err: 0 };
   let pre = 0;

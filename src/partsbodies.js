@@ -2,10 +2,10 @@
 import { store, nextSeq, IDENTITY } from "./store.js";
 import { uid } from "./util.js";
 import { nextName, groupBodiesInDoc } from "./ops.js";
-import { repairMesh, packMesh, toB64, contentId, simplify, MESH_LIMIT } from "./meshimport.js";
+import { repairMesh, packMesh, toB64, contentId, simplify, CAD_TRIANGLE_TARGET } from "./meshimport.js"; // jumpstart-3d: retain the CAD target
 
 export function addPartBodies(app, parts, groups, label) {
-  const meshes = parts.map((part) => { let mesh = repairMesh(part.pos).mesh; if (mesh.I.length / 3 > MESH_LIMIT) { const result = simplify(mesh, MESH_LIMIT); if (result?.mesh) mesh = result.mesh; } return mesh; });
+  const meshes = parts.map((part) => { let mesh = repairMesh(part.pos).mesh; if (mesh.I.length / 3 > CAD_TRIANGLE_TARGET) { const result = simplify(mesh, CAD_TRIANGLE_TARGET); if (result?.mesh) mesh = result.mesh; } return mesh; });
   let top = [];
   store.update((doc) => {
     doc.assets = doc.assets || {};
