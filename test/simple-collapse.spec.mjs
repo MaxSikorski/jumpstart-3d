@@ -66,7 +66,7 @@ const sameCamera = (got, want, label, keepTarget = true) => {
   if (keepTarget) got.target.forEach((n, i) => expect(Math.abs(n - want.target[i]), `${label}: target ${got.target} vs ${want.target}`).toBeLessThan(0.05));
 };
 async function zoomAndOrbit(page) {
-  await page.evaluate(() => { const vp = window.__app.vp, v = vp.view; v.az = 0.7; v.el = 0.45; v.dist = 38; v.target.set(12, -7, 4); vp.updateCamera?.(); });
+  await page.evaluate(() => { const vp = window.__app.vp, v = vp.view; vp.anim = null; v.az = 0.7; v.el = 0.45; v.dist = 38; v.roll = 0.2; v.target.set(12, -7, 4); vp.updateCamera?.(); /* no running move may overwrite it */ });
   await page.waitForTimeout(300);
 }
 for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -76,16 +76,19 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     await page.evaluate(() => { const id = JS3D.add("box", { size: [20, 20, 20] }); JS3D.select([id]); }); await waitIdle(page); // a selection shows the shape panel handle on a phone
     await page.waitForTimeout(600); // let the add settle before the camera is set
     await zoomAndOrbit(page);
-    const start = await camera(page);
+    const start = await camera(page), ran = [];
     for (const part of ["panel", "bottom", "rail", "top"]) {
       const button = page.locator(`#simple-collapse-${part}`);
       if (!(await button.isVisible())) continue;
+      ran.push(part);
       for (const step of ["hide", "show"]) {
         await button.click(); await expect(button).toHaveAttribute("aria-expanded", String(step === "show"));
         await page.waitForTimeout(500); // the old reset ran two frames later
         sameCamera(await camera(page), start, `${part} ${step}`);
       }
     }
+    expect(ran, "every handle shown at this size was tried").toEqual(size.width > 640 ? ["panel", "bottom", "rail", "top"] : ran);
+    expect(ran.length).toBeGreaterThanOrEqual(size.width > 640 ? 4 : 2);
     // the whole-plate button still reframes on purpose
     await page.click("#simple-whole-plate");
     await expect.poll(async () => Math.abs((await camera(page)).dist - start.dist) > 1).toBe(true);
