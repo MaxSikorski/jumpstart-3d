@@ -87,8 +87,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
         sameCamera(await camera(page), start, `${part} ${step}`);
       }
     }
-    expect(ran, "every handle shown at this size was tried").toEqual(size.width > 640 ? ["panel", "bottom", "rail", "top"] : ran);
-    expect(ran.length).toBeGreaterThanOrEqual(size.width > 640 ? 4 : 2);
+    expect(ran, "every handle was tried").toEqual(["panel", "bottom", "rail", "top"]);
     // the whole-plate button still reframes on purpose
     await page.click("#simple-whole-plate");
     await expect.poll(async () => Math.abs((await camera(page)).dist - start.dist) > 1).toBe(true);
