@@ -158,3 +158,48 @@ test('strips alternate winding and fans reuse their first vertex', () => {
     assert.deepEqual([...fan.slice(12, 15)], [...fan.slice(6, 9)]);
   }
 });
+
+test('GLB rejects non-integer references', () => {
+  const edits = [
+    j => { j.nodes[0].children = [1, '1', [1]]; },
+    j => { j.scenes[j.scene ?? 0].nodes = ['0']; },
+    j => { j.scene = '0'; },
+    j => { j.nodes[1].mesh = '0'; },
+    j => { j.meshes[0].primitives[0].material = '0'; },
+    j => { j.meshes[0].primitives[0].attributes.POSITION = '0'; },
+    j => { j.meshes[0].primitives[0].attributes.NORMAL = [0]; },
+    j => { j.meshes[0].primitives[0].indices = '1'; },
+    j => { j.accessors[0].bufferView = '0'; },
+    j => { j.bufferViews[0].buffer = '0'; },
+  ];
+  for (const edit of edits) assert.throws(() => glbParts(editGLB(edit)), /This GLB file looks damaged\./);
+});
+
+function objCube(x, first, reverse = false) {
+  const vertices = [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]];
+  const faces = [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
+  return vertices.map(([a,b,c]) => `v ${a+x} ${b} ${c}\n`).join('') +
+    faces.map(face => `f ${(reverse ? [...face].reverse() : face).map(i => i + first).join(' ')}\n`).join('');
+}
+
+test('OBJ checks volume separately for disconnected shells', () => {
+  const obj = 'g A\n' + objCube(0, 1) + objCube(3, 9, true) + 'g B\n' + objCube(6, 17);
+  assert.deepEqual(objParts(encoded(obj)).map(p => p.name), ['A', 'B']);
+  const flat = 'v 10 0 0\nv 11 0 0\nv 10 1 0\nf 25 26 27\nf 27 26 25\n';
+  assert.equal(objParts(encoded(obj + 'g A\n' + flat)).length, 1);
+});
+
+test('empty OBJ object declarations do not suppress group splitting', () => {
+  const obj = 'o Same\no Same\ng A\n' + objCube(0, 1) + 'g B\n' + objCube(3, 9);
+  assert.deepEqual(objParts(encoded(obj)).map(p => p.name), ['A', 'B']);
+});
+
+test('OBJ zip resolves a material path relative to the OBJ folder first', async () => {
+  const obj = 'mtllib palettes/paint.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl paint\nf 1 2 3\n';
+  const zip = storedZip([
+    ['model/model.obj', obj],
+    ['model/paint.mtl', 'newmtl paint\nKd 0 0 1\n'],
+    ['model/Palettes/Paint.mtl', 'newmtl paint\nKd 1 0 0\n'],
+  ]);
+  assert.equal((await objZipParts(zip))[0].color, '#ff0000');
+});

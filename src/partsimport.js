@@ -25,26 +25,46 @@ function* linesOf(buffer) {
 }
 // Split groups or materials only when each piece encloses a nonzero volume.
 function isClosed(faceList) {
-  let volume = 0;
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const triangles = [], parents = [];
   const edges = new Map(), key = (p, i) => `${Math.round(p[i] * 1e4)},${Math.round(p[i + 1] * 1e4)},${Math.round(p[i + 2] * 1e4)}`;
-  for (const pos of faceList) for (let t = 0; t < pos.length; t += 9) {
-    for (let i = 0; i < 9; i++) {
-      const axis = i % 3;
-      min[axis] = Math.min(min[axis], pos[t + i]);
-      max[axis] = Math.max(max[axis], pos[t + i]);
+  const root = (i) => {
+    while (parents[i] !== i) {
+      parents[i] = parents[parents[i]];
+      i = parents[i];
     }
-    volume += (pos[t] * (pos[t + 4] * pos[t + 8] - pos[t + 5] * pos[t + 7]) + pos[t + 1] * (pos[t + 5] * pos[t + 6] - pos[t + 3] * pos[t + 8]) + pos[t + 2] * (pos[t + 3] * pos[t + 7] - pos[t + 4] * pos[t + 6])) / 6;
+    return i;
+  };
+  for (const pos of faceList) for (let t = 0; t < pos.length; t += 9) {
+    const index = triangles.length;
+    triangles.push(pos.slice(t, t + 9));
+    parents.push(index);
     const k = [key(pos, t), key(pos, t + 3), key(pos, t + 6)];
     for (let e = 0; e < 3; e++) {
       const a = k[e], b = k[(e + 1) % 3];
       if (a === b) continue;
       const id = a < b ? a + "|" + b : b + "|" + a;
-      edges.set(id, (edges.get(id) || 0) + 1);
+      if (!edges.has(id)) edges.set(id, []);
+      edges.get(id).push(index);
     }
   }
-  for (const n of edges.values()) if (n !== 2) return false;
-  return edges.size > 0 && Math.abs(volume) > 1e-9 * Math.hypot(...max.map((v, i) => v - min[i])) ** 3;
+  if (!edges.size) return false;
+  for (const adjacent of edges.values()) {
+    if (adjacent.length !== 2) return false;
+    parents[root(adjacent[0])] = root(adjacent[1]);
+  }
+  const shells = new Map();
+  for (let i = 0; i < triangles.length; i++) {
+    const id = root(i), pos = triangles[i];
+    if (!shells.has(id)) shells.set(id, { volume: 0, min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
+    const shell = shells.get(id);
+    for (let j = 0; j < 9; j++) {
+      const axis = j % 3;
+      shell.min[axis] = Math.min(shell.min[axis], pos[j]);
+      shell.max[axis] = Math.max(shell.max[axis], pos[j]);
+    }
+    shell.volume += (pos[0] * (pos[4] * pos[8] - pos[5] * pos[7]) + pos[1] * (pos[5] * pos[6] - pos[3] * pos[8]) + pos[2] * (pos[3] * pos[7] - pos[4] * pos[6])) / 6;
+  }
+  return [...shells.values()].every(({ volume, min, max }) => Math.abs(volume) > 1e-9 * Math.hypot(...max.map((v, i) => v - min[i])) ** 3);
 }
 function objParts(buffer, mtlText = "") {
   const colors = new Map();
@@ -63,7 +83,6 @@ function objParts(buffer, mtlText = "") {
     if (f[0] === "o") {
       o = f.slice(1).join(" ");
       objectId++;
-      objects.add(objectId);
     } else if (f[0] === "g") {
       g = f.slice(1).join(" ");
       if (g && g !== "default") groups.add(g);
@@ -84,6 +103,7 @@ function objParts(buffer, mtlText = "") {
       const pos = [];
       for (let i = 1; i + 1 < v.length; i++) for (const vertex of [v[0], v[i], v[i + 1]]) for (const coordinate of vertex) pos.push(coordinate);
       faces.push({ o, objectId, g, m, pos });
+      if (objectId) objects.add(objectId);
       materials.add(m);
     }
   }
@@ -124,7 +144,8 @@ async function objZipParts(u8) {
   const folder = (n) => n.replace(/\\/g, "/").split("/").slice(0, -1).join("/").toLowerCase();
   const mtls = names.filter((n) => /\.mtl$/i.test(n));
   const named = (n) => lib && basename(n) === basename(lib[1].trim());
-  const mtl = mtls.find((n) => folder(n) === folder(obj) && named(n)) || mtls.find(named) || mtls.find((n) => folder(n) === folder(obj)) || mtls[0];
+  const relative = lib && [folder(obj), lib[1].trim().replace(/\\/g, "/").toLowerCase()].filter(Boolean).join("/");
+  const mtl = mtls.find((n) => n.replace(/\\/g, "/").toLowerCase() === relative) || mtls.find((n) => folder(n) === folder(obj) && named(n)) || mtls.find(named) || mtls.find((n) => folder(n) === folder(obj)) || mtls[0];
   return objParts(data, mtl ? new TextDecoder().decode(await z.get(mtl)) : "");
 }
 const identity = () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -163,9 +184,26 @@ function glbParts(u8) {
   if ((json.buffers || []).some((b) => b.uri !== void 0)) throw new Error("This glTF file keeps its data in a separate file. Export a .glb instead.");
   if ((json.extensionsRequired || []).includes("KHR_draco_mesh_compression") || (json.meshes || []).some((m) => (m.primitives || []).some((p) => p.extensions?.KHR_draco_mesh_compression))) throw new Error("This GLB file is Draco-compressed. Export it without compression.");
   if (!bin) damaged();
+  const validIndex = (index) => Number.isInteger(index) && index >= 0;
+  const checkIndex = (index) => { if (!validIndex(index)) damaged(); };
+  if (json.scene !== void 0) checkIndex(json.scene);
+  for (const scene of json.scenes || []) for (const index of scene.nodes || []) checkIndex(index);
+  for (const node of json.nodes || []) {
+    if (node.mesh !== void 0) checkIndex(node.mesh);
+    for (const index of node.children || []) checkIndex(index);
+  }
+  for (const mesh of json.meshes || []) for (const primitive of mesh.primitives || []) {
+    if (primitive.material !== void 0) checkIndex(primitive.material);
+    if (primitive.indices !== void 0) checkIndex(primitive.indices);
+    for (const index of Object.values(primitive.attributes || {})) checkIndex(index);
+    for (const target of primitive.targets || []) for (const index of Object.values(target)) checkIndex(index);
+  }
+  for (const a of json.accessors || []) if (a.bufferView !== void 0) checkIndex(a.bufferView);
+  for (const view of json.bufferViews || []) checkIndex(view.buffer);
   function accessor(index, type) {
+    if (!validIndex(index)) damaged();
     const a = json.accessors?.[index], v = json.bufferViews?.[a?.bufferView], sizes = { 5121: 1, 5123: 2, 5125: 4, 5126: 4 }, size = sizes[a?.componentType], count = type === "VEC3" ? 3 : 1;
-    if (!a || !v || !Number.isInteger(a.componentType) || !COMPONENT_TYPES.has(a.componentType) || a.type !== type || !size || v.buffer !== 0 || a.sparse || !Number.isSafeInteger(a.count) || a.count < 0 || !Number.isSafeInteger(v.byteLength) || v.byteLength < 0 || !Number.isSafeInteger(v.byteOffset || 0) || !Number.isSafeInteger(a.byteOffset || 0) || !Number.isSafeInteger(v.byteStride || 0) || type === "VEC3" && a.componentType !== 5126 || type === "SCALAR" && a.componentType === 5126) damaged();
+    if (!a || !validIndex(a.bufferView) || !v || !Number.isInteger(a.componentType) || !COMPONENT_TYPES.has(a.componentType) || a.type !== type || !size || v.buffer !== 0 || a.sparse || !Number.isSafeInteger(a.count) || a.count < 0 || !Number.isSafeInteger(v.byteLength) || v.byteLength < 0 || !Number.isSafeInteger(v.byteOffset || 0) || !Number.isSafeInteger(a.byteOffset || 0) || !Number.isSafeInteger(v.byteStride || 0) || type === "VEC3" && a.componentType !== 5126 || type === "SCALAR" && a.componentType === 5126) damaged();
     const start = (v.byteOffset || 0) + (a.byteOffset || 0), stride = v.byteStride || size * count, end = start + (a.count ? (a.count - 1) * stride + size * count : 0);
     if (start < 0 || stride < size * count || end > bin.length || end > (v.byteOffset || 0) + v.byteLength || (a.byteOffset || 0) < 0) damaged();
     const d = new DataView(bin.buffer, bin.byteOffset, bin.byteLength), out = [];
@@ -184,17 +222,19 @@ function glbParts(u8) {
   const parts = [], candidates = [], visited = new Set();
   const nodes = json.nodes || [], meshes = json.meshes || [];
   function walk(index, parent, path) {
-    if (visited.has(index) || !nodes[index]) damaged();
+    if (!validIndex(index) || visited.has(index) || !nodes[index]) damaged();
     visited.add(index);
     const n = nodes[index];
     for (const [key, length] of [["matrix", 16], ["translation", 3], ["scale", 3], ["rotation", 4]]) if (n[key] !== void 0 && (!Array.isArray(n[key]) || n[key].length !== length || !n[key].every(Number.isFinite))) damaged();
     const matrix = multiply(parent, transform(n)), start = parts.length, entry = { name: n.name || "Group", parentPath: path };
     const ownPath = [...path, entry];
     if (n.mesh !== void 0) {
+      if (!validIndex(n.mesh)) damaged();
       const mesh = meshes[n.mesh];
       if (!mesh) damaged();
       const buckets = new Map();
       for (const prim of mesh.primitives || []) {
+        if (prim.material !== void 0 && !validIndex(prim.material)) damaged();
         if (prim.mode !== void 0 && ![4, 5, 6].includes(prim.mode)) continue;
         const positions = accessor(prim.attributes?.POSITION, "VEC3"), indices = prim.indices === void 0 ? positions.map((_, i) => i) : accessor(prim.indices, "SCALAR"), key = prim.material ?? null;
         if ((prim.mode === void 0 || prim.mode === 4) && indices.length % 3) damaged();
