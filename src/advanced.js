@@ -42,7 +42,7 @@ import { initPipeCoil } from "./pipecoil.js";
 import { initFasteners, MAX_TURNS, WARN_TURNS, tooMany } from "./fasteners.js"; // jumpstart-3d: fasteners (JS3D.fastener, the turns guard)
 import { initHolePattern } from "./holepattern.js"; // jumpstart-3d: hole pattern
 import { initFillOpenings } from "./fillopenings.js"; // jumpstart-3d: fill openings
-import { fitShape } from "./shapefit.js"; // jumpstart-3d: make editable
+import { fitShape, keepsRoundBounds } from "./shapefit.js"; // jumpstart-3d: make editable
 import { initFaceBox } from "./facebox.js"; // jumpstart-3d: box on face
 import { initGears } from "./gears.js"; // jumpstart-3d: gears
 import { snapSwitch, fine, makeGizmo, axisAlong, ringDrag, turnFeedback, placePill } from "./rotationui.js"; // jumpstart-3d: rotation access
@@ -9159,47 +9159,45 @@ export function initAdvanced(app) {
   }
 
   // Cache both matches and rejections for the current design's built geometry.
-  const shapeFits = new Map();
-  const fittedBodies = new Map();
-  const editorOwners = ["codeCad", "sculpt", "turned"];
-  const fitKey = (b) => JSON.stringify([b._key, b.node.asset]);
+  let shapeFits = new WeakMap();
+  const fitBlockers = [
+    b => b.codeCad || b.sculpt || b.turned,
+    b => b.textures?.length || b.appearance?.faces?.length,
+    b => {
+      const paint = store.doc.printPaint;
+      return Object.hasOwn(paint?.faces ?? {}, b.id) || (paint?.of?.[b.id] ?? 0) !== 0;
+    },
+  ];
   store.on((kind) => {
-    if (kind === "load") {
-      shapeFits.clear();
-      fittedBodies.clear();
-    } else if (kind === "change" && fittedBodies.size) {
-      const bodies = new Map(store.doc.bodies.map(b => [b.id, b]));
-      for (const [id, { key, node }] of fittedBodies) {
-        if (JSON.stringify(bodies.get(id)?.node) === node) continue;
-        shapeFits.delete(key);
-        fittedBodies.delete(id);
-      }
-    }
+    if (kind === "load") shapeFits = new WeakMap();
   });
   function canFitBody(b) {
     return store.view === store.doc && !!b && !b.locked
       && (b.node.t === "mesh" || b.node.t === "step") && !b.node.mods?.length
-      && !b.textures?.length && !b.appearance?.faces?.length && !editorOwners.some(field => b[field]);
+      && !fitBlockers.some(blocked => blocked(b));
+  }
+  function fitResult(b) {
+    if (!canFitBody(b) || !b._key) return null;
+    const res = app.kernel.get(b._key);
+    return res?.ok && res.mesh ? res : null;
   }
   function fitBody(id) {
     const b = findBody(store.doc, id);
-    if (!canFitBody(b) || !b._key) return null;
-    const key = fitKey(b);
-    if (!shapeFits.has(key)) {
-      const res = app.kernel.get(b._key);
-      if (!res?.ok || !res.mesh) return null;
-      shapeFits.set(key, fitShape(res.mesh));
-    }
-    fittedBodies.set(id, { key, node: JSON.stringify(b.node) });
-    return shapeFits.get(key);
+    const res = fitResult(b);
+    if (!res) return null;
+    if (!shapeFits.has(res)) shapeFits.set(res, fitShape(res.mesh));
+    const fit = shapeFits.get(res);
+    return fit && keepsRoundBounds(fit, res.mesh, b.m) ? fit : null;
   }
   function fitLabel({ kind, p: { w, d, h } }) {
     return `Looks like a ${kind}, ${[w, d, h].map(n => showLen(n)).join(" × ")} ${getUnit()}`;
   }
   app.onBuilt = () => {
     if (app.sel.length !== 1 || (app.mode !== "beginner" && app.mode !== "advanced") || app.command || app.sketcher.active) return;
-    const [b] = app.selected();
-    if (canFitBody(b) && b._key && !shapeFits.has(fitKey(b)) && fitBody(b.id)) app.refreshUI("geometry");
+    const res = fitResult(app.selected()[0]);
+    if (!res || shapeFits.has(res)) return;
+    shapeFits.set(res, fitShape(res.mesh));
+    app.refreshUI("geometry");
   };
   function makeEditable(ids) {
     if (app.simLock || store.view !== store.doc) return;

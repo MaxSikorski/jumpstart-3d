@@ -540,7 +540,10 @@ function ellipse(points) {
   const minor = scale * Math.sqrt(2 * k / (a + c + delta));
   const major = scale * Math.sqrt(2 * k / (a + c - delta));
   const center = [origin[0] + cx * scale, origin[1] + cy * scale];
-  if (major - minor < 1e-9) return { center, rx: major, ry: minor, angle: 0 };
+  if (major - minor < Math.max(1e-9, major * 2e-7)) {
+    const radius = (major + minor) / 2;
+    return { center, rx: radius, ry: radius, angle: 0 };
+  }
   // Prefer the axis closest to the provisional X to break the X/Y symmetry.
   if (Math.abs(theta) <= Math.PI / 4) return { center, rx: minor, ry: major, angle: theta };
   return { center, rx: major, ry: minor, angle: theta - Math.sign(theta) * Math.PI / 2 };
@@ -706,16 +709,60 @@ function facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, to
   return Math.max(baseError, lidError);
 }
 
-function fitRoundRings(s, base, lid, axes, z0, h, tol) {
+function smoothRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol) {
+  const n = base.length;
+  const volume = Math.PI * rx * ry * h * (1 + top + top * top) / 3;
+  const polygonRatio = n * Math.sin(TAU / n) / TAU;
+  if (s.volume < volume * polygonRatio * 0.995 || s.volume > volume * 1.005) return Infinity;
+
+  const indices = new Map();
+  let err = matchRing(base, frame, origin, rx, ry, 0, phase, tol, indices, 0);
+  if (top) {
+    const lidPhase = ringPhase(lid, frame, origin, rx, ry);
+    err = Math.max(err, matchRing(lid, frame, origin, top * rx, top * ry, h, lidPhase, tol, indices, 1));
+  } else {
+    err = Math.max(err, Math.sqrt(length2(sub(sub(lid[0], origin), mul(frame[2], h)))));
+  }
+  if (err > tol) return Infinity;
+
+  const scaleAt = z => 1 - (1 - top) * z / h;
+  const distance = localDistance(frame, origin, (x, y, z) => {
+    const scale = scaleAt(z);
+    return scale > 0 ? ellipsoidDistance([x, y], [rx * scale, ry * scale], Math.min(rx, ry) * scale) : Infinity;
+  });
+  for (const p of side) {
+    err = Math.max(err, distance(p));
+    if (err > tol) return Infinity;
+  }
+
+  const angles = new Map([...base, ...side, ...(top ? lid : [])].map(p => [p, ringAngle(p, frame, origin, rx, ry)]));
+  const level = localDistance(frame, origin, (_x, _y, z) => z);
+  const caps = [0, 0];
+  for (let i = 0; i < s.ids.length; i += 3) {
+    const points = [0, 1, 2].map(j => s.points[s.ids[i + j]]);
+    if (points.every(p => indices.get(p) < n)) { caps[0]++; continue; }
+    if (points.every(p => indices.get(p) >= n)) { caps[1]++; continue; }
+    const arc = points.map(p => angles.get(p)).filter(a => a !== undefined).sort((a, b) => a - b);
+    const gaps = arc.slice(1).map((a, j) => a - arc[j]);
+    const span = TAU - Math.max(TAU + arc[0] - arc.at(-1), ...gaps);
+    if (span >= Math.PI) return Infinity;
+    const center = s.faces[i / 3].center;
+    // In a horizontal slice the facet spans at most this angular arc. Its
+    // chord sagitta scales with the largest semi-axis at the slice height.
+    const sagitta = scaleAt(level(center)) * Math.max(rx, ry) * (1 - Math.cos(span / 2));
+    if (distance(center) > tol + sagitta) return Infinity;
+  }
+  return caps[0] === n - 2 && caps[1] === (top ? n - 2 : 0) ? err : Infinity;
+}
+
+function fitRoundRings(s, base, lid, side, axes, z0, h, tol) {
   if (base.length < 12 || (lid.length !== 1 && lid.length !== base.length)) return null;
   const [u, v] = axes;
   const project = p => [dot(u, p), dot(v, p)];
   const fitted = ellipse(base.map(project));
   if (!fitted) return null;
-  const w = round(2 * fitted.rx);
-  const d = round(2 * fitted.ry);
-  const rx = w / 2;
-  const ry = d / 2;
+  const rx = round(2 * fitted.rx) / 2;
+  const ry = round(2 * fitted.ry) / 2;
   if (Math.min(rx, ry) <= 0) return null;
   const origin = framePoint(axes, ...fitted.center, z0);
   const frame = rotationInPlane(axes, fitted.angle);
@@ -729,23 +776,27 @@ function fitRoundRings(s, base, lid, axes, z0, h, tol) {
     if (top > 1 || top < 0.005) return null;
   }
   const phase = ringPhase(base, frame, origin, rx, ry);
-  const err = facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, tol);
+  const err = side.length
+    ? smoothRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol)
+    : facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, tol);
   if (err > tol) return null;
-  const p = { w, d, h };
-  if (top === 1) return result(s, "cylinder", frame, origin, { ...p, r: 0, c: 0 }, err);
-  return result(s, "cone", frame, origin, { ...p, top }, err);
+  const measured = bounds(s, frame);
+  const p = { w: round(measured.w), d: round(measured.d), h };
+  if (top === 1) return result(s, "cylinder", frame, measured.origin, { ...p, r: 0, c: 0 }, err);
+  return result(s, "cone", frame, measured.origin, { ...p, top }, err);
 }
 
 function capRings(corners, z, lo, hi, tol) {
   const low = [];
   const high = [];
+  const side = [];
   for (const p of corners) {
     const level = dot(p, z);
     if (level - lo <= tol) low.push(p);
     else if (hi - level <= tol) high.push(p);
-    else return null;
+    else side.push(p);
   }
-  return [low, high];
+  return [low, high, side];
 }
 
 function ringFrames(s, groups, pca, tol, best) {
@@ -756,15 +807,13 @@ function ringFrames(s, groups, pca, tol, best) {
     const [lo, hi] = extent(s.corners, z);
     const h = round(hi - lo);
     if (h < 0.01) continue;
-    const rings = capRings(s.corners, z, lo, hi, Math.min(tol, h / 10));
-    if (!rings) continue;
-    const [low, high] = rings;
+    const [low, high, side] = capRings(s.corners, z, lo, hi, Math.min(tol, h / 10));
     const x = axesForX(z, [], WORLD)[0];
     const axes = [x, cross(z, x), z];
-    best = prefer(best, fitPrism(s, low, high, axes, lo, h, tol));
-    best = prefer(best, fitRoundRings(s, low, high, axes, lo, h, tol));
+    if (!side.length) best = prefer(best, fitPrism(s, low, high, axes, lo, h, tol));
+    best = prefer(best, fitRoundRings(s, low, high, side, axes, lo, h, tol));
     const flipped = [x, mul(axes[1], -1), mul(z, -1)];
-    best = prefer(best, fitRoundRings(s, high, low, flipped, -hi, h, tol));
+    best = prefer(best, fitRoundRings(s, high, low, side, flipped, -hi, h, tol));
     if (best?.err <= 1e-9) return best;
   }
   return best;
@@ -832,6 +881,13 @@ function ellipsoidSurface(s, { axes, radii, center }, tol) {
   for (const f of s.faces) {
     const deviation = distance(f.center);
     if (deviation > tol + 1.5 * f.edge2 / (8 * curvatureRadius)) return null;
+    // Thin triangles can have steep normals even when their centers are within tolerance.
+    if (deviation > tol) {
+      const r = sub(f.center, center);
+      const gradient = framePoint(axes, ...axes.map((axis, i) => dot(axis, r) / rounded[i] ** 2));
+      const facetAngle = Math.asin(Math.min(1, Math.sqrt(f.edge2) / shortest));
+      if (!(length2(gradient) > 0 && dot(f.n, norm(gradient)) >= Math.cos(facetAngle + 2 * ANGLE))) return null;
+    }
     err = Math.max(err, deviation);
   }
   const origin = center.map((v, i) => v - rz * axes[2][i]);
@@ -847,6 +903,34 @@ function fitSphere(s, pca, tol) {
   const refined = refineEllipsoid(s, initial);
   const fit = refined && ellipsoidSurface(s, refined, tol);
   return fit || ellipsoidSurface(s, initial, tol);
+}
+
+// Project the two end sections and the source mesh onto the body's world axes.
+export function keepsRoundBounds(fit, { vertices }, placement) {
+  if (fit.kind !== "cylinder" && fit.kind !== "cone") return true;
+  const { m, p: { w, d, h, top = 1 } } = fit;
+  const x = m.slice(0, 3);
+  const y = m.slice(4, 7);
+  const z = m.slice(8, 11);
+  const origin = m.slice(12, 15);
+  for (let axis = 0; axis < 3; axis++) {
+    const row = [placement[axis], placement[axis + 4], placement[axis + 8]];
+    const base = dot(row, origin);
+    const rise = dot(row, z) * h;
+    const radius = Math.hypot(dot(row, x) * w / 2, dot(row, y) * d / 2);
+    const fittedMin = base + Math.min(-radius, rise - top * radius);
+    const fittedMax = base + Math.max(radius, rise + top * radius);
+    let meshMin = Infinity;
+    let meshMax = -Infinity;
+    for (let i = 0; i < vertices.length; i += 3) {
+      const t = row[0] * vertices[i] + row[1] * vertices[i + 1] + row[2] * vertices[i + 2];
+      meshMin = Math.min(meshMin, t);
+      meshMax = Math.max(meshMax, t);
+    }
+    const error = Math.max(Math.abs(fittedMin - meshMin), Math.abs(fittedMax - meshMax));
+    if (error > 0.05) return false;
+  }
+  return true;
 }
 
 /** Fit one supported primitive to a closed triangle shell, in the mesh's frame. */

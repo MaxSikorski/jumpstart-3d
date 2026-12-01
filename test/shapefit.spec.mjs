@@ -1,4 +1,4 @@
-// Round-trip the kernel's display triangles through the real STL picker.
+// Round-trip kernel-built shapes through the real STL picker.
 import { test, expect } from "@playwright/test";
 import { boot, watchErrors, loadDoc, newDoc, waitIdle } from "./helpers.mjs";
 
@@ -20,29 +20,14 @@ async function addRotated(kind, size, degrees = 37) {
   }, { kind, size, degrees });
 }
 
-async function builtStl(id, facetedCone = false) {
+async function builtStl(id) {
   await waitIdle(page);
-  const { vertices, triangles } = await page.evaluate(({ id, facetedCone }) => {
+  const { vertices, triangles } = await page.evaluate(id => {
     const { kernel, scene } = window.__app;
     const body = window.__store.doc.bodies.find((b) => b.id === id);
     const res = kernel.get(body._key);
     if (!res?.ok) throw new Error(res?.error || `Missing kernel mesh for ${body.name}`);
-    let { vertices, triangles } = res.mesh;
-    if (facetedCone) {
-      // The display tessellator inserts bands on the smooth cone. Emit a
-      // regular cap-only STL of the same cone for the strict fitting path.
-      const { w, d, h } = body.node.p;
-      const sides = 64;
-      vertices = [];
-      triangles = [];
-      for (let i = 0; i < sides; i++) {
-        const a = 2 * Math.PI * i / sides;
-        vertices.push(w * Math.cos(a) / 2, d * Math.sin(a) / 2, 0);
-        triangles.push(i, (i + 1) % sides, sides);
-      }
-      vertices.push(0, 0, h);
-      for (let i = 1; i < sides - 1; i++) triangles.push(0, i + 1, i);
-    }
+    const { vertices, triangles } = res.mesh;
     const group = scene.views.get(id).group;
     const point = group.position.clone();
     const world = new Float32Array(vertices.length);
@@ -51,7 +36,7 @@ async function builtStl(id, facetedCone = false) {
       point.fromArray(vertices, i).applyMatrix4(group.matrix).toArray(world, i);
     }
     return { vertices: Array.from(world), triangles: Array.from(triangles) };
-  }, { id, facetedCone });
+  }, id);
   const count = triangles.length / 3;
   const bytes = Buffer.alloc(84 + 50 * count);
   bytes.writeUInt32LE(count, 80);
@@ -63,6 +48,22 @@ async function builtStl(id, facetedCone = false) {
     }
   }
   return bytes;
+}
+
+async function fineStl(id) {
+  await waitIdle(page);
+  const bytes = await page.evaluate(async id => {
+    const setting = "jumpstart.exportQuality";
+    const previous = localStorage.getItem(setting);
+    localStorage.setItem(setting, "fine");
+    try {
+      return Array.from(await window.JS3D.export("stl", { ids: [id] }));
+    } finally {
+      if (previous === null) localStorage.removeItem(setting);
+      else localStorage.setItem(setting, previous);
+    }
+  }, id);
+  return Buffer.from(bytes);
 }
 
 async function importStl(mode, name, buffer) {
@@ -130,7 +131,8 @@ for (const [kind, size] of [
   test(`fits and replaces a rotated ${kind} STL in place`, async () => {
     await loadDoc(page, newDoc(`Fit ${kind}`, "beginner"));
     const source = await addRotated(kind, size);
-    const mesh = await importStl("beginner", `${kind}.stl`, await builtStl(source, kind === "cone"));
+    const bytes = kind === "cone" ? await fineStl(source) : await builtStl(source);
+    const mesh = await importStl("beginner", `${kind}.stl`, bytes);
     await page.evaluate(id => {
       window.JS3D.rotate(id, "x", 21, { about: [0, 0, 0] });
       window.JS3D.move(id, [16, -7, 4]);
