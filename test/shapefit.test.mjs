@@ -8,6 +8,7 @@ import { Matrix4, Vector3 } from "../third_party/three/build/three.module.js";
 import { packMesh, parseSTL, repairMesh } from "../src/meshimport.js";
 import { fitShape, keepsRoundBounds } from "../src/shapefit.js";
 import { makeSTL } from "../src/simexport.js";
+import { denseBox } from "./fixtures/shape-fit.mjs";
 
 const TAU = 2 * Math.PI;
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -258,6 +259,35 @@ test("keeps the rebuilt apex of a pointed 800 × 20 × 30 mm cone with a 13-side
   assertParams(fit, "cone", { w: 800, d: 20 * Math.cos(Math.PI / 26) });
   assert.ok(keepsRoundBounds(fit, mesh, IDENTITY));
 });
+
+for (const [kind, top] of [["cylinder", 1], ["cone", 0.5]]) {
+  for (const [w, d] of [[800, 20], [100, 100]]) {
+    test(`keeps the rebuilt lid of a 13-sided ${w} × ${d} mm ${kind} on axis`, async () => {
+      const mesh = ringMesh(13, w, d, 30, top, 0);
+      const fit = fitShape(mesh);
+      assert.equal(fit?.kind, kind);
+      const { buildBodies } = await (kernelReady ??= loadKernel());
+      const id = `odd-lid-${kind}-${w}`;
+      const node = { t: "prim", kind, p: fit.p, mods: [] };
+      const [built] = buildBodies([{ id, rev: id, node }]);
+      assert.ok(built.ok, built.error);
+      const lidX = ({ vertices }) => vertices.filter((_, i) => i % 3 === 0 && close(vertices[i + 2], 30));
+      const original = lidX(mesh);
+      const lid = lidX(moved(built.mesh, fit.m));
+      const lo = Math.min(...lid);
+      const hi = Math.max(...lid);
+      // Compare the smooth cap at the source ring's two X supports. The
+      // negative support falls between two vertices of the 13-sided ring.
+      const ringLo = lo + (hi - lo) / 2 * (1 - Math.cos(Math.PI / 13));
+      assert.ok(Math.abs(ringLo - Math.min(...original)) <= 0.05,
+        `lid min X: ${ringLo} vs ${Math.min(...original)}`);
+      assert.ok(Math.abs(hi - Math.max(...original)) <= 0.05,
+        `lid max X: ${hi} vs ${Math.max(...original)}`);
+      assert.equal(fit.baseSides, 13);
+      assert.ok(keepsRoundBounds(fit, mesh, IDENTITY));
+    });
+  }
+}
 
 test("allows one side of the world box to grow by one facet sagitta for an odd pointed cone", () => {
   const mesh = ringMesh(13, 800, 20, 30, 0, 0);
@@ -837,43 +867,6 @@ test("rejects pointed and truncated cones with fewer than 12 sides", () => {
   assert.equal(fitShape(ringMesh(11, 20, 20, 30, 0.5)), null);
 });
 
-function denseBox() {
-  const vertices = [];
-  const triangles = [];
-  const n = 40;
-  const faces = [
-    (a, b) => [b, a, 0], (a, b) => [a, b, 30],
-    (a, b) => [a, -10, b], (a, b) => [a, 10, 30 - b],
-    (a, b) => [-10, a, 30 - b], (a, b) => [10, a, b],
-  ];
-  for (let side = 0; side < faces.length; side++) {
-    const start = vertices.length / 3;
-    for (let i = 0; i <= n; i++) {
-      const a = -10 + 20 * i / n;
-      for (let j = 0; j <= n; j++) {
-        const b = side < 2 ? -10 + 20 * j / n : 30 * j / n;
-        vertices.push(...faces[side](a, b));
-      }
-    }
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        const a = start + i * (n + 1) + j;
-        const b = a + n + 1;
-        triangles.push(a, b, a + 1, b, b + 1, a + 1);
-      }
-    }
-  }
-  // Add 800 triangles without changing any shared face boundaries.
-  for (let i = 0; i < 400 * 3; i += 3) {
-    const [a, b, c] = triangles.slice(i, i + 3);
-    const center = vertices.length / 3;
-    for (let j = 0; j < 3; j++) vertices.push((vertices[3 * a + j] + vertices[3 * b + j] + vertices[3 * c + j]) / 3);
-    triangles[i + 2] = center;
-    triangles.push(b, c, center, c, a, center);
-  }
-  return { vertices, triangles };
-}
-
 test("fits a 20,000-triangle box in under 500 ms", t => {
   const mesh = denseBox();
   assert.equal(mesh.triangles.length / 3, 20_000);
@@ -906,35 +899,65 @@ const beginner = readFileSync(new URL("../src/beginner.js", import.meta.url), "u
 
 function appFixture() {
   const doc = { bodies: [], assets: {} };
-  const store = { doc, get view() { return this.doc; }, on(fn) { this.listener = fn; } };
+  const store = { doc, get view() { return this.preview ?? this.doc; }, on(fn) { this.listener = fn; }, update(fn) { fn(this.doc); } };
   const lookups = [];
   const fits = [];
   const toasts = [];
+  const frames = [];
+  const idle = [];
+  const refreshes = [];
   const results = new Map([["built", { ok: true, mesh: box() }]]);
   const app = {
     sel: [], mode: "beginner", sketcher: {},
     selected: () => app.sel.map(id => store.doc.bodies.find(b => b.id === id)),
     isLocked: id => store.doc.bodies.find(b => b.id === id)?.locked,
     kernel: { get(key) { lookups.push(key); return results.get(key); } },
-    refreshUI() {}, toast: message => toasts.push(message),
+    refreshUI: kind => refreshes.push(kind), toast: message => toasts.push(message),
   };
   const start = advanced.indexOf("  // Cache both matches");
   const end = advanced.indexOf("  // ------------------------------------------------------------------ edit / delete features", start);
-  app.advanced = new Function("store", "app", "findBody", "fitShape", "keepsRoundBounds", "showLen", "getUnit", `
+  app.advanced = new Function("store", "app", "findBody", "fitShape", "keepsRoundBounds", "showLen", "getUnit",
+    "PRIM_DEFAULTS", "M4", "arr", "requestAnimationFrame", "requestIdleCallback", `
     ${advanced.slice(start, end)}
-    return { fitBody, makeEditable, canFitBody: typeof canFitBody === "function" && canFitBody,
+    return { fitBody, previewFitBody, makeEditable, canFitBody: typeof canFitBody === "function" && canFitBody,
       fitLabel: typeof fitLabel === "function" && fitLabel };
   `)(store, app, (d, id) => d.bodies.find(b => b.id === id), mesh => {
     fits.push(mesh);
     return fitShape(mesh);
-  }, keepsRoundBounds, mm => (mm / 25.4).toFixed(3), () => "in");
+  }, keepsRoundBounds, mm => (mm / 25.4).toFixed(3), () => "in",
+  {}, m => new Matrix4().fromArray(m), m => m.toArray(), fn => frames.push(fn), fn => idle.push(fn));
   const add = (id, asset = id, _key = "built") => {
     const b = { id, _key, m: IDENTITY, node: { t: "mesh", asset, mods: [] } };
     store.doc.bodies.push(b);
     return b;
   };
-  return { app, store, lookups, fits, results, toasts, add };
+  return { app, store, lookups, fits, results, toasts, add, frames, idle, refreshes };
 }
+
+test("conversion counts only imported bodies in a mixed selection", () => {
+  const { app, results, toasts, add } = appFixture();
+  const cylinder = add("cylinder");
+  results.set(cylinder._key, { ok: true, mesh: ringMesh(12, 20, 20, 30) });
+  const box = add("box");
+  box.node = { t: "prim", kind: "box", p: { w: 10 } };
+  box.locked = true;
+  const before = box.node;
+  app.advanced.makeEditable([box.id, cylinder.id]);
+  assert.equal(cylinder.node.kind, "cylinder");
+  assert.strictEqual(box.node, before);
+  assert.deepEqual(toasts, ["Made 1 of 1 shape editable as a cylinder."]);
+});
+
+test("Make editable is unavailable in the print sim and previews", () => {
+  const { app, store, add } = appFixture();
+  const b = add("imported");
+  assert.equal(app.advanced.canFitBody(b), true);
+  app.simLock = true;
+  assert.equal(app.advanced.canFitBody(b), false);
+  app.simLock = false;
+  store.preview = { ...store.doc };
+  assert.equal(app.advanced.canFitBody(b), false);
+});
 
 test("shares a cached fit for the same result and caches rejections", () => {
   const { app, fits, results, add } = appFixture();
@@ -1018,20 +1041,57 @@ test("declines a smooth swap when the placed mesh would grow more than 0.05 mm",
   assert.strictEqual(app.advanced.fitBody(b.id), fit);
 });
 
+function inspectorFitControls(app) {
+  const buttons = [];
+  const start = beginner.indexOf("  function makeEditableControls(");
+  const end = beginner.indexOf("  // fillets, chamfers", start);
+  const controls = new Function("app", "el", `${beginner.slice(start, end)}\nreturn makeEditableControls;`)(app,
+    (tag, attrs, label) => { if (tag === "button") buttons.push({ label, disabled: !!attrs.disabled }); });
+  return sel => {
+    buttons.length = 0;
+    controls({ append() {} }, sel);
+    return [...buttons];
+  };
+}
+
+test("single selection paints a disabled Checking… button before fitting in idle", () => {
+  const { app, fits, add, frames, idle, refreshes } = appFixture();
+  const b = add("imported");
+  app.sel = [b.id];
+  const render = inspectorFitControls(app);
+  assert.deepEqual(render([b]), [{ label: "Checking…", disabled: true }]);
+  assert.equal(fits.length, 0);
+  assert.deepEqual(render([b]), [{ label: "Checking…", disabled: true }]);
+  app.onBuilt();
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.equal(fits.length, 0);
+  assert.equal(idle.length, 1);
+  idle.shift()();
+  assert.equal(fits.length, 1);
+  assert.equal(refreshes.length, 1);
+  assert.deepEqual(render([b]), [{ label: "Make editable", disabled: false }]);
+});
+
+test("single-selection build warm-up queues the fit without blocking on geometry", () => {
+  const { app, fits, add, frames, idle } = appFixture();
+  app.sel = [add("imported").id];
+  app.onBuilt();
+  assert.equal(fits.length, 0);
+  frames.shift()();
+  idle.shift()();
+  assert.equal(fits.length, 1);
+});
+
 test("multi-select inspector and built callback defer all fitting", () => {
   const { app, lookups, add } = appFixture();
   const a = add("a");
   const b = add("b");
   app.sel = [a.id, b.id];
-  const labels = [];
-  const start = beginner.indexOf("  function makeEditableControls(");
-  const end = beginner.indexOf("  // fillets, chamfers", start);
-  const controls = new Function("app", "el", `${beginner.slice(start, end)}\nreturn makeEditableControls;`)(app,
-    (_tag, _attrs, label) => { labels.push(label); });
-  controls({ append() {} }, [a, b]);
+  const buttons = inspectorFitControls(app)([a, b]);
   app.onBuilt();
   assert.deepEqual(lookups, []);
-  assert.deepEqual(labels, ["Make editable"]);
+  assert.deepEqual(buttons, [{ label: "Make editable", disabled: false }]);
 });
 
 test("formats fit dimensions in UI units and uses neutral rejection copy for STEP", () => {

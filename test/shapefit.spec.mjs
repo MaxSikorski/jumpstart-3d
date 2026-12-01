@@ -1,6 +1,8 @@
 // Round-trip kernel-built shapes through the real STL picker.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, newDoc, waitIdle } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, newDoc, waitIdle, body } from "./helpers.mjs";
+import { packMesh, repairMesh } from "../src/meshimport.js";
+import { denseBox } from "./fixtures/shape-fit.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -212,7 +214,73 @@ test("Beginner: mixed selection converts only the unlocked box and one Undo rest
   expect(await snapshots()).toEqual(before);
 });
 
+test("Make editable counts only the cylinder STL in a selection with a Box", async () => {
+  await loadDoc(page, newDoc("Box and cylinder STL", "beginner"));
+  const [box, source] = await page.evaluate(() => [
+    window.JS3D.add("box", { size: [20, 20, 20], at: [40, 0, 0] }),
+    window.JS3D.add("cylinder", { size: { w: 20, d: 20, h: 30 } }),
+  ]);
+  const stl = await fineStl(source);
+  await page.evaluate(id => window.JS3D.remove(id), source);
+  const imported = await importStl("beginner", "cylinder.stl", stl);
+  await page.evaluate(ids => window.JS3D.select(ids), [box, imported.id]);
+  await page.locator("#insp-makeeditable").click();
+  await expect(page.locator("#toasts .toast", { hasText: "Made 1 of 1" })).toHaveText("Made 1 of 1 shape editable as a cylinder.");
+  expect(await page.evaluate(id => window.JS3D.get(id).node.kind, imported.id)).toBe("cylinder");
+});
+
 for (const [mode, selector] of [["beginner", "#insp-makeeditable"], ["advanced", "#prop-makeeditable"]]) {
+  test(`${mode}: selecting a 20,000-triangle import paints the panel before fitting`, async () => {
+    const { vertices, triangles } = denseBox();
+    const positions = triangles.flatMap(i => vertices.slice(3 * i, 3 * i + 3));
+    const data = Buffer.from(packMesh(repairMesh(positions).mesh)).toString("base64");
+    const asset = `adensebox${mode}`;
+    const id = "b_densebox";
+    await loadDoc(page, newDoc(`Dense box ${mode}`, mode, {
+      assets: { [asset]: { kind: "mesh", name: "Dense box.stl", data } },
+      bodies: [body(id, "Dense box", { t: "mesh", asset, mods: [] })],
+    }));
+    // Let the build's viewport work settle before measuring the selection task.
+    const result = await page.evaluate(async ({ id, selector, vertices, triangles }) => {
+      const afterFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      await afterFrame();
+      const imported = window.__store.doc.bodies.find(b => b.id === id);
+      const { kernel } = window.__app;
+      const built = kernel.get(imported._key);
+      if (!built?.ok) throw new Error(built?.error || "Missing dense box import");
+      // OpenCascade merges coplanar triangles. Feed the original tessellation
+      // to the fitter while leaving the imported body's rendered view intact.
+      const mesh = { ...built.mesh, vertices: Float32Array.from(vertices), triangles: Uint32Array.from(triangles) };
+      kernel.meshes.set(imported._key, { ...built, mesh });
+      const count = mesh.triangles.length / 3;
+      const tasks = [];
+      const observer = window.PerformanceObserver?.supportedEntryTypes?.includes("longtask")
+        ? new PerformanceObserver(list => tasks.push(...list.getEntries()))
+        : null;
+      observer?.observe({ entryTypes: ["longtask"] });
+      const started = performance.now();
+      window.JS3D.select([id]);
+      const button = document.querySelector(selector);
+      const text = button?.textContent;
+      const disabled = button?.disabled;
+      await afterFrame();
+      await afterFrame();
+      if (observer) tasks.push(...observer.takeRecords());
+      observer?.disconnect();
+      const duration = observer ? Math.max(0, ...tasks
+        .filter(task => task.startTime <= started && task.startTime + task.duration >= started)
+        .map(task => task.duration)) : null;
+      return { count, text, disabled, duration };
+    }, { id, selector, vertices, triangles });
+    expect(result.count).toBe(20_000);
+    expect(result.text).toMatch(/^(Checking…|Make editable)$/);
+    if (result.text === "Checking…") expect(result.disabled).toBe(true);
+    if (result.duration !== null) expect(result.duration).toBeLessThanOrEqual(200);
+    const button = page.locator(selector);
+    await expect(button).toHaveText("Make editable");
+    await expect(button).toBeEnabled();
+  });
+
   test(`${mode}: Make editable preserves the imported box and one Undo restores the mesh`, async () => {
     await loadDoc(page, newDoc(`Swap box ${mode}`, mode));
     // Use distinct meshes so each panel has to handle a fresh kernel result.

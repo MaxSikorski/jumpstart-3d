@@ -1331,10 +1331,11 @@ export function initBeginner(app) {
   }
   function makeEditableControls(body, sel) {
     const single = sel.length === 1;
-    const fit = single ? app.advanced.fitBody(sel[0].id) : null;
-    if (single ? !fit : !sel.some(app.advanced.canFitBody)) return;
-    const button = el("button", { class: "btn", id: "insp-makeeditable", onclick: () => app.advanced.makeEditable(sel.map(b => b.id)) }, "Make editable");
-    body.append(single ? el("div", { class: "texrow" }, el("span", {}, app.advanced.fitLabel(fit)), button) : button);
+    const fit = single ? app.advanced.previewFitBody(sel[0]) : null;
+    const checking = fit === undefined;
+    if (single ? fit === null : !sel.some(app.advanced.canFitBody)) return;
+    const button = el("button", { class: "btn", id: "insp-makeeditable", disabled: checking, onclick: () => app.advanced.makeEditable(sel.map(b => b.id)) }, checking ? "Checking…" : "Make editable");
+    body.append(fit ? el("div", { class: "texrow" }, el("span", {}, app.advanced.fitLabel(fit)), button) : button);
   }
   // fillets, chamfers and shells (hollow) on this shape: edit or remove
   function shapeFeatControls(body, b) {
@@ -1537,7 +1538,7 @@ export function initBeginner(app) {
     refresh(kind) {
       if (kind === "mode" || !ribbon.querySelector(".bbar")) renderRibbon();
       updateRibbon();
-      renderInspector(kind === "mode" || kind === "units");
+      renderInspector(kind === "mode" || kind === "units" || kind === "shape-fit");
       closePopovers && kind === "mode" && closePopovers();
       vp.request();
     },

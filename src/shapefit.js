@@ -864,20 +864,21 @@ function fitRoundRings(s, base, lid, side, axes, z0, h, tol) {
   const surface = { axes: frame, origin, rx, ry, phase, base, lid, side };
   const err = roundRingError(s, base, lid, side, frame, origin, rx, ry, h, top, phase, tol, surface);
   if (err > tol) return null;
-  let fit;
-  if (!top) {
+  const kind = top === 1 ? "cylinder" : "cone";
+  const params = top === 1 ? { r: 0, c: 0 } : { top };
+  // An odd ring's bounds are asymmetric about its fitted axis.
+  if (!top || base.length % 2 === 1) {
     const [w, d] = frame.slice(0, 2).map(axis => {
       const [lo, hi] = extent(s.corners, axis);
       const mid = dot(axis, origin);
       return round(2 * Math.max(mid - lo, hi - mid));
     });
-    fit = result(s, "cone", frame, origin, { w, d, h, top }, err);
+    const fit = result(s, kind, frame, origin, { w, d, h, ...params }, err);
     return fit && { ...fit, baseSides: base.length, surface };
   }
   const measured = bounds(s, frame);
-  const p = { w: round(measured.w), d: round(measured.d), h };
-  fit = top === 1 ? result(s, "cylinder", frame, measured.origin, { ...p, r: 0, c: 0 }, err)
-    : result(s, "cone", frame, measured.origin, { ...p, top }, err);
+  const p = { w: round(measured.w), d: round(measured.d), h, ...params };
+  const fit = result(s, kind, frame, measured.origin, p, err);
   return fit && { ...fit, surface };
 }
 
@@ -1510,7 +1511,7 @@ export function keepsRoundBounds(fit, { vertices }, placement) {
     }
     const lowGrowth = meshMin - fittedMin;
     const highGrowth = fittedMax - meshMax;
-    // A pointed cone's odd base can miss a support point on one side.
+    // An odd ring can miss a support point on one side.
     if (Math.abs(Math.min(lowGrowth, highGrowth)) > 0.05) return false;
     if (Math.max(lowGrowth, highGrowth) > Math.max(0.05, radius * sagittaRatio + 1e-9)) return false;
   }
