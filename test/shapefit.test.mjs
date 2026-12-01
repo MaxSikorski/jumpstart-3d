@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fitShape } from "../src/shapefit.js";
 
 const TAU = 2 * Math.PI;
@@ -34,7 +35,6 @@ function assertParams(fit, kind, p) {
     assert.ok(close(fit.p[key], value), `${key}: expected ${value}, got ${fit.p[key]}`);
   }
   assert.ok(fit.err >= 0);
-  assert.equal(fit.label, `${kind}, ${fit.p.w} × ${fit.p.d} × ${fit.p.h} mm`);
 }
 
 function assertMatrix(actual, expected) {
@@ -99,6 +99,63 @@ function ring(n, w, d, z, phase = Math.PI / 2) {
 function ringMesh(n, w, d, h, top = 1, phase) {
   return section(ring(n, w, d, 0, phase), top ? ring(n, w * top, d * top, h, phase) : [[0, 0, h]]);
 }
+
+function bandedRings(rings) {
+  const n = rings[0].length;
+  const vertices = rings.flat(2);
+  const triangles = [];
+  const top = (rings.length - 1) * n;
+  for (let i = 1; i < n - 1; i++) triangles.push(0, i + 1, i, top, top + i, top + i + 1);
+  for (let a = 0; a < top; a += n) {
+    for (let i = 0; i < n; i++) {
+      const j = a + (i + 1) % n;
+      triangles.push(a + i, j, j + n, a + i, j + n, a + i + n);
+    }
+  }
+  return { vertices, triangles };
+}
+
+test("rejects the mid-wall groove in a thin 800 mm oval cylinder", () => {
+  const rings = [[20, 0], [20, 14.9], [2, 15], [20, 15.1], [20, 30]];
+  const mesh = bandedRings(rings.map(([d, z]) => ring(12, 800, d, z)));
+  assert.equal(fitShape(mesh), null);
+});
+
+test("rejects a cylinder with a 1 mm top chamfer", () => {
+  const mesh = bandedRings([[100, 0], [100, 29], [98, 30]].map(([d, z]) => ring(12, d, d, z)));
+  assert.equal(fitShape(mesh), null);
+});
+
+test("rejects a ring with unevenly spaced vertices", () => {
+  const base = Array.from({ length: 12 }, (_, i) => {
+    const a = (16 + (344 - 16) * i / 11) * Math.PI / 180;
+    return [50 * Math.cos(a), 50 * Math.sin(a), 0];
+  });
+  assert.equal(fitShape(section(base, base.map(([x, y]) => [x, y, 30]))), null);
+});
+
+test("finds the cap axis of a rotated 40 × 10 × 39 mm oval by triangle count", () => {
+  const mesh = moved(ringMesh(12, 40, 10, 39), TILTED);
+  const fit = fitShape(mesh);
+  assertParams(fit, "cylinder", { w: 40, d: 10, h: 39 });
+  assertRoundFrame(fit, mesh, 12);
+});
+
+test("finds the oval's cap axis even when Float32 rounding rotates the tied PCA axes", () => {
+  const mesh = moved(ringMesh(12, 40, 10, 34.78175453659824, 1, Math.PI / 12), TILTED);
+  mesh.vertices = Float32Array.from(mesh.vertices);
+  const fit = fitShape(mesh);
+  assertParams(fit, "cylinder", { w: 40, d: 10, h: 34.782 });
+  assertRoundFrame(fit, mesh, 12);
+});
+
+test("preserves a 5.4 mm cone lid at a 1000 mm base diameter", () => {
+  const mesh = moved(ringMesh(32, 1000, 1000, 250, 0.0054), TILTED);
+  mesh.vertices = Float32Array.from(mesh.vertices);
+  const fit = fitShape(mesh);
+  assertParams(fit, "cone", { w: 1000, d: 1000, h: 250 });
+  assert.ok(close(fit.p.w * fit.p.top, 5.4), `lid diameter: ${fit.p.w * fit.p.top}`);
+});
 
 for (const n of [3, 5, 6, 7, 8, 9, 10, 11]) {
   test(`fits a regular ${n}-gon as a prism`, () => {
@@ -178,6 +235,14 @@ function uvSphere(w, d, h) {
   }
   return { vertices, triangles };
 }
+
+test("rejects a dented UV ellipsoid", () => {
+  const mesh = uvSphere(20, 16, 30);
+  const i = 3 * (1 + 4 * 24 + 10); // 75° from the bottom pole, longitude 150°.
+  mesh.vertices[i] *= 0.95;
+  mesh.vertices[i + 1] *= 0.95;
+  assert.equal(fitShape(mesh), null);
+});
 
 for (const [name, w, d, h, matrix] of [["UV sphere", 20, 20, 20, IDENTITY], ["rotated UV ellipsoid", 20, 16, 30, TILTED]]) {
   test(`fits a ${name}`, () => {
@@ -295,10 +360,27 @@ test("rejects a box with a corner shifted 0.5 mm", () => {
   assert.equal(fitShape(mesh), null);
 });
 
+test("rejects a square frustum with a 20 mm base and a 19.9 mm lid", () => {
+  assert.equal(fitShape(section(boxCorners(20, 20, 30)[0], boxCorners(19.9, 19.9, 30)[1])), null);
+});
+
+test("rejects a box with a 0.03 mm edge chamfer", () => {
+  const base = [[-10, -12, 0], [10, -12, 0], [10, 11.97, 0], [9.97, 12, 0], [-10, 12, 0]];
+  assert.equal(fitShape(section(base, base.map(([x, y]) => [x, y, 30]))), null);
+});
+
+test("rejects a 0.03 mm shallow bevel even when its triangles cluster into the top face", () => {
+  const end = [[-12, 0], [12, 0], [12, 29.97], [9, 30], [-12, 30]];
+  const base = end.map(([y, z]) => [-10, y, z]);
+  const lid = end.map(([y, z]) => [10, y, z]);
+  assert.equal(fitShape(section(base, lid)), null);
+});
+
 test("uses the caller's tolerance for a slightly uneven box", () => {
   const mesh = box();
   mesh.vertices[mesh.vertices.length - 1] += 0.02;
-  assert.equal(fitShape(mesh)?.kind, "box");
+  assert.equal(fitShape(mesh, { tol: 0.05 })?.kind, "box");
+  assert.equal(fitShape(mesh), null);
   assert.equal(fitShape(mesh, { tol: 0.001 }), null);
 });
 
@@ -373,4 +455,120 @@ test("fits a 20,000-triangle box in under 500 ms", t => {
   t.diagnostic(`fit took ${elapsed.toFixed(1)} ms`);
   assertParams(fit, "box", { w: 20, d: 20, h: 30 });
   assert.ok(elapsed < 500, `fit took ${elapsed.toFixed(1)} ms`);
+});
+
+test("rejects a 19,996-triangle oval frustum in under 500 ms", t => {
+  const rings = Array.from({ length: 200 }, (_, i) => {
+    const t = i / 199;
+    return ring(50, 40 * (1 - t / 2), 20 * (1 - t / 2), 30 * t);
+  });
+  const mesh = bandedRings(rings);
+  assert.equal(mesh.triangles.length / 3, 19_996);
+  const start = performance.now();
+  const fit = fitShape(mesh);
+  const elapsed = performance.now() - start;
+  t.diagnostic(`rejection took ${elapsed.toFixed(1)} ms`);
+  assert.equal(fit, null);
+  assert.ok(elapsed < 500, `rejection took ${elapsed.toFixed(1)} ms`);
+});
+
+// Exercise the app callbacks with a small store and a counted kernel lookup.
+const advanced = readFileSync(new URL("../src/advanced.js", import.meta.url), "utf8");
+const beginner = readFileSync(new URL("../src/beginner.js", import.meta.url), "utf8");
+
+function appFixture() {
+  const doc = { bodies: [], assets: {} };
+  const store = { doc, get view() { return this.doc; }, on(fn) { this.listener = fn; } };
+  const lookups = [];
+  const toasts = [];
+  const app = {
+    sel: [], mode: "beginner", sketcher: {},
+    selected: () => app.sel.map(id => store.doc.bodies.find(b => b.id === id)),
+    isLocked: id => store.doc.bodies.find(b => b.id === id)?.locked,
+    kernel: { get(key) { lookups.push(key); return { ok: true, mesh: box() }; } },
+    refreshUI() {}, toast: message => toasts.push(message),
+  };
+  const start = advanced.indexOf("  // Cache both matches");
+  const end = advanced.indexOf("  // ------------------------------------------------------------------ edit / delete features", start);
+  app.advanced = new Function("store", "app", "findBody", "fitShape", "showLen", "getUnit", `
+    ${advanced.slice(start, end)}
+    return { fitBody, makeEditable, canFitBody: typeof canFitBody === "function" && canFitBody,
+      fitLabel: typeof fitLabel === "function" && fitLabel };
+  `)(store, app, (d, id) => d.bodies.find(b => b.id === id), fitShape, mm => (mm / 25.4).toFixed(3), () => "in");
+  const add = (id, asset = id, _key = "built") => {
+    const b = { id, _key, node: { t: "mesh", asset, mods: [] } };
+    store.doc.bodies.push(b);
+    return b;
+  };
+  return { app, store, lookups, toasts, add };
+}
+
+test("keys fits by built key and asset, retires changed nodes and clears on load", () => {
+  const { app, store, lookups, add } = appFixture();
+  const a = add("a");
+  add("b");
+  const fit = id => app.advanced.fitBody(id);
+  fit("a");
+  fit("a");
+  fit("b");
+  assert.equal(lookups.length, 2);
+  a.node = { t: "prim", kind: "box" };
+  store.listener("change");
+  a.node = { t: "mesh", asset: "a", mods: [] };
+  store.listener("change");
+  fit("a");
+  assert.equal(lookups.length, 3);
+  store.listener("load");
+  fit("a");
+  assert.equal(lookups.length, 4);
+});
+
+test("only fits plain imported meshes and STEP bodies with no dedicated editor or face data", () => {
+  const { app, add } = appFixture();
+  const b = add("imported");
+  const fit = () => app.advanced.fitBody(b.id);
+  for (const type of ["mesh", "step"]) {
+    b.node.t = type;
+    assert.equal(fit()?.kind, "box");
+    for (const data of [
+      { codeCad: {} }, { sculpt: {} }, { turned: {} }, { textures: [{ faces: "all" }] },
+      { appearance: { faces: [{}] } },
+    ]) {
+      Object.assign(b, data);
+      assert.equal(fit(), null, Object.keys(data)[0]);
+      delete b[Object.keys(data)[0]];
+    }
+    b.node.mods = [{ t: "facepat" }];
+    assert.equal(fit(), null);
+    b.node.mods = [];
+  }
+  b.node.t = "prim";
+  assert.equal(fit(), null);
+});
+
+test("multi-select inspector and built callback defer all fitting", () => {
+  const { app, lookups, add } = appFixture();
+  const a = add("a");
+  const b = add("b");
+  app.sel = [a.id, b.id];
+  const labels = [];
+  const start = beginner.indexOf("  function makeEditableControls(");
+  const end = beginner.indexOf("  // fillets, chamfers", start);
+  const controls = new Function("app", "el", `${beginner.slice(start, end)}\nreturn makeEditableControls;`)(app,
+    (_tag, _attrs, label) => { labels.push(label); });
+  controls({ append() {} }, [a, b]);
+  app.onBuilt();
+  assert.deepEqual(lookups, []);
+  assert.deepEqual(labels, ["Make editable"]);
+});
+
+test("formats fit dimensions in UI units and uses neutral rejection copy for STEP", () => {
+  const { app, toasts, add } = appFixture();
+  add("step").node.t = "step";
+  app.kernel.get = () => ({ ok: true, mesh: cellSolid(["###", "#.#", "###"]) });
+  app.advanced.makeEditable(["step"]);
+  assert.match(toasts[0], /box, cylinder, prism, cone, sphere or wedge.*so it stays as it is/);
+  const fit = fitShape(ringMesh(12, 20, 20, 30));
+  assert.equal(fit.label, undefined);
+  assert.equal(app.advanced.fitLabel(fit), "Looks like a cylinder, 0.787 × 0.787 × 1.181 in");
 });

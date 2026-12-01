@@ -143,7 +143,7 @@ function topology(triangles, remap, pointCount) {
       } else if (signs[other] !== sign) return null;
     }
   }
-  return end === faceCount ? { ids, neighbors, signs, used } : null;
+  return end === faceCount ? { ids, signs, used } : null;
 }
 
 function shell(vertices, triangles) {
@@ -156,7 +156,6 @@ function shell(vertices, triangles) {
   const { ids, signs, used } = topo;
   const faces = [];
   let volume = 0;
-  let longestEdge2 = 0;
   for (let i = 0; i < ids.length; i += 3) {
     const a = points[ids[i]];
     const b = points[ids[i + 1]];
@@ -168,13 +167,13 @@ function shell(vertices, triangles) {
     if (!(twiceArea > 0)) return null;
     const center = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
     const sign = signs[i / 3];
-    faces.push({ n: mul(oriented, sign / twiceArea), area: twiceArea / 2, center });
+    const edge2 = Math.max(length2(ab), length2(ac), length2(sub(c, b)));
+    faces.push({ n: mul(oriented, sign / twiceArea), area: twiceArea / 2, center, edge2 });
     volume += dot(a, oriented) * sign / 6;
-    longestEdge2 = Math.max(longestEdge2, length2(ab), length2(ac), length2(sub(c, b)));
   }
   if (!Number.isFinite(volume) || !volume) return null;
   if (volume < 0) for (const f of faces) f.n = mul(f.n, -1);
-  return { ...topo, points, corners: points.filter((_, i) => used[i]), offset, faces, volume: Math.abs(volume), longestEdge2 };
+  return { ids, points, corners: points.filter((_, i) => used[i]), offset, faces, volume: Math.abs(volume) };
 }
 
 function planarClusters(s, tol) {
@@ -197,17 +196,20 @@ function planarClusters(s, tol) {
       }
     }
     if (!group) {
-      group = { n: f.n, offset: dot(f.n, f.center), area: 0, normalSum: [0, 0, 0] };
+      group = { n: f.n, offset: dot(f.n, f.center), area: 0, count: 0, normalSum: [0, 0, 0] };
       groups.push(group);
       const bin = bins.get(key);
       if (bin) bin.push(group);
       else bins.set(key, [group]);
     }
     group.area += f.area;
+    group.count++;
+    f.plane = group;
     for (let k = 0; k < 3; k++) group.normalSum[k] += f.n[k] * f.area;
   }
   groups.sort((a, b) => b.area - a.area);
-  return groups.map(g => norm(g.normalSum));
+  for (const g of groups) g.n = norm(g.normalSum);
+  return groups;
 }
 
 function matchingPlane(bin, face, tol) {
@@ -244,8 +246,8 @@ function inPlane(x, z) {
   return norm(cross(cross(z, x), z));
 }
 
-function axesForZ(groups, pca) {
-  return uniqueAxes([...groups.slice(0, 6), ...pca])
+function axesForZ(normals, pca, frequent = []) {
+  return uniqueAxes([...normals.slice(0, 6), ...frequent, ...pca])
     .map(z => positive(z, 2))
     .sort((a, b) => b[2] - a[2]);
 }
@@ -269,12 +271,11 @@ function bounds(s, axes) {
 }
 
 function result(s, kind, axes, origin, p, err) {
-  const params = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, round(v)]));
-  const { w, d, h } = params;
+  const { w, d, h } = p;
   if (Math.min(w, d, h) < 0.01) return null;
   const m = axes.flatMap(a => [...a, 0]);
   m.push(...origin.map((v, i) => v + s.offset[i]), 1);
-  return { kind, p: params, m, err, label: `${kind}, ${w} × ${d} × ${h} mm` };
+  return { kind, p, m, err };
 }
 
 function matchesVolume(s, target, relative) {
@@ -307,36 +308,65 @@ function prefer(best, fit) {
 }
 
 // Box: centered in X/Y, with the base at Z = 0.
-function fitBox(s, axes, tol) {
-  const { w, d, h, origin } = bounds(s, axes);
+function fitBox(s, axes, tol, corners) {
+  const { w: width, d: depth, h: height, origin } = bounds(s, axes);
+  const [w, d, h] = [width, depth, height].map(round);
   if (!matchesVolume(s, w * d * h, 0.005)) return null;
+  const errCorners = cornerError(corners, axes, origin, [-d / 2, d / 2].flatMap(y =>
+    [-w / 2, w / 2].flatMap(x => [[x, y, 0], [x, y, h]])));
+  if (errCorners > tol) return null;
   const distance = localDistance(axes, origin, (x, y, z) =>
     Math.min(Math.abs(w / 2 - Math.abs(x)), Math.abs(d / 2 - Math.abs(y)), Math.abs(z), Math.abs(h - z)));
-  const err = surfaceError(s, distance, tol);
+  const err = Math.max(errCorners, surfaceError(s, distance, tol));
   return err <= tol ? result(s, "box", axes, origin, { w, d, h, r: 0, c: 0 }, err) : null;
 }
 
-function wedgeCornersMatch(s, axes, origin, w, d, h, tol) {
-  for (const y of [-d / 2, d / 2]) {
-    for (const [x, z] of [[-w / 2, 0], [w / 2, 0], [-w / 2, h]]) {
-      const p = framePoint(axes, x, y, z).map((v, k) => v + origin[k]);
-      if (!s.corners.some(c => length2(sub(c, p)) <= tol * tol)) return false;
+function cornerError(corners, axes, origin, ideal) {
+  if (corners.length !== ideal.length) return Infinity;
+  const remaining = new Set(corners);
+  let max = 0;
+  for (const local of ideal) {
+    const p = framePoint(axes, ...local).map((v, k) => v + origin[k]);
+    let nearest, error = Infinity;
+    for (const q of remaining) {
+      const d2 = length2(sub(q, p));
+      if (d2 < error) { nearest = q; error = d2; }
     }
+    max = Math.max(max, error);
+    remaining.delete(nearest);
   }
-  return true;
+  return Math.sqrt(max);
+}
+
+function boxCorners(s, groups) {
+  // A subdivided box still has eight corners. Interior and edge samples touch
+  // only one or two of its planar faces.
+  const masks = new Uint8Array(s.points.length);
+  for (let i = 0; i < s.faces.length; i++) {
+    const bit = 1 << groups.indexOf(s.faces[i].plane);
+    for (let j = 0; j < 3; j++) masks[s.ids[3 * i + j]] |= bit;
+  }
+  return s.points.filter((_, i) => {
+    const mask = masks[i];
+    const rest = mask & (mask - 1);
+    return (rest & (rest - 1)) !== 0;
+  });
 }
 
 // Wedge: a right triangle in XZ, rising at -X, extruded across centered Y.
 function fitWedge(s, axes, tol) {
-  const { w, d, h, origin } = bounds(s, axes);
+  const { w: width, d: depth, h: height, origin } = bounds(s, axes);
+  const [w, d, h] = [width, depth, height].map(round);
   if (!matchesVolume(s, w * d * h / 2, 0.005)) return null;
-  if (!wedgeCornersMatch(s, axes, origin, w, d, h, tol)) return null;
+  const errCorners = cornerError(s.corners, axes, origin, [-d / 2, d / 2].flatMap(y =>
+    [[-w / 2, y, 0], [w / 2, y, 0], [-w / 2, y, h]]));
+  if (errCorners > tol) return null;
   const diagonal = Math.hypot(w, h);
   const distance = localDistance(axes, origin, (x, y, z) => {
     const ramp = (h * (x - w / 2) + w * z) / diagonal;
-    return ramp > 0 ? ramp : Math.min(x + w / 2, d / 2 - Math.abs(y), z, -ramp);
+    return Math.min(Math.abs(x + w / 2), Math.abs(d / 2 - Math.abs(y)), Math.abs(z), Math.abs(ramp));
   });
-  const err = surfaceError(s, distance, tol);
+  const err = Math.max(errCorners, surfaceError(s, distance, tol));
   return err <= tol ? result(s, "wedge", axes, origin, { w, d, h, r: 0, c: 0 }, err) : null;
 }
 
@@ -344,12 +374,15 @@ function fitFlat(s, groups, pca, tol, precision, best) {
   const box = groups.length === 6;
   const wedge = s.corners.length === 6 && groups.length === 5;
   if (!box && !wedge) return best;
-  for (const up of axesForZ(groups, pca)) {
-    for (const right of axesForX(up, groups, pca)) {
+  const corners = box ? boxCorners(s, groups) : s.corners;
+  if (box && corners.length !== 8) return best;
+  const normals = groups.map(g => g.n);
+  for (const up of axesForZ(normals, pca)) {
+    for (const right of axesForX(up, normals, pca)) {
       for (const z of wedge ? [up, mul(up, -1)] : [up]) {
         for (const x of wedge ? [right, mul(right, -1)] : [right]) {
           const axes = [x, cross(z, x), z];
-          best = prefer(best, box ? fitBox(s, axes, tol) : fitWedge(s, axes, tol));
+          best = prefer(best, box ? fitBox(s, axes, tol, corners) : fitWedge(s, axes, tol));
           if (best?.err <= precision) return best;
         }
       }
@@ -420,67 +453,6 @@ function surfacePca(s) {
     }
   }
   return eigensystem(covariance).axes;
-}
-
-function capLoops(s, z, levels, lo, hi, tol) {
-  const caps = new Int8Array(s.faces.length);
-  for (let i = 0; i < s.faces.length; i++) {
-    const alignment = dot(s.faces[i].n, z);
-    if (Math.abs(alignment) < PLANE_COS) continue;
-    const side = alignment > 0 ? 1 : -1;
-    const plane = side > 0 ? hi : lo;
-    const a = levels[s.ids[i * 3]];
-    const b = levels[s.ids[i * 3 + 1]];
-    const c = levels[s.ids[i * 3 + 2]];
-    if (Math.max(Math.abs(a - plane), Math.abs(b - plane), Math.abs(c - plane)) <= tol) caps[i] = side;
-  }
-  return [capLoop(s, caps, -1), capLoop(s, caps, 1)];
-}
-
-function capLoop(s, caps, side) {
-  const next = new Map();
-  for (let i = 0; i < caps.length; i++) {
-    if (caps[i] !== side) continue;
-    for (let j = 0; j < 3; j++) {
-      const slot = i * 3 + j;
-      const neighbor = Math.floor((Math.abs(s.neighbors[slot]) - 1) / 3);
-      if (caps[neighbor] === side) continue;
-      const a = s.ids[slot];
-      const b = s.ids[i * 3 + (j + 1) % 3];
-      const forward = s.signs[i] > 0;
-      if (next.has(forward ? a : b)) return null;
-      next.set(forward ? a : b, forward ? b : a);
-    }
-  }
-  if (!next.size) return null;
-  const start = next.keys().next().value;
-  const ring = [];
-  let id = start;
-  do {
-    ring.push(s.points[id]);
-    id = next.get(id);
-    if (id === undefined || ring.length > next.size) return null;
-  } while (id !== start);
-  if (ring.length !== next.size) return null;
-
-  // A straight polygon edge can contain extra nodes from a subdivided cap or wall.
-  return ring.filter((p, i) => {
-    const a = ring[(i + ring.length - 1) % ring.length];
-    const b = ring[(i + 1) % ring.length];
-    const ab = sub(b, a);
-    const ap = sub(p, a);
-    return dot(ap, sub(p, b)) >= 0 || length2(cross(ab, ap)) > 1e-16 * length2(ab);
-  });
-}
-
-function apexAt(s, levels, height, tol) {
-  let apex;
-  for (let i = 0; i < levels.length; i++) {
-    if (!s.used[i] || Math.abs(levels[i] - height) > tol) continue;
-    if (apex) return null;
-    apex = s.points[i];
-  }
-  return apex;
 }
 
 function solve(matrix, rhs) {
@@ -574,71 +546,19 @@ function ellipse(points) {
   return { center, rx: major, ry: minor, angle: theta - Math.sign(theta) * Math.PI / 2 };
 }
 
-function segmentDistance2(x, y, ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-  return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2;
-}
-
-function regularFootprint(n, radius) {
-  const vertices = Array.from({ length: n }, (_, i) => {
-    const angle = Math.PI / 2 + TAU * i / n;
-    return [radius * Math.cos(angle), radius * Math.sin(angle)];
-  });
-  const sides = vertices.map(([ax, ay], i) => {
-    const [bx, by] = vertices[(i + 1) % n];
-    const length = Math.hypot(bx - ax, by - ay);
-    return { ax, ay, bx, by, nx: (by - ay) / length, ny: (ax - bx) / length };
-  });
-  const apothem = radius * Math.cos(Math.PI / n);
-  return (x, y) => {
-    let outside = -Infinity;
-    for (const { nx, ny } of sides) outside = Math.max(outside, x * nx + y * ny - apothem);
-    if (outside <= 0) return outside;
-    let d2 = Infinity;
-    for (const { ax, ay, bx, by } of sides) d2 = Math.min(d2, segmentDistance2(x, y, ax, ay, bx, by));
-    return Math.sqrt(d2);
-  };
-}
-
-function regularRing(points, axes, origin, radius, tol) {
-  const n = points.length;
-  const occupied = new Set();
-  for (const p of points) {
-    const q = sub(p, origin);
-    const x = dot(axes[0], q);
-    const y = dot(axes[1], q);
-    const i = Math.round((Math.atan2(y, x) - Math.PI / 2) * n / TAU);
-    const angle = Math.PI / 2 + i * TAU / n;
-    if (Math.hypot(x - radius * Math.cos(angle), y - radius * Math.sin(angle)) > tol) return false;
-    occupied.add((i + n) % n);
-  }
-  return occupied.size === n;
-}
-
 // Prism: a regular circumcircle, one vertex on +Y, and straight sides along +Z.
 function fitPrism(s, base, lid, axes, z0, h, tol) {
   const n = base.length;
-  if (n < 3 || n > 11 || lid?.length !== n) return null;
+  if (n < 3 || n > 11 || lid.length !== n) return null;
   const [u, v, z] = axes;
   const fitted = circle(base.map(p => [dot(u, p), dot(v, p)]));
   if (!fitted) return null;
-  const { center, radius } = fitted;
-  const origin = framePoint(axes, ...center, z0);
+  const origin = framePoint(axes, ...fitted.center, z0);
   const y = inPlane(sub(base[0], origin), z);
   const frame = [cross(y, z), y, z];
-  const area = n * radius * radius * Math.sin(TAU / n) / 2;
-  if (!matchesVolume(s, area * h, 0.03)) return null;
-  if (!regularRing(base, frame, origin, radius, tol) || !regularRing(lid, frame, origin, radius, tol)) return null;
-  const footprint = regularFootprint(n, radius);
-  const distance = localDistance(frame, origin, (x, y, z) => {
-    const side = footprint(x, y);
-    return side >= 0 ? side : Math.min(-side, Math.abs(z), Math.abs(h - z));
-  });
-  const err = surfaceError(s, distance, tol);
-  const p = { w: 2 * radius, d: 2 * radius, h, sides: n, r: 0, c: 0 };
-  return err <= tol ? result(s, "prism", frame, origin, p, err) : null;
+  const w = round(2 * fitted.radius);
+  const err = facetedRingError(s, base, lid, frame, origin, w / 2, w / 2, h, 1, Math.PI / 2, tol);
+  return err <= tol ? result(s, "prism", frame, origin, { w, d: w, h, sides: n, r: 0, c: 0 }, err) : null;
 }
 
 function rotationInPlane([u, v, z], angle) {
@@ -697,156 +617,154 @@ function ellipsoidDistance(point, radii, shortest) {
   return Math.sqrt(distance2);
 }
 
-function matchesRing(points, axes, origin, rx, ry, scale, tol) {
-  const angles = [];
-  const radii = [rx * scale, ry * scale];
-  const shortest = Math.min(...radii);
-  for (const p of points) {
-    const q = sub(p, origin);
-    const x = dot(axes[0], q);
-    const y = dot(axes[1], q);
-    if (ellipsoidDistance([x, y], radii, shortest) > tol) return false;
-    angles.push(Math.atan2(y / radii[1], x / radii[0]));
-  }
-  // Angles follow the perimeter loop. The two caps have opposite winding.
-  let direction = 0;
-  let sum = 0;
-  for (let i = 0; i < angles.length; i++) {
-    const raw = angles[(i + 1) % angles.length] - angles[i];
-    const gap = raw - TAU * Math.round(raw / TAU);
-    if (!gap || (direction && Math.sign(gap) !== direction)) return false;
-    direction = Math.sign(gap);
-    sum += Math.abs(gap);
-  }
-  return Math.abs(sum - TAU) <= 1e-6;
+function ringAngle(p, frame, origin, rx, ry) {
+  const q = sub(p, origin);
+  return Math.atan2(dot(frame[1], q) / ry, dot(frame[0], q) / rx);
 }
 
-function minimumOnInterval(value, lo, hi) {
-  const ratio = (Math.sqrt(5) - 1) / 2;
-  let a = hi - ratio * (hi - lo);
-  let b = lo + ratio * (hi - lo);
-  let fa = value(a);
-  let fb = value(b);
-  for (let i = 0; i < 30; i++) {
-    if (fa < fb) {
-      hi = b;
-      b = a;
-      fb = fa;
-      a = hi - ratio * (hi - lo);
-      fa = value(a);
-    } else {
-      lo = a;
-      a = b;
-      fa = fb;
-      b = lo + ratio * (hi - lo);
-      fb = value(b);
+function ringPhase(base, frame, origin, rx, ry) {
+  const n = base.length;
+  let x = 0;
+  let y = 0;
+  for (const p of base) {
+    const a = n * ringAngle(p, frame, origin, rx, ry);
+    x += Math.cos(a);
+    y += Math.sin(a);
+  }
+  return Math.atan2(y, x) / n;
+}
+
+function matchRing(ring, frame, origin, rx, ry, z, phase, tol, indices, layer) {
+  const n = ring.length;
+  const step = TAU / n;
+  const angleTol = tol / Math.max(rx, ry);
+  const offsets = Array(n);
+  let err = 0;
+  for (const p of ring) {
+    const angle = ringAngle(p, frame, origin, rx, ry);
+    const stepIndex = Math.round((angle - phase) / step);
+    const index = ((stepIndex % n) + n) % n;
+    const a = phase + stepIndex * step;
+    const offset = angle - a;
+    if (offsets[index] !== undefined || Math.abs(offset) > angleTol) return Infinity;
+    offsets[index] = offset;
+    indices.set(p, index + layer * n);
+    const ideal = framePoint(frame, rx * Math.cos(a), ry * Math.sin(a), z);
+    err = Math.max(err, Math.sqrt(length2(sub(sub(p, origin), ideal))));
+    if (err > tol) return Infinity;
+  }
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(offsets[(i + 1) % n] - offsets[i]) > angleTol) return Infinity;
+  }
+  return err;
+}
+
+function ringFacesMatch(s, indices, n, pointed) {
+  const sideCounts = new Uint8Array(n);
+  const capCounts = [0, 0];
+  for (let i = 0; i < s.ids.length; i += 3) {
+    const a = indices.get(s.points[s.ids[i]]);
+    const b = indices.get(s.points[s.ids[i + 1]]);
+    const c = indices.get(s.points[s.ids[i + 2]]);
+    const lo = Math.min(a, b, c);
+    const hi = Math.max(a, b, c);
+    if (hi < n || (lo >= n && !pointed)) {
+      capCounts[lo < n ? 0 : 1]++;
+      continue;
     }
+    // A side triangle uses only two neighboring ring indices, including the
+    // wraparound side. The apex belongs to every side of a pointed cone.
+    const corners = pointed
+      ? [lo, a + b + c - lo - hi]
+      : [a % n, b % n, c % n];
+    const first = Math.min(...corners);
+    const last = Math.max(...corners);
+    const side = last === first + 1 ? first : first === 0 && last === n - 1 ? last : -1;
+    if (side < 0 || !corners.every(j => j === first || j === last)) return false;
+    if (++sideCounts[side] > (pointed ? 1 : 2)) return false;
   }
-  return Math.min(fa, fb);
+  return capCounts[0] === n - 2 && capCounts[1] === (pointed ? 0 : n - 2)
+    && sideCounts.every(count => count === (pointed ? 1 : 2));
 }
 
-function coneSideDistance(x, y, z, rx, ry, top, h) {
-  if (Math.abs(rx - ry) < 1e-10) {
-    return Math.sqrt(segmentDistance2(Math.hypot(x, y), z, rx, 0, top * rx, h));
+function facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, tol) {
+  const n = base.length;
+  const area = n * rx * ry * Math.sin(TAU / n) / 2;
+  if (!matchesVolume(s, area * h * (1 + top + top * top) / 3, 0.005)) return Infinity;
+
+  const indices = new Map();
+  const baseError = matchRing(base, frame, origin, rx, ry, 0, phase, tol, indices, 0);
+  if (baseError > tol) return Infinity;
+  let lidError;
+  if (top) {
+    lidError = matchRing(lid, frame, origin, top * rx, top * ry, h, phase, tol, indices, 1);
+  } else {
+    indices.set(lid[0], 2 * n);
+    lidError = Math.sqrt(length2(sub(sub(lid[0], origin), mul(frame[2], h))));
   }
-  // Each angle defines a straight generator, from the base to the lid or apex.
-  // By symmetry the nearest generator lies in the sample's quadrant.
-  x = Math.abs(x);
-  y = Math.abs(y);
-  const distance2 = angle => {
-    const a = rx * Math.cos(angle);
-    const b = ry * Math.sin(angle);
-    const dx = a * (top - 1);
-    const dy = b * (top - 1);
-    const t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy + z * h) / (dx * dx + dy * dy + h * h)));
-    return (x - a - dx * t) ** 2 + (y - b - dy * t) ** 2 + (z - h * t) ** 2;
-  };
-  const step = Math.PI / 16;
-  const samples = Array.from({ length: 9 }, (_, i) => distance2(i * step));
-  let best = Math.min(...samples);
-  for (let i = 0; i < samples.length; i++) {
-    if (samples[i] > (samples[i - 1] ?? Infinity) || samples[i] > (samples[i + 1] ?? Infinity)) continue;
-    best = Math.min(best, minimumOnInterval(distance2, Math.max(0, i - 1) * step, Math.min(8, i + 1) * step));
-  }
-  return Math.sqrt(best);
+  if (lidError > tol || !ringFacesMatch(s, indices, n, top === 0)) return Infinity;
+  return Math.max(baseError, lidError);
 }
 
-// Cylinder and cone: a centered ellipse at Z = 0, with a scaled lid at Z = h.
-function ringDistance(rx, ry, h, top) {
-  const radii = [rx, ry];
-  const shortest = Math.min(rx, ry);
-  return (x, y, z) => {
-    const level = (x / rx) ** 2 + (y / ry) ** 2;
-    const base = level <= 1 ? Math.abs(z) : Infinity;
-    const lid = level <= top * top ? Math.abs(h - z) : Infinity;
-    const cap = Math.min(base, lid);
-    if (cap < 1e-12) return cap;
-    const scale = 1 + (top - 1) * z / h;
-    if (Math.abs(level - scale * scale) < 1e-14) return 0;
-    const side = top === 1 ? ellipsoidDistance([x, y], radii, shortest) : coneSideDistance(x, y, z, rx, ry, top, h);
-    return Math.min(cap, side);
-  };
-}
-
-function fitRoundRings(s, base, lid, apex, axes, z0, h, tol) {
-  if (base.length < 12 || (lid && lid.length < 12)) return null;
+function fitRoundRings(s, base, lid, axes, z0, h, tol) {
+  if (base.length < 12 || (lid.length !== 1 && lid.length !== base.length)) return null;
   const [u, v] = axes;
   const project = p => [dot(u, p), dot(v, p)];
   const fitted = ellipse(base.map(project));
   if (!fitted) return null;
-  const { center, rx, ry, angle } = fitted;
-  const origin = framePoint(axes, ...center, z0);
-  const frame = rotationInPlane(axes, angle);
-  if (!matchesRing(base, frame, origin, rx, ry, 1, tol)) return null;
+  const w = round(2 * fitted.rx);
+  const d = round(2 * fitted.ry);
+  const rx = w / 2;
+  const ry = d / 2;
+  if (Math.min(rx, ry) <= 0) return null;
+  const origin = framePoint(axes, ...fitted.center, z0);
+  const frame = rotationInPlane(axes, fitted.angle);
   let top = 0;
-  if (lid) {
+  if (lid.length > 1) {
     const cap = ellipse(lid.map(project));
-    if (!cap || Math.hypot(cap.center[0] - center[0], cap.center[1] - center[1]) > tol) return null;
-    top = Math.sqrt(cap.rx * cap.ry / (rx * ry));
-    if (round(top) === 1 && Math.abs(1 - top) * Math.max(rx, ry) <= tol) top = 1;
+    if (!cap) return null;
+    const ratio = Math.sqrt(cap.rx * cap.ry / (fitted.rx * fitted.ry));
+    top = Math.round(ratio * 1e6) / 1e6;
+    if (Math.abs(1 - top) <= 0.0005 && Math.abs(1 - top) * Math.max(rx, ry) <= tol) top = 1;
     if (top > 1 || top < 0.005) return null;
-    if (top === 1 && lid.length !== base.length) return null;
-    if (!matchesRing(lid, frame, origin, rx, ry, top, tol)) return null;
-  } else {
-    if (!apex) return null;
-    const tip = sub(apex, origin);
-    if (Math.hypot(dot(frame[0], tip), dot(frame[1], tip)) > tol) return null;
   }
-
-  // Compare against the faceted ideal. Even a perfect 12-gon loses over 4% of
-  // the area of a smooth circle, before any mesh error is present.
-  const area = n => n * rx * ry * Math.sin(TAU / n) / 2;
-  const a = area(base.length);
-  const b = lid ? area(lid.length) * top * top : 0;
-  if (!matchesVolume(s, h * (a + Math.sqrt(a * b) + b) / 3, 0.03)) return null;
-  const n = Math.min(base.length, lid?.length ?? base.length);
-  const sagitta = Math.max(rx, ry) * (1 - Math.cos(Math.PI / n));
-  const err = surfaceError(s, localDistance(frame, origin, ringDistance(rx, ry, h, top)), tol + sagitta);
-  if (err > tol + sagitta) return null;
-  const p = { w: 2 * rx, d: 2 * ry, h };
+  const phase = ringPhase(base, frame, origin, rx, ry);
+  const err = facetedRingError(s, base, lid, frame, origin, rx, ry, h, top, phase, tol);
+  if (err > tol) return null;
+  const p = { w, d, h };
   if (top === 1) return result(s, "cylinder", frame, origin, { ...p, r: 0, c: 0 }, err);
   return result(s, "cone", frame, origin, { ...p, top }, err);
 }
 
+function capRings(corners, z, lo, hi, tol) {
+  const low = [];
+  const high = [];
+  for (const p of corners) {
+    const level = dot(p, z);
+    if (level - lo <= tol) low.push(p);
+    else if (hi - level <= tol) high.push(p);
+    else return null;
+  }
+  return [low, high];
+}
+
 function ringFrames(s, groups, pca, tol, best) {
-  for (const z of axesForZ(groups, pca)) {
-    if (!groups.some(n => Math.abs(dot(n, z)) >= PLANE_COS)) continue;
-    const levels = s.points.map(p => dot(p, z));
+  const normals = groups.map(g => g.n);
+  const frequent = [...groups].sort((a, b) => b.count - a.count).slice(0, 4).map(g => g.n);
+  for (const z of axesForZ(normals, pca, frequent)) {
+    if (!normals.some(n => Math.abs(dot(n, z)) >= PLANE_COS)) continue;
     const [lo, hi] = extent(s.corners, z);
-    const h = hi - lo;
-    if (!(h > 0)) continue;
-    const planeTol = Math.min(tol, h / 10);
-    const [low, high] = capLoops(s, z, levels, lo, hi, planeTol);
-    if (!low && !high) continue;
+    const h = round(hi - lo);
+    if (h < 0.01) continue;
+    const rings = capRings(s.corners, z, lo, hi, Math.min(tol, h / 10));
+    if (!rings) continue;
+    const [low, high] = rings;
     const x = axesForX(z, [], WORLD)[0];
     const axes = [x, cross(z, x), z];
-    if (low && high) best = prefer(best, fitPrism(s, low, high, axes, lo, h, tol));
-    const tipTol = Math.min(planeTol, h * 1e-9);
-    if (low) best = prefer(best, fitRoundRings(s, low, high, high ? null : apexAt(s, levels, hi, tipTol), axes, lo, h, tol));
-    if (high) {
-      const flipped = [x, mul(axes[1], -1), mul(z, -1)];
-      best = prefer(best, fitRoundRings(s, high, low, low ? null : apexAt(s, levels, lo, tipTol), flipped, -hi, h, tol));
-    }
+    best = prefer(best, fitPrism(s, low, high, axes, lo, h, tol));
+    best = prefer(best, fitRoundRings(s, low, high, axes, lo, h, tol));
+    const flipped = [x, mul(axes[1], -1), mul(z, -1)];
+    best = prefer(best, fitRoundRings(s, high, low, flipped, -hi, h, tol));
     if (best?.err <= 1e-9) return best;
   }
   return best;
@@ -897,18 +815,27 @@ function refineEllipsoid(s, initial) {
   return { ...alignedEllipsoid(worldAxes, radii), center: worldCenter };
 }
 
-function ellipsoidSurface(s, { axes, radii, center }, tol, exactCorners = false) {
-  const [rx, ry, rz] = radii;
+function ellipsoidSurface(s, { axes, radii, center }, tol) {
+  const [w, d, h] = radii.map(r => round(2 * r));
+  const [rx, ry, rz] = [w / 2, d / 2, h / 2];
   if (!matchesVolume(s, 4 * Math.PI * rx * ry * rz / 3, 0.04)) return null;
-  const shortest = Math.min(...radii);
-  const tolerance = Math.max(tol, 1.5 * s.longestEdge2 / (8 * shortest));
-  const distance = localDistance(axes, center, (x, y, z) => ellipsoidDistance([x, y, z], radii, shortest));
-  // Only use analytic extrema when the sampled corners actually define a quadric.
-  if (exactCorners && s.corners.some(p => distance(p) > Math.max(WELD, Math.min(tol, 0.005)))) return null;
-  const err = surfaceError(s, distance, tolerance);
-  if (err > tolerance) return null;
+  const rounded = [rx, ry, rz];
+  const shortest = Math.min(...rounded);
+  const distance = localDistance(axes, center, (x, y, z) => ellipsoidDistance([x, y, z], rounded, shortest));
+  let err = 0;
+  for (const p of s.corners) {
+    err = Math.max(err, distance(p));
+    if (err > tol) return null;
+  }
+  // Bound each facet's sagitta using the ellipsoid's smallest curvature radius.
+  const curvatureRadius = shortest ** 2 / Math.max(...rounded);
+  for (const f of s.faces) {
+    const deviation = distance(f.center);
+    if (deviation > tol + 1.5 * f.edge2 / (8 * curvatureRadius)) return null;
+    err = Math.max(err, deviation);
+  }
   const origin = center.map((v, i) => v - rz * axes[2][i]);
-  return result(s, "sphere", axes, origin, { w: 2 * rx, d: 2 * ry, h: 2 * rz }, err);
+  return result(s, "sphere", axes, origin, { w, d, h }, err);
 }
 
 // Sphere/ellipsoid: PCA axes and extents, with the origin at the bottom center.
@@ -918,7 +845,7 @@ function fitSphere(s, pca, tol) {
   // UV and geodesic meshes can miss an axial extremum. Recover it from the
   // sampled surface when those corners agree on the same analytic ellipsoid.
   const refined = refineEllipsoid(s, initial);
-  const fit = refined && ellipsoidSurface(s, refined, tol, true);
+  const fit = refined && ellipsoidSurface(s, refined, tol);
   return fit || ellipsoidSurface(s, initial, tol);
 }
 
@@ -930,7 +857,7 @@ export function fitShape({ vertices, triangles } = {}, { tol } = {}) {
     const [lo, hi] = extent(s.corners, a);
     return hi - lo;
   }));
-  const tolerance = tol ?? Math.max(0.05, 1e-4 * largest);
+  const tolerance = tol ?? Math.max(0.01, 2e-5 * largest);
   if (!Number.isFinite(tolerance) || tolerance < 0) return null;
   // Allow for roundoff in exact coplanar meshes even when the caller sets tol = 0.
   const epsilon = Math.max(tolerance, largest * 1e-12);
