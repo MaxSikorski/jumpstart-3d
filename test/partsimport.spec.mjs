@@ -47,12 +47,13 @@ test('201 OBJ objects import as one body with a parts note', async () => {
 });
 test('OBJ parts toast explains units and import tooltips mention GLB', async () => {
   await loadDoc(page, newDoc('Units', 'beginner'));
-  await expect(page.locator('#bb-import')).toHaveAttribute('title', /STL, OBJ, 3MF, GLB or STEP/);
+  // tool previews move a button's title into data-tp-title, so read whichever holds it
+  await expect.poll(() => page.locator('#bb-import').evaluate((b) => b.getAttribute('title') || b.dataset.tpTitle || '')).toMatch(/STL, OBJ, 3MF, GLB or STEP/);
   await choose('beginner', 'two-objects.obj');
   await expect(page.locator('#toasts')).toContainText('OBJ files carry no units, so the sizes were read as millimetres.');
   await loadDoc(page, newDoc('Tooltip', 'advanced'));
   await page.click('#ad-insert');
-  await expect(page.locator('#ad-ins-model')).toHaveAttribute('title', /GLB/);
+  await expect.poll(() => page.locator('#ad-ins-model').evaluate((b) => b.getAttribute('title') || b.dataset.tpTitle || '')).toMatch(/GLB/);
 });
 test('undo before parts are ready cancels their fit timer', async () => {
   await loadDoc(page, newDoc('Undo fit', 'beginner'));
