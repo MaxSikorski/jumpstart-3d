@@ -657,39 +657,55 @@ export function initPrintSim(app, X) {
           let y0 = Infinity, y1 = -Infinity;
           for (let i = 0; i < sg.length; i += 2) { y0 = Math.min(y0, sg[i + 1]); y1 = Math.max(y1, sg[i + 1]); }
           const bh = (y1 - y0) / NB || 1, B = Array.from({ length: NB }, () => []);
-          for (let i = 0; i < n; i++) { const a = Math.min(sg[i * 4 + 1], sg[i * 4 + 3]), b = Math.max(sg[i * 4 + 1], sg[i * 4 + 3]); for (let q = Math.max(0, Math.floor((a - y0) / bh)); q <= Math.min(NB - 1, Math.floor((b - y0) / bh)); q++) B[q].push(i); }
+          const firstBucket = new Uint8Array(n);
+          // jumpstart-3d: sweep each Y bucket by left endpoint. Allow for the collinearity
+          // tolerance and keep sub-tolerance segments eligible for the original projection test.
+          const xmin = new Float64Array(n), xmax = new Float64Array(n);
+          for (let i = 0; i < n; i++) {
+            const a = Math.min(sg[i * 4 + 1], sg[i * 4 + 3]), b = Math.max(sg[i * 4 + 1], sg[i * 4 + 3]);
+            const x = sg[i * 4], xx = sg[i * 4 + 2];
+            const tiny = Math.max(Math.abs(x - xx), b - a) < 2e-6;
+            xmin[i] = tiny ? -Infinity : Math.min(x, xx);
+            xmax[i] = tiny ? Infinity : Math.max(x, xx) + 2e-6;
+            firstBucket[i] = Math.max(0, Math.floor((a - y0) / bh));
+            const lastBucket = Math.min(NB - 1, Math.floor((b - y0) / bh));
+            for (let q = firstBucket[i]; q <= lastBucket; q++) B[q].push(i);
+          }
           const wind = (px, py) => { let w2 = 0; const L = B[Math.max(0, Math.min(NB - 1, Math.floor((py - y0) / bh)))]; for (const i of L) { const ya = sg[i * 4 + 1], yb = sg[i * 4 + 3]; if ((ya <= py) !== (yb <= py)) { const x = sg[i * 4] + ((py - ya) / (yb - ya)) * (sg[i * 4 + 2] - sg[i * 4]); if (x > px) w2 += yb > ya ? 1 : -1; } } return w2; };
           // split every segment where it crosses another (the crossing point is worked out once per
           // pair, so both pieces end at exactly the same point and the outline chains up), then keep
           // the pieces with nothing on their outer side
-          const X = new Map(), cuts = Array.from({ length: n }, () => []);
+          const cuts = Array.from({ length: n }, () => []);
           for (let q = 0; q < NB; q++) {
-            const L = B[q];
+            const L = B[q].sort((i, j) => xmin[i] - xmin[j]);
             for (let a = 0; a < L.length; a++) for (let b = a + 1; b < L.length; b++) {
-              const i = Math.min(L[a], L[b]), j = Math.max(L[a], L[b]), kk = i * n + j;
-              if (X.has(kk)) continue;
+              if (xmin[L[b]] > xmax[L[a]]) break;
+              // jumpstart-3d: retain the original operand order for intersection arithmetic.
+              const i = Math.min(L[a], L[b]), j = Math.max(L[a], L[b]);
+              // jumpstart-3d: bucket ranges are contiguous, so the later start is the pair's first shared bucket.
+              if (q !== Math.max(firstBucket[i], firstBucket[j])) continue;
               const ax = sg[i * 4], ay = sg[i * 4 + 1], rx = sg[i * 4 + 2] - ax, ry = sg[i * 4 + 3] - ay;
               const bx = sg[j * 4], by = sg[j * 4 + 1], sx = sg[j * 4 + 2] - bx, sy = sg[j * 4 + 3] - by;
               const den = rx * sy - ry * sx;
               if (Math.abs(den) < 1e-12) {
                 // parallel: if they lie on one line and overlap, each is cut where the other ends
-                X.set(kk, null);
                 const rl = Math.hypot(rx, ry) || 1;
                 if (Math.abs((bx - ax) * ry - (by - ay) * rx) / rl > 1e-6) continue;
                 const sl = Math.hypot(sx, sy) || 1;
-                for (const [qx, qy] of [[bx, by], [bx + sx, by + sy]]) { const t = ((qx - ax) * rx + (qy - ay) * ry) / (rl * rl); if (t > 1e-6 && t < 1 - 1e-6) cuts[i].push([t, [qx, qy]]); }
-                for (const [qx, qy] of [[ax, ay], [ax + rx, ay + ry]]) { const u = ((qx - bx) * sx + (qy - by) * sy) / (sl * sl); if (u > 1e-6 && u < 1 - 1e-6) cuts[j].push([u, [qx, qy]]); }
+                for (const [qx, qy] of [[bx, by], [bx + sx, by + sy]]) { const t = ((qx - ax) * rx + (qy - ay) * ry) / (rl * rl); if (t > 1e-6 && t < 1 - 1e-6) cuts[i].push([t, [qx, qy], q * n + j]); }
+                for (const [qx, qy] of [[ax, ay], [ax + rx, ay + ry]]) { const u = ((qx - bx) * sx + (qy - by) * sy) / (sl * sl); if (u > 1e-6 && u < 1 - 1e-6) cuts[j].push([u, [qx, qy], q * n + i]); }
                 continue;
               }
               const t = ((bx - ax) * sy - (by - ay) * sx) / den, u = ((bx - ax) * ry - (by - ay) * rx) / den;
-              if (t <= 1e-6 || t >= 1 - 1e-6 || u <= 1e-6 || u >= 1 - 1e-6) { X.set(kk, null); continue; }
-              const P = [ax + rx * t, ay + ry * t]; X.set(kk, P);
-              cuts[i].push([t, P]); cuts[j].push([u, P]);
+              if (t <= 1e-6 || t >= 1 - 1e-6 || u <= 1e-6 || u >= 1 - 1e-6) continue;
+              const P = [ax + rx * t, ay + ry * t];
+              cuts[i].push([t, P, q * n + j]); cuts[j].push([u, P, q * n + i]);
             }
           }
           const sg2 = [], so2 = [], st2 = [], seen = new Set();
           for (let i = 0; i < n; i++) {
-            const pts = [[0, [sg[i * 4], sg[i * 4 + 1]]], ...cuts[i].sort((p, q) => p[0] - q[0]), [1, [sg[i * 4 + 2], sg[i * 4 + 3]]]];
+            // jumpstart-3d: break ties in the original bucket and partner order.
+            const pts = [[0, [sg[i * 4], sg[i * 4 + 1]]], ...cuts[i].sort((p, q) => p[0] - q[0] || p[2] - q[2]), [1, [sg[i * 4 + 2], sg[i * 4 + 3]]]];
             for (let m = 0; m + 1 < pts.length; m++) {
               const [ax, ay] = pts[m][1], [bx, by] = pts[m + 1][1], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
               if (L < 1e-9) continue;
@@ -702,7 +718,11 @@ export function initPrintSim(app, X) {
               sg2.push(ax, ay, bx, by); so2.push(so[i]); st2.push(stri[i]);
             }
           }
-          sg.length = 0; sg.push(...sg2); so.length = 0; so.push(...so2); stri.length = 0; stri.push(...st2);
+          // jumpstart-3d: a dense outline exceeds the engine's argument limit for a single push.
+          sg.length = 0; so.length = 0; stri.length = 0;
+          for (const coord of sg2) sg.push(coord);
+          for (const owner of so2) so.push(owner);
+          for (const t of st2) stri.push(t);
         }
         for (let i = 0; i < sg.length; i += 4) areaO[so[i / 4]][k] += (sg[i] * sg[i + 3] - sg[i + 2] * sg[i + 1]) / 2;
         segsL.push(sg); ownL.push(so); triL.push(stri);

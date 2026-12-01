@@ -211,7 +211,7 @@ export function initBeginner(app) {
       btn("rect", "Box on face", "Draw a box right on a flat face: click a face, drag a rectangle, then set the height", () => app.advanced.faceBox(), "bb-facebox", true); // jumpstart-3d: box on face
       btn("views3d", "Views to 3D", "Views to 3D: pictures or drawings of the front, sides and top become a 3D object (type the sizes you know)", () => app.advanced.views3d(), "bb-views3d", true);
     });
-    btn("import", "Import", "Import a 3D model (STL, OBJ, 3MF or STEP, or a Layerscape 3D print kit), an SVG or DXF drawing (to extrude), or a picture to trace", () => app.insertFile("any"), "bb-import", true); // jumpstart-3d: OBJ import
+    btn("import", "Import", "Import a 3D model (STL, OBJ, 3MF, GLB or STEP, or a Layerscape 3D print kit), an SVG or DXF drawing (to extrude), or a picture to trace", () => app.insertFile("any"), "bb-import", true); // jumpstart-3d: OBJ import
     bar.append(el("span", { class: "sep" }));
     btn("group", "Group", "Group (Ctrl+G): merges solids, cuts holes", () => group(), "bb-group", true);
     btn("ungroup", "Ungroup", "Ungroup (Ctrl+Shift+G)", () => ungroup(), "bb-ungroup", true);
