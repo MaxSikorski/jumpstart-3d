@@ -70,17 +70,14 @@ const CUBE = (() => {
   sync();
 })();
 // ---- performance modes (set in Beginner / Advanced's theme menu), lightest to sharpest:
-// Normal, High, Ultra. Lighter modes draw fewer pixels, and fewer still while you sculpt, orbit
-// or drag; full sharpness when you stop. Normal also starts new shapes at Low detail (fewer
+// Normal, High, Ultra. Lighter modes draw fewer pixels, the same at rest and while you sculpt,
+// orbit or drag (jumpstart-3d: the grid must not soften while you work). Normal also starts new shapes at Low detail (fewer
 // triangles to sculpt); you can still pick more.
 const PERF = (() => {
-  const LV = { normal: { dpr: 1, move: 0.7 }, high: { dpr: 1.25, move: 1 }, ultra: { dpr: 2, move: 2 } };
-  let lv = LV.ultra, name = 'ultra', until = 0, userDetail = false;
-  const mark = () => { until = performance.now() + 220; };
-  glc.addEventListener('pointermove', (e) => { if (e.buttons) mark(); }, true);
-  glc.addEventListener('wheel', mark, { passive: true, capture: true });
+  const LV = { normal: { dpr: 1 }, high: { dpr: 1.25 }, ultra: { dpr: 2 } };
+  let lv = LV.ultra, name = 'ultra', userDetail = false;
   const ds = $('#detailSeg'); if (ds) ds.addEventListener('click', () => { userDetail = true; });
-  const want = () => Math.min(window.devicePixelRatio || 1, 2, (performance.now() < until || CUBE.vp.anim) ? lv.move : lv.dpr);
+  const want = () => Math.min(window.devicePixelRatio || 1, 2, lv.dpr);
   (function tick() {
     requestAnimationFrame(tick);
     const w = want();

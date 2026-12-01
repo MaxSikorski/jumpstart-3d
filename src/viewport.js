@@ -52,7 +52,7 @@ export class Viewport {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: true }); // stencil: section analysis caps
     this.perf = PERF.ultra; this.perfName = "ultra"; this.movingUntil = 0;
-    this.renderer.setPixelRatio(this.wantDpr(false));
+    this.renderer.setPixelRatio(this.wantDpr());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.autoClear = false;
     this.canvas = this.renderer.domElement;
@@ -130,8 +130,8 @@ export class Viewport {
     const loop = (t) => {
       requestAnimationFrame(loop);
       if (this.anim) this.stepAnim(t);
-      // while the view moves, fewer pixels (performance modes); full sharpness once it stops
-      const want = this.wantDpr(this.isMoving());
+      // jumpstart-3d: the same pixels at rest and while anything moves (a user saw the plate grid soften during a drag, 2026-11-10)
+      const want = this.wantDpr();
       if (Math.abs(want - this.renderer.getPixelRatio()) > 1e-3) { this.renderer.setPixelRatio(want); this.renderer.setSize(this.w, this.h, false); this.dirty = true; }
       if (this.dirty) {
         // frames that keep coming slowly while you work: tell the app (Auto steps down)
@@ -258,9 +258,9 @@ export class Viewport {
     this._shadowSig = null;
     this.dirty = true;
   }
-  wantDpr(moving) {
+  wantDpr() {
     const d = Math.min(window.devicePixelRatio || 1, 2);
-    return Math.min(d, moving ? this.perf.moveDpr : this.perf.dpr);
+    return Math.min(d, this.perf.dpr); // jumpstart-3d: no lighter resolution while moving; the plate looks the same during any drag, move or orbit
   }
   isMoving() { return !!this.anim || performance.now() < this.movingUntil; }
   moving(ms = 220) { this.movingUntil = Math.max(this.movingUntil, performance.now() + ms); }
@@ -735,14 +735,14 @@ export class Viewport {
 }
 
 // ------------------------------------------------------------ view cube
-// performance modes, from the lightest to the sharpest: how many pixels are drawn (at rest and
-// while the view moves) and how detailed the soft shadows are; models, tools and exports are the
+// performance modes, from the lightest to the sharpest: how many pixels are drawn (the same at rest
+// and while anything moves, jumpstart-3d) and how detailed the soft shadows are; models, tools and exports are the
 // same in every mode. Normal: slower computers; High: most laptops and Chromebooks; Ultra:
 // powerful computers.
 export const PERF = {
-  normal: { dpr: 1, moveDpr: 0.7, shadow: 1024, blur: 4, vsm: false },
-  high: { dpr: 1.25, moveDpr: 1, shadow: 1024, blur: 6, vsm: true },
-  ultra: { dpr: 2, moveDpr: 2, shadow: 2048, blur: 12, vsm: true },
+  normal: { dpr: 1, shadow: 1024, blur: 4, vsm: false },
+  high: { dpr: 1.25, shadow: 1024, blur: 6, vsm: true },
+  ultra: { dpr: 2, shadow: 2048, blur: 12, vsm: true },
 };
 
 export class ViewCube {
