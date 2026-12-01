@@ -151,7 +151,7 @@ One body in full: the same entry `list()` gives, plus its definition and its mat
 <a id="api-doc"></a>
 #### `JS3D.doc() -> object`
 A copy of the whole design document: everything a project file saves. Use it to inspect the design as data, or to keep a copy before a big change (`save()` gives it in file form).
-- **Arguments:** none. (An internal option, `{shareAssets: true}`, keeps imported file data shared instead of copying it; checkpoints use it. Leave it out.)
+- **Arguments:** none. It always returns an independent copy, imported file data included; checkpoints share that data internally.
 - **Returns:** the Part 2 design object as a plain object: `v` (always 1), `id`, `name`, `mode` (`"beginner"`, `"advanced"`, `"arch"` or `"chisel"`), `created` (milliseconds since 1970), `seq` (the counter new bodies, sketches and features take numbers from), `grid`, `bodies`, `sketches`, `planes`, `joints` and `params`, plus `ver`, `assets` (imported files, base64) and `texImages` when the design has them. The 3D view's own cache (`_key`) is taken off every body. Part 2 describes each part. It is a deep copy: changing it changes nothing.
 - **Errors:** none.
 - **Example:** `JS3D.doc().bodies.length`
