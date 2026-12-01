@@ -33,7 +33,7 @@ import { previewWorldBox } from "./meshpreview.js"; // jumpstart-3d: import prev
 import { importsAtOnce, showImportToast } from "./importtoast.js"; // jumpstart-3d: import units
 import { holesText } from "./meshimport.js"; // jumpstart-3d: import repair
 import { readLayerscape, addMeshBodies } from "./lsimport.js";
-import { objParts, objZipParts, glbParts, MAX_PARTS } from "./partsimport.js"; // jumpstart-3d: parts import
+import { objParts, objZipParts, glbParts, repairedMeshStl, MAX_PARTS } from "./partsimport.js"; // jumpstart-3d: parts import
 import { addPartBodies } from "./partsbodies.js"; // jumpstart-3d: parts import
 import { initMeasure } from "./measure.js";
 import { commitCombine, hasLaterKeepPiece } from "./combinesplit.js"; // jumpstart-3d: separate Combine pieces
@@ -3683,7 +3683,7 @@ export function initAdvanced(app) {
       if (ext === "glb") parsed = glbParts(bytes); // jumpstart-3d: parts import
       if (parsed && parsed.parts.length >= 2 && parsed.parts.length <= MAX_PARTS) { // jumpstart-3d: parts import
         addPartBodies(app, parsed.parts, parsed.groups, "Import " + base); // jumpstart-3d: parts import
-        app.toast(`Imported "${base}": ${parsed.parts.length} parts with their names and colours, placed as in the file.` + (parsed.unitNote ? " " + parsed.unitNote : "")); // jumpstart-3d: parts import
+        app.toast(`Imported "${base}": ${parsed.parts.length} parts with their names and colours, placed as in the file.` + (parsed.unitNote ? " " + parsed.unitNote : ext === "obj" || ext === "zip" ? " OBJ files carry no units, so the sizes were read as millimetres." : "")); // jumpstart-3d: parts import
         return; // jumpstart-3d: parts import
       } // jumpstart-3d: parts import
       if (parsed && parsed.parts.length > MAX_PARTS) app.toast(`${base} has ${parsed.parts.length} parts. Files with more than 200 parts come in as one body.`); // jumpstart-3d: parts import
@@ -3694,14 +3694,17 @@ export function initAdvanced(app) {
         const pos = new Float64Array(parsed.parts.reduce((n, p) => n + p.pos.length, 0)); let offset = 0; // jumpstart-3d: parts import
         for (const p of parsed.parts) { pos.set(p.pos, offset); offset += p.pos.length; } // jumpstart-3d: parts import
         res = { ...repairMesh(pos), format: ext === "glb" ? "GLB" : "OBJ", unitFromFile: ext === "glb" ? "millimeter" : null, parts: parsed.parts.length }; // jumpstart-3d: parts import
-      } else res = await readMeshFile(bytes, file.name); // jumpstart-3d: parts import
+      } else {
+        res = await readMeshFile(bytes, file.name);
+        if (parsed) res.parts = parsed.parts.length;
+      } // jumpstart-3d: parts import
       const nt0 = res.mesh.I.length / 3;
       let mesh = res.mesh, err = 0;
       if (nt0 > MESH_LIMIT) {
         if (!big) { app.toast("Simplifying " + nt0.toLocaleString() + " triangles…"); await new Promise((r) => setTimeout(r, 60)); }
         ({ mesh, err } = simplify(mesh, MESH_LIMIT));
       }
-      const info = { ...res, err, bytes };
+      const info = { ...res, err, bytes: parsed && (ext === "zip" || ext === "glb") ? repairedMeshStl(mesh) : bytes };
       // jumpstart-3d: import units. a closed mesh of known units comes in at once, with a note (size, repairs, unit buttons); the dialog stays for a real choice
       if (importsAtOnce(mesh, info)) {
         const bodyId = addImported({ kind: "mesh", bytes: packMesh(mesh), name: base, k: 1, plate: true });
@@ -9510,7 +9513,7 @@ export function initAdvanced(app) {
         { id: "ad-ins-fast", label: "Fasteners (bolts, nuts…)", title: "Parts library: bolts, screws, nuts, washers, heat-set inserts and pins in metric and inch sizes, with optional modeled threads", icon: "thread", fn: () => fastenerCmd() },
         { id: "ad-ins-hinge", label: "Hinges", title: "Ready-made hinges: print-in-place, pin or living", icon: "hinge", fn: () => hingeCmd() },
         { id: "ad-ins-gear", label: "Gears", title: "Gear library: accurate involute spur gears, gear pairs, ring gears, rack and pinion and planetary sets, ready for a motion study and 3D printing", icon: "gear", fn: () => gearCmd() },
-        { id: "ad-ins-model", label: "STL / OBJ / 3MF / STEP model", title: "Import a 3D model: an STL, OBJ or 3MF mesh, a STEP solid, or a Layerscape 3D print kit (.zip or .3mf, one object per part)", icon: "import", fn: () => insertFile("model") }, // jumpstart-3d: OBJ import
+        { id: "ad-ins-model", label: "STL / OBJ / 3MF / STEP model", title: "Import a 3D model: an STL, OBJ, 3MF or GLB mesh, a STEP solid, or a Layerscape 3D print kit (.zip or .3mf, one object per part)", icon: "import", fn: () => insertFile("model") }, // jumpstart-3d: OBJ import
         // jumpstart-3d: insert supplier parts
         { id: "ad-ins-realpart", label: "Real part from a supplier…", title: "Find a supplier part and import its downloaded model", icon: "import", fn: () => app.insertPart.open() },
       ] },

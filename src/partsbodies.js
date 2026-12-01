@@ -24,6 +24,17 @@ export function addPartBodies(app, parts, groups, label) {
     top = roots;
   }, label);
   app.select && app.select(top);
-  const t0 = Date.now(), iv = setInterval(() => { const ready = top.every((id) => (app.scene.views.get(id) || {}).data || app.scene.errors.has(id)); if (ready || Date.now() - t0 > 90000) { clearInterval(iv); app.fit && app.fit(); } }, 400);
+  const t0 = Date.now();
+  const iv = setInterval(() => {
+    if (top.some((id) => !store.doc.bodies.some((body) => body.id === id))) {
+      clearInterval(iv);
+      return;
+    }
+    const ready = top.every((id) => (app.scene.views.get(id) || {}).data || app.scene.errors.has(id));
+    if (ready || Date.now() - t0 > 90000) {
+      clearInterval(iv);
+      if (app.fit) app.fit();
+    }
+  }, 400);
   return top;
 }

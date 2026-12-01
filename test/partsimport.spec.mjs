@@ -34,3 +34,40 @@ for(const mode of ['beginner','advanced']) {
     expect((await page.evaluate(()=>window.JS3D.list()))[0].error).toBeNull();
   });
 }
+test('201 OBJ objects import as one body with a parts note', async () => {
+  await loadDoc(page, newDoc('Many', 'beginner'));
+  const vertices = 'v 0 0 0\nv 20 0 0\nv 20 20 0\nv 0 20 0\nv 0 0 20\nv 20 0 20\nv 20 20 20\nv 0 20 20\n';
+  const faces = 'f 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n';
+  const obj = vertices + Array.from({length: 201}, (_, i) => `o Cube ${i}\n${faces}`).join('');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#bb-import')]);
+  await chooser.setFiles({name: 'many.obj', mimeType: 'model/obj', buffer: Buffer.from(obj)});
+  await expect.poll(() => page.evaluate(() => window.__store.doc.bodies.length)).toBe(1);
+  await expect(page.locator('.imp-toast')).toContainText('201 parts');
+  await expect(page.locator('.imp-toast')).not.toContainText('From Tinkercad?');
+});
+test('OBJ parts toast explains units and import tooltips mention GLB', async () => {
+  await loadDoc(page, newDoc('Units', 'beginner'));
+  await expect(page.locator('#bb-import')).toHaveAttribute('title', /STL, OBJ, 3MF, GLB or STEP/);
+  await choose('beginner', 'two-objects.obj');
+  await expect(page.locator('#toasts')).toContainText('OBJ files carry no units, so the sizes were read as millimetres.');
+  await loadDoc(page, newDoc('Tooltip', 'advanced'));
+  await page.click('#ad-insert');
+  await expect(page.locator('#ad-ins-model')).toHaveAttribute('title', /GLB/);
+});
+test('undo before parts are ready cancels their fit timer', async () => {
+  await loadDoc(page, newDoc('Undo fit', 'beginner'));
+  await page.evaluate(() => {
+    window.__originalFit = window.__app.fit;
+    window.__fitCalls = 0;
+    window.__app.fit = () => { window.__fitCalls++; };
+  });
+  try {
+    await choose('beginner', 'obj-export.zip');
+    await expect.poll(() => page.evaluate(() => window.__store.doc.bodies.length)).toBe(2);
+    await page.evaluate(() => window.JS3D.undo());
+    await page.waitForTimeout(900);
+    expect(await page.evaluate(() => window.__fitCalls)).toBe(0);
+  } finally {
+    await page.evaluate(() => { window.__app.fit = window.__originalFit; });
+  }
+});
