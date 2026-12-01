@@ -51,7 +51,15 @@ function initPlate(app) {
   }
   shapes.innerHTML = '<h2>Shapes and parts</h2><p>Basic shapes and holes are in the strip at the bottom</p><div class="simple-grid"><button type="button" data-dock="objects">Shapes</button><button type="button" data-dock="holes">Holes</button></div>';
   group(shapes, "Parts", PARTS); group(shapes, "Makers", MAKERS);
-  more.innerHTML = '<input id="simple-find" type="search" placeholder="Find a tool" aria-label="Find a tool"><p id="simple-empty" hidden>No tool by that name here. <button type="button" id="simple-find-all">Search every tool</button></p>';
+  // jumpstart-3d: search the same solid tiles as the Beginner strip. Open Objects first if Holes is showing.
+  more.innerHTML = '<input id="simple-find" type="search" placeholder="Find a tool" aria-label="Find a tool"><p id="simple-empty" hidden>No tool by that name here.</p>';
+  const shapeMatches = group(more, "Shapes", []);
+  for (const tile of document.querySelectorAll("#dock-track .tile[id]")) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.for = tile.id; b.dataset.via = "dock-objects";
+    b.textContent = tile.querySelector("span").textContent; b.title = tile.title;
+    shapeMatches.lastChild.append(b);
+  }
   const ai = group(more, "AI", [], "simple-ai");
   group(more, "Arrange", ["align", "fillet", "measure"], "simple-arrange");
   group(more, "Shape it", ["sketch3d", "extrude", "facebox", "pattern", "mirror", "shell"]);
@@ -80,14 +88,66 @@ function initPlate(app) {
   }
   const footer = document.createElement("button"); footer.id = "simple-original"; footer.type = "button"; footer.textContent = "Switch to Original →"; more.append(footer);
   const find = $("simple-find");
-  function filter() {
-    const q = find.value.trim().toLowerCase(); more.classList.toggle("searching", !!q); let count = 0;
-    for (const section of more.querySelectorAll("section")) {
-      let found = 0;
-      for (const b of section.querySelectorAll("button[data-for]")) { b.hidden = !$(b.dataset.via || b.dataset.for) || !(`${b.textContent} ${b.title}`.toLowerCase().includes(q)); if (!b.hidden) found++; }
-      section.hidden = !found; if (!section.classList.contains("simple-arrange") || q || matchMedia("(max-width: 640px)").matches) count += found;
+  // jumpstart-3d: keep the global search at the end, even when the panel has local matches.
+  const findAll = document.createElement("button");
+  findAll.type = "button"; findAll.id = "simple-find-all"; more.append(findAll);
+  const originalOrder = new WeakMap();
+  let nextOrder = 0;
+  function rank(button, q) {
+    const label = button.textContent.trim().toLowerCase();
+    if (label === q) return 0;
+    if (label.startsWith(q)) return 1;
+    if (label.split(/[^\p{L}\p{N}]+/u).some(word => word.startsWith(q))) return 2;
+    if (label.includes(q)) return 3;
+    if (button.title.toLowerCase().includes(q)) return 4;
+    return Infinity;
+  }
+  // jumpstart-3d: DOM order also determines Tab and arrow navigation. Restore the menu's order on clearing Find.
+  function sortMatches(elements, scores, end = null) {
+    for (const el of elements) if (!originalOrder.has(el)) originalOrder.set(el, nextOrder++);
+    elements.sort((a, b) => scores.get(a) - scores.get(b) || originalOrder.get(a) - originalOrder.get(b));
+    for (let i = elements.length - 1; i >= 0; i--) {
+      const el = elements[i];
+      if (el.nextElementSibling !== end) el.parentNode.insertBefore(el, end);
+      end = el;
     }
-    $("simple-empty").hidden = !!count;
+  }
+  function filter() {
+    const query = find.value.trim(), q = query.toLowerCase();
+    const reorder = !!q || more.classList.contains("searching");
+    more.classList.toggle("searching", !!q);
+    findAll.hidden = !q;
+    const allLabel = `Search every tool for “${query}”`;
+    if (findAll.textContent !== allLabel) findAll.textContent = allLabel;
+    const sections = [...more.querySelectorAll("section")], scores = new Map();
+    for (const section of sections) {
+      const buttons = [...section.querySelectorAll("button[data-for]")];
+      for (const b of buttons) {
+        const score = q ? rank(b, q) : 0;
+        scores.set(b, score);
+        b.hidden = !$(b.dataset.via || b.dataset.for) || score === Infinity;
+      }
+      section.hidden = !buttons.some(b => !b.hidden) || (section === shapeMatches && (!q || app.mode !== "beginner" || app.sketcher?.active));
+      if (reorder) sortMatches(buttons, scores);
+    }
+    // jumpstart-3d: rank each section by its best available action. Mode- and phone-only tools may be hidden by CSS.
+    let count = 0;
+    for (const section of sections) {
+      let best = Infinity;
+      if (q && !more.hidden && !section.hidden) {
+        let visible = 0;
+        for (const b of section.querySelectorAll("button[data-for]:not([hidden])")) {
+          if (!b.getClientRects().length) continue;
+          visible++;
+          if (!b.disabled) best = Math.min(best, scores.get(b));
+        }
+        section.hidden = !visible;
+        count += visible;
+      }
+      scores.set(section, best);
+    }
+    if (reorder) sortMatches(sections, scores, footer);
+    $("simple-empty").hidden = !q || count > 0;
   }
   function sync() {
     // jumpstart-3d: Beginner dropdown menus live under body, so include their tools in Simple and tutorial proxies.
@@ -111,7 +171,8 @@ function initPlate(app) {
     shapes.hidden = more.hidden = true; shapeButton.setAttribute("aria-expanded", "false"); moreButton.setAttribute("aria-expanded", "false");
     if (focus && was) was.focus();
   }
-  function toggle(panel, button) { const opening = panel.hidden; close(); if (opening) { sync(); panel.hidden = false; if (panel === more && !matchMedia("(max-width: 640px)").matches) { panel.style.bottom = (work.clientHeight - rail.offsetTop - rail.offsetHeight) + "px"; panel.style.maxHeight = rail.offsetHeight + "px"; } else { panel.style.bottom = ""; panel.style.maxHeight = ""; } button.setAttribute("aria-expanded", "true"); } }
+  // jumpstart-3d: show the panel before ranking so a saved query sees the tools available in this mode.
+  function toggle(panel, button) { const opening = panel.hidden; close(); if (opening) { panel.hidden = false; sync(); if (panel === more && !matchMedia("(max-width: 640px)").matches) { panel.style.bottom = (work.clientHeight - rail.offsetTop - rail.offsetHeight) + "px"; panel.style.maxHeight = rail.offsetHeight + "px"; } else { panel.style.bottom = ""; panel.style.maxHeight = ""; } button.setAttribute("aria-expanded", "true"); } }
   shapeButton.onclick = () => toggle(shapes, shapeButton); moreButton.onclick = () => toggle(more, moreButton);
   move.onclick = () => {
     if (!app.sel.length) { app.toast("Select a shape first, then Move."); return; }
@@ -133,11 +194,13 @@ function initPlate(app) {
   function toolKeys(e) { if (e.key !== "Enter" && e.key !== " ") return; if (app.command) e.preventDefault(); else e.stopPropagation(); }
   rail.addEventListener("keydown", toolKeys);
   rail.addEventListener("click", activate);shapes.addEventListener("click", activate); more.addEventListener("click", activate);
-  // jumpstart-3d: when this panel has no match, Search tools (Ctrl+K, J.Siwek 3.0.x) looks through every mode and app
+  // jumpstart-3d: hand the current query to Search tools (Ctrl+K) across all modes and apps.
   function searchAll() { const q = find.value.trim(); close(); app.toolSearch?.open(q); }
   document.addEventListener("toolsearch-open", () => close());
-  $("simple-find-all").onclick = e => { e.stopPropagation(); searchAll(); };
+  findAll.onclick = e => { e.stopPropagation(); searchAll(); };
   footer.onclick = () => app.setFace("original"); find.addEventListener("input", filter);
+  // jumpstart-3d: rotating a phone can change which matches are visible while Find is open.
+  matchMedia("(max-width: 640px)").addEventListener("change", () => { if (!more.hidden && find.value.trim()) filter(); });
   work.addEventListener("keydown", (e) => {
     const panel = !more.hidden ? more : !shapes.hidden ? shapes : null; if (!panel) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }
@@ -390,6 +453,7 @@ html[data-face="simple"] #app[data-mode="beginner"] .simple-panel:not([hidden]) 
 .simple-panel [hidden], #simple-rail [hidden] { display: none !important; }
 #simple-find { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; }
 #simple-original { min-height: 44px; margin-top: 12px; color: var(--accent); }
+#simple-find-all { display: block; width: 100%; min-height: 44px; overflow-wrap: anywhere; text-align: left; color: var(--accent); }
 #simple-more:not(.searching) .simple-arrange { display: none; }
 @media (max-width: 640px) {
   html[data-face="simple"] #app[data-mode="beginner"] .work { grid-template-rows: minmax(0, 1fr) auto 58px; }

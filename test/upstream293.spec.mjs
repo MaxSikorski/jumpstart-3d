@@ -10,7 +10,7 @@
 //  - timeline rollback: stepping back and forward shows earlier steps, and the design and its undo list are unchanged
 // His own tests (JumpStart-3D-v2.9.3-full-source/tests/*.cjs) are screenshot scripts; the checks below assert real state.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, buildOf } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, buildOf, openMaker } from "./helpers.mjs";
 
 let page, errors;
 const requests = [];
@@ -45,7 +45,7 @@ test("Neon Sign Builder: its page loads only when first opened, runs on the shar
   expect(fetched(), "the builder's page is not part of the start").toBe(0);
   const from = requests.length;
   await page.click("#ws-simulate");
-  await page.click("#sim-neon");
+  await openMaker(page, "sim-neon");
   const inner = page.frameLocator(".flexigen.neon iframe");
   await expect.poll(() => run(() => { const f = document.querySelector(".flexigen.neon iframe"); const w = f && f.contentWindow; return !!(w && w.__neon && w.THREE && w.THREE.REVISION); }), { timeout: 60_000 }).toBe(true);
   expect(fetched(), "fetched once when opened on the site; inline in the single file").toBe(buildOf(info) === "site" ? 1 : 0);
@@ -56,7 +56,7 @@ test("Neon Sign Builder: its page loads only when first opened, runs on the shar
   await run(() => window.__app.neon.close());
   expect(await run(() => window.__app.neon.isOpen)).toBe(false);
   // a second opening uses the copy already loaded
-  await page.click("#sim-neon");
+  await openMaker(page, "sim-neon");
   await expect.poll(() => run(() => { const f = document.querySelector(".flexigen.neon iframe"); return !!(f && f.contentWindow && f.contentWindow.__neon); }), { timeout: 30_000 }).toBe(true);
   expect(fetched()).toBe(buildOf(info) === "site" ? 1 : 0);
   await run(() => window.__app.neon.close());

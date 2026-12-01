@@ -13,6 +13,7 @@ add('measure','measure',{a_body:'b1',a_face:0,b_point:[1,2,3]},[{body:'b1',face:
 add('check_print','printCheck',{printer:'generic',angle:45},[{printer:'generic',angle:45}]);
 add('check_collisions','collisions',{gap:1},[{gap:1}]);
 add('section_view','section',{axis:'z',at:10,outline:true},[{axis:'z',at:10},{points:true,picture:false}],'axis/at or origin/normal grouped as plane; outline -> points; PNG extracted into adapter image response.');
+add('check_spec','checkSpec',{spec:{spec:1,checks:[]},body:'b1'},[{spec:1,checks:[]},{body:'b1'}]);
 add('add_shape','add',{kind:'box',size:{w:40},name:'part'},['box',{size:{w:40},name:'part'}],'MCP accepts size tuple or keyed object; chat uses keyed object.');
 for(const [tool,call,args] of [
  ['add_fastener','fastener',{type:'bolt',size:'M3',length:12}],['add_gear','gear',{module:2,teeth:20}],['add_name_plate','namePlate',{text:'Hello'}],['add_knurl','knurl',{diameter:20}],['add_spring','spring',{wire:2}],

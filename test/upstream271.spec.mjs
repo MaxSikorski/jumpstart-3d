@@ -2,7 +2,7 @@
 // and the CAM Studio changes), shared by the site and single-file projects. His own tests (JumpStart-3D-v2.7.1-full-source/tests/cftest.cjs,
 // cf_form.cjs, rel_cf.cjs) are data only here. CosForge is a window of its own over the design: __app.cosforge._t() is its test handle.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, reload, openMenuFor } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, reload, openMaker } from "./helpers.mjs";
 import { BUILD, VERSION } from "../src/version.js";
 
 test.describe("version 2.7.1", () => {
@@ -26,7 +26,7 @@ test.describe("version 2.7.1", () => {
   const openFromAdvanced = async () => {
     await page.click("#mode-advanced");
     await page.click("#ws-simulate");
-    await page.click("#sim-cosforge");
+    await openMaker(page, "sim-cosforge");
     await expect(page.locator("#cosforge")).toBeVisible();
   };
   const closeCosForge = async () => { await page.click("#cf-back"); await expect(page.locator("#cosforge")).toBeHidden(); };
@@ -53,7 +53,7 @@ test.describe("version 2.7.1", () => {
   }, index);
 
   test("the splash and About show the version with the 2.7.1 and 2.6 notes", async () => {
-    expect(VERSION).toMatch(/^2\.\d+\./); // 2.7.3 and later keep these notes (upstream2813.spec.mjs checks the newest)
+    expect(VERSION).toMatch(/^[2-9]\.\d+\./); // later versions keep these notes
     const label = `Version ${VERSION} · community build ${BUILD}`;
     expect(await page.locator("#sp-ver").textContent()).toBe(label);
     await page.click("#btn-about");
@@ -69,7 +69,7 @@ test.describe("version 2.7.1", () => {
 
   test("CosForge opens from Beginner and from Advanced, and builds a mannequin from the measurements", async () => {
     await loadDoc(page, newDoc("Upstream 2.7.1 open", "beginner"));
-    await openMenuFor(page, "#bb-cosforge"); await page.click("#bb-cosforge");
+    await openMaker(page, "bb-cosforge");
     await expect(page.locator("#cosforge")).toBeVisible();
     expect(await cf(() => window.__app.cosforge.isOpen)).toBe(true);
     await closeCosForge();

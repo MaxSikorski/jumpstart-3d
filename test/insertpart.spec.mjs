@@ -1,7 +1,7 @@
 // Supplier files use the real model importer; only the folder picker and its poll clock are fake.
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { boot, loadDoc, newDoc, waitIdle, bodies, watchErrors } from "./helpers.mjs";
+import { boot, loadDoc, newDoc, waitIdle, bodies, watchErrors, quarantine } from "./helpers.mjs";
 
 const STEP = readFileSync(new URL("./fixtures/judge/cube.step", import.meta.url));
 const STL = readFileSync(new URL("./fixtures/judge/cube.stl", import.meta.url));
@@ -711,7 +711,9 @@ test("manual imports during baseline reading are remembered", async ({ page }) =
   await expect(page.locator("#insertpart-pill")).toBeVisible();
 });
 
+// quarantined: Playwright WebKit offline mode blocks the single-file worker's blob fetch.
 test("offline: the supplier links give way to a plain note and dropping still works", async ({ page }, info) => {
+  quarantine(info, ["single-webkit"], "Playwright WebKit offline mode blocks blob fetches");
   const single = info.project.name.startsWith("single"); // the served site loads engine parts on demand (its service worker caches them for real visitors), so only the single file imports with the network cut
   await openPanel(page);
   await expect(page.locator("#insertpart-mcmaster")).toBeVisible();

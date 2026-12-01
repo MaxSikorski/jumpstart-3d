@@ -1,3 +1,5 @@
+
+function parseCheckSpec(spec) { if (typeof spec !== 'string') return spec; if (new TextEncoder().encode(spec).length > 131072) throw Error('spec must be JSON at most 128 KiB; shorten it.'); try { return JSON.parse(spec); } catch (e) { throw Error('spec is not valid JSON: ' + e.message); } }
 // The tool table: one MCP tool per JS3D call (BRIDGE.md), in snake_case. The names are the contract.
 // Lengths are mm, angles degrees, positions [x, y, z] with z up. A handler gets (args, session) and returns a value,
 // which becomes one JSON text block; raw(...) hands back finished MCP content instead (a picture, or plain text).
@@ -67,6 +69,10 @@ tool("section_view", "Cuts the design with a plane without changing it. Returns 
     const { dataURL, ...rest } = r;
     return raw([{ type: "text", text: JSON.stringify(rest) }, { type: "image", data: dataURL.split(",")[1], mimeType: "image/png" }]);
   });
+
+tool("check_spec", "Checks a built body against a part spec: sizes, holes, distances, radii, volume and solids. Returns {ok, summary, counts, items, changed}; each item passes, fails or is unverified with a note. Unverified is never a pass. Coordinates start at the box low corner. Changes nothing.",
+  { spec: z.union([z.record(z.string(), z.any()), z.string()]).describe("The part spec: {spec: 1, name, units: \"mm\", source, body, tol, checks: [...]} (BRIDGE.md \"Checking a part against its spec\")"), body: z.string().optional().describe("Body id; overrides the spec body") },
+  ({ spec, body }, s) => callLong(s, "checkSpec", parseCheckSpec(spec), body ? { body } : undefined));
 
 tool("add_shape", "Adds a basic shape and returns its id. The shape's footprint is centred on `at` [x, y] with its base at z. Set hole: true to make a cutter that group_bodies can subtract from another body.",
   { kind: z.string().describe("box, cylinder, sphere, cone, ... (see list_kinds)"), size: size().optional(), at: vec3().optional().describe("Where to put it, mm. Default [0, 0, 0]"), hole: z.boolean().optional(), color: z.string().optional().describe('"#rrggbb"'), name: z.string().optional() },

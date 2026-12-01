@@ -1,4 +1,4 @@
-export const API_VERSION = "1.14.0";
+export const API_VERSION = "1.15.0";
 export const API_COMPAT = API_VERSION.split(".").slice(0, 2).join(".");
 
 const call = (name, area, since, async, signature) => Object.freeze({ name, area, since, async, signature, docs: "BRIDGE.md#api-" + name });
@@ -69,6 +69,7 @@ export const CALLS = Object.freeze([
   call("measure", "Inspection", "1.10", true, "measure(a, b) -> Promise<{a, b, distance, exact, kind, from?, to?, delta?, angle?}>"),
   call("printCheck", "Inspection", "1.10", true, "printCheck({ids, printer, angle}) -> Promise<{ok, summary, issues, bodies, ignored}>"),
   call("section", "Inspection", "1.10", true, "section(plane, {ids, points, picture, width}) -> Promise<{plane, shifted, area, bodies, dataURL?}>"),
+  call("checkSpec", "Inspection", "1.15", true, "checkSpec(spec, {body}) -> Promise<{ok, summary, body, counts, items, changed}>"),
   call("boxMaker", "Generators", "1.11", false, "boxMaker({style, w, d, h, units, across, cols, rows, shape, wall, divider, floor, radius, inner, scoop, scoopR, label, labelW, stack, foot, lid, clear, lock, sideLock, caseT, pull, hinge, doorPull, doorCatch, layout, at, name}) -> {id, parts, cell, info}"),
   call("drawing", "Generators", "1.11", true, "drawing({ids, views, scale, units, dims}) -> Promise<Uint8Array>"),
   call("gearSet", "Generators", "1.11", false, "gearSet({type, module, teeth, teeth2, sunTeeth, planetTeeth, planets, width, bore, boreShape, backlash, pressureAngle, rackLength, rackHeight, joints, clear, angle, hand, at}) -> {id, parts, info}"),

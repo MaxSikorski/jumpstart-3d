@@ -2,7 +2,7 @@
 // and three buttons (mm, cm, in) that rescale it as one undo step. The dialog stays only for a real choice: an open mesh, or an STL under 6 mm.
 // All files are made here: an ASCII STL box, a stored-zip 3MF in centimetres, and a few broken meshes. Nothing third-party is committed.
 import { test, expect } from "@playwright/test";
-import { boot, watchErrors, loadDoc, newDoc, waitIdle } from "./helpers.mjs";
+import { boot, watchErrors, loadDoc, newDoc, waitIdle, quarantine } from "./helpers.mjs";
 
 let page, errors;
 test.beforeAll(async ({ browser }, info) => {
@@ -433,7 +433,9 @@ test("after a unit change the camera is put on the body when it has grown out of
   await expect.poll(inView, { timeout: 20_000 }).toBe(true);
 });
 
-test("keyboard focus on a note's button keeps it open; Escape or moving the focus away starts the countdown", async () => {
+test("keyboard focus on a note's button keeps it open; Escape or moving the focus away starts the countdown", async ({}, info) => {
+  // quarantined on WebKit: after the import click WebKit keeps :focus-visible off even after a key press, so the hold never starts (a test trigger issue; real keyboard users in Safari get the ring); triage 2026-11-29 rows 15-16
+  quarantine(info, ["site-webkit", "single-webkit"], "WebKit keeps :focus-visible off after the import click");
   // the app's own Tab handler (the size field) takes Tab even over a toast, so the button gets its focus from a key press plus focus()
   await fresh();
   await pick(file("Keys.stl", stlBox(20, 10, 5)));
