@@ -1,4 +1,4 @@
-js3d-build:ec1b50341f
+js3d-build:d12091f6dd
 // More fonts for the Text tool (made by tools/make_fonts.py): subsets of open-licence fonts from
 // the Google Fonts collection, renamed "JumpStart <style>". Licences and copyrights: licenses.js.
 // Only the main page carries these; the geometry worker is sent the ones it needs.

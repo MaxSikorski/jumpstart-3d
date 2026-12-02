@@ -1,4 +1,4 @@
-js3d-build:ec1b50341f
+js3d-build:d12091f6dd
 /*
   Human
   homepage: <https://github.com/vladmandic/human>

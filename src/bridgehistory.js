@@ -1,6 +1,7 @@
 // Page-local agent checkpoints; the store owns undo and document notifications.
 import { show } from "./teach.js";
 import { designDiff } from "./designdiff.js";
+import { cloneDoc } from "./util.js";
 
 export function historyCalls({ store, snapshot, edit, app }) {
   const kept = [];
@@ -33,12 +34,11 @@ export function historyCalls({ store, snapshot, edit, app }) {
       const saved = find(id);
       if (saved.doc.id !== store.doc.id) throw new Error(`checkpoint ${show(id)} belongs to another design; checkpoints are kept per design. Switch back to its original design, or call JS3D.checkpoint() to make one for this design.`);
       if (app && app.simLock) throw new Error("undo is off in the 3D Print Sim. Close the 3D Print Sim and retry.");
-      const { assets, ...rest } = saved.doc, copy = structuredClone(rest);
+      const copy = cloneDoc(saved.doc);
       store.update((doc) => {
         const mode = doc.mode;
         for (const key of Object.keys(doc)) delete doc[key];
         for (const key of Object.keys(copy)) if (key !== "__proto__") doc[key] = copy[key];
-        if (assets) doc.assets = { ...assets };
         if (mode !== undefined) doc.mode = mode;
       }, "Roll back to " + id + (saved.label ? ": " + saved.label : ""));
       return metadata(saved);
