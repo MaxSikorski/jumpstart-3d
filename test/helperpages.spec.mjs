@@ -103,6 +103,7 @@ test("offline, after the service worker has installed, every helper still opens"
     expect(cached, "the service worker saved the helper pages").toEqual(["/helpers/chisel.html", "/helpers/flexigen.html", "/helpers/fonts_more.js", "/helpers/helper-three.html", "/helpers/meshstep.html"]);
 
     await server.close();
+    await context.setOffline(true);
     await page.reload();
     await page.waitForFunction(() => window.__app && window.__app.kernel && window.__app.kernel.ready, null, { timeout: 90_000 });
     expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
