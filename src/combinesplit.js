@@ -1,6 +1,6 @@
 // jumpstart-3d: keep editable pieces only when a cut creates new disconnected solids.
 import { store, findBody, nextSeq } from "./store.js";
-import { clone, uid } from "./util.js";
+import { clone, cloneDoc, uid } from "./util.js";
 import { isNearEmpty } from "./pieces.js";
 
 export function shouldSplitCombine({ op, beforeCount, afterCount, hasNonSolidFaces = false, isGroup = false, hasHoles = false }) {
@@ -33,7 +33,7 @@ export function hasLaterKeepPiece(mods = [], modId) {
 }
 
 export async function commitCombine(app, prepare, label, { target, op, edit = false } = {}) {
-  const source = store.doc, mode = app.mode, command = app.command, proposed = clone(source);
+  const source = store.doc, mode = app.mode, command = app.command, proposed = cloneDoc(source);
   let staged = null;
   const current = () => store.doc === source && app.mode === mode && app.command === command && store.preview === staged;
   const built = async (body) => {
@@ -67,7 +67,7 @@ export async function commitCombine(app, prepare, label, { target, op, edit = fa
     };
     let before;
     if (hasHoles || target && (op === "cut" || op === "intersect")) {
-      const baseline = clone(isGroup ? proposed : source);
+      const baseline = cloneDoc(isGroup ? proposed : source);
       const body = findBody(baseline, isGroup ? id : target);
       if (isGroup) body.node.children = body.node.children.filter(c => !c.hole);
       // An all-hole group has no solid baseline and cannot create cut pieces.

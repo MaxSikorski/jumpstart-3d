@@ -28,7 +28,7 @@ import { MATERIALS, matByKey, swatchCSS } from "./appearance.js";
 import { renderImage, QUALITY, LIGHT_COLORS, LIGHT_TYPES, BACKGROUNDS } from "./render.js";
 import { LIB, TEX_CATS, TEXTURE_DEFAULTS, textureThumb, texByKey, registerImageTexture, bytesToB64 } from "./texture.js";
 import { initSimulate } from "./simulate.js";
-import { readMeshFile, simplify, packMesh, meshBounds, toB64, contentId, MESH_LIMIT, repairMesh } from "./meshimport.js"; // jumpstart-3d: parts import
+import { readMeshFile, simplify, packMesh, meshBounds, toB64, contentId, CAD_TRIANGLE_TARGET, repairMesh } from "./meshimport.js"; // jumpstart-3d: retain the CAD target; parts import
 import { previewWorldBox } from "./meshpreview.js"; // jumpstart-3d: import preview
 import { importsAtOnce, showImportToast } from "./importtoast.js"; // jumpstart-3d: import units
 import { holesText } from "./meshimport.js"; // jumpstart-3d: import repair
@@ -3701,9 +3701,9 @@ export function initAdvanced(app) {
       } // jumpstart-3d: parts import
       const nt0 = res.mesh.I.length / 3;
       let mesh = res.mesh, err = 0;
-      if (nt0 > MESH_LIMIT) {
+      if (nt0 > CAD_TRIANGLE_TARGET) { // jumpstart-3d: retain the CAD target
         if (!big) { app.toast("Simplifying " + nt0.toLocaleString() + " triangles…"); await new Promise((r) => setTimeout(r, 60)); }
-        ({ mesh, err } = simplify(mesh, MESH_LIMIT));
+        ({ mesh, err } = simplify(mesh, CAD_TRIANGLE_TARGET));
       }
       const info = { ...res, err, bytes: parsed && (ext === "zip" || ext === "glb") ? repairedMeshStl(mesh) : bytes };
       // jumpstart-3d: import units. a closed mesh of known units comes in at once, with a note (size, repairs, unit buttons); the dialog stays for a real choice
@@ -4496,7 +4496,7 @@ export function initAdvanced(app) {
         try { res = buildModel(viewSet(), shapeOpts(RES[st.res])); }
         catch (err) { app.toast(err.message, "err"); return; }
         let mesh = { V: res.V, I: res.I };
-        if (mesh.I.length / 3 > MESH_LIMIT) mesh = simplify(mesh, MESH_LIMIT).mesh;
+        if (mesh.I.length / 3 > CAD_TRIANGLE_TARGET) mesh = simplify(mesh, CAD_TRIANGLE_TARGET).mesh; // jumpstart-3d: retain the CAD target
         closeCmd(false);
         const base = (im.name || "Picture").replace(/\.[^.]+$/, "");
         const id = addImported({ kind: "mesh", bytes: packMesh(mesh), name: "3D " + base, k: 1 });
