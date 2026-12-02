@@ -23,7 +23,7 @@ export function fitsFullDetailImport(placedTriangleCounts) {
 
 // ------------------------------------------------------------------ STL
 // raw triangle corners (9 numbers per triangle), in the file's units
-export function stlPositions(buffer) {
+export function stlPositions(buffer, partInfo = null) { // jumpstart-3d: read the first named solid for Replace
   const isBinary = (() => {
     if (buffer.byteLength < 84) return false;
     const n = new DataView(buffer).getUint32(80, true);
@@ -39,7 +39,15 @@ export function stlPositions(buffer) {
     let o = 84;
     for (let i = 0; i < n; i++) { o += 12; for (let k = 0; k < 9; k++) { pos[i * 9 + k] = dv.getFloat32(o, true); o += 4; } o += 2; }
   } else {
-    const text = new TextDecoder().decode(buffer);
+    let text = new TextDecoder().decode(buffer);
+    // jumpstart-3d: binary STL has no part records. In ASCII STL, honour explicit solid blocks.
+    if (partInfo) {
+      const parts = text.match(/^\s*solid[^\r\n]*[\r\n]+[\s\S]*?^\s*endsolid[^\r\n]*/gim);
+      if (parts?.length) {
+        partInfo.count = parts.length;
+        text = parts[0];
+      }
+    }
     const num = "([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)";
     const re = new RegExp("vertex\\s+" + num + "\\s+" + num + "\\s+" + num, "g");
     const out = [];
@@ -147,7 +155,7 @@ function parseModelXML(text) {
 const UNIT_MM = { micron: 0.001, millimeter: 1, centimeter: 10, meter: 1000, inch: 25.4, foot: 304.8 };
 export const isZip = (u8) => u8.length > 4 && u8[0] === 0x50 && u8[1] === 0x4b && u8[2] === 3 && u8[3] === 4;
 // -> { pos (mm, 9 per triangle), unit (file's unit name), parts }
-export async function parse3MF(buf) {
+export async function parse3MF(buf, firstPart = false) { // jumpstart-3d: Replace collects positions for the first part only
   const z = readZip(buf);
   const dec = new TextDecoder();
   let root = "3D/3dmodel.model";
@@ -170,8 +178,8 @@ export async function parse3MF(buf) {
     const mdl = await getModel(path);
     const ob = mdl.objects.get(id);
     if (!ob || ob.type === "support" || ob.type === "other") return;
-    if (ob.mesh) {
-      parts++;
+    if (ob.mesh) parts++; // jumpstart-3d: count the remaining components without copying their triangles
+    if (ob.mesh && (!firstPart || parts === 1)) {
       const { V, T: Tr } = ob.mesh;
       const nv = V.length / 3;
       for (let t = 0; t + 2 < Tr.length; t += 3) {
@@ -195,7 +203,7 @@ export async function parse3MF(buf) {
 
 // ------------------------------------------------------------------ any mesh file
 // -> { mesh, report, format, unitFromFile (true for 3MF: positions already in mm), parts }
-export async function readMeshFile(bytes, name = "") { // jumpstart-3d: optional filename for OBJ dispatch
+export async function readMeshFile(bytes, name = "", { firstPart = false } = {}) { // jumpstart-3d: OBJ dispatch and Replace
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   // jumpstart-3d: OBJ uses the same repair and single-body mesh path as STL.
   if (/\.obj$/i.test(name)) {
@@ -203,12 +211,14 @@ export async function readMeshFile(bytes, name = "") { // jumpstart-3d: optional
     return { mesh, report, format: "OBJ", unitFromFile: null, parts: 1 };
   }
   if (isZip(bytes)) {
-    const r = await parse3MF(buf);
+    const r = await parse3MF(buf, firstPart); // jumpstart-3d: Replace
     const { mesh, report } = repairMesh(r.pos);
     return { mesh, report, format: "3MF", unitFromFile: r.unit, parts: r.parts };
   }
-  const { mesh, report } = repairMesh(stlPositions(buf));
-  return { mesh, report, format: "STL", unitFromFile: null, parts: 1 };
+  // jumpstart-3d: the STL reader can report the number of named solids for Replace.
+  const partInfo = firstPart ? { count: 1 } : null;
+  const { mesh, report } = repairMesh(stlPositions(buf, partInfo));
+  return { mesh, report, format: "STL", unitFromFile: null, parts: partInfo?.count ?? 1 };
 }
 
 // ------------------------------------------------------------------ repair

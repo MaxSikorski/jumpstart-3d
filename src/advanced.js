@@ -23,7 +23,7 @@ import { cutOut, buildModel, shrink as photoShrink, colorAt as photoColorAt, PRE
 import { resolveSketch, sampleCurve, d2, polyArea, makeSplineCurve, pointInPoly } from "./regions.js";
 import { initViews3D } from "./views3d.js";
 import { recognize as recognizeStroke, resample as resampleStroke, smoothStroke, strokeLength } from "./strokefit.js";
-import { M4, arr, makePrimBody, frameOnFace, groupBodies, ungroupBody, deleteBodies, duplicateBodies, nextName, PRIM_DEFAULTS, transformBodies } from "./ops.js";
+import { M4, arr, makePrimBody, frameOnFace, groupBodies, ungroupBody, deleteBodies, duplicateBodies, nextName, PRIM_DEFAULTS, transformBodies, sketchOnBody } from "./ops.js"; // jumpstart-3d: Replace shares the sketch attachment check
 import { MATERIALS, matByKey, swatchCSS } from "./appearance.js";
 import { renderImage, QUALITY, LIGHT_COLORS, LIGHT_TYPES, BACKGROUNDS } from "./render.js";
 import { LIB, TEX_CATS, TEXTURE_DEFAULTS, textureThumb, texByKey, registerImageTexture, bytesToB64 } from "./texture.js";
@@ -45,6 +45,9 @@ import { initFasteners, MAX_TURNS, WARN_TURNS, tooMany } from "./fasteners.js"; 
 import { initHolePattern } from "./holepattern.js"; // jumpstart-3d: hole pattern
 import { initFillOpenings } from "./fillopenings.js"; // jumpstart-3d: fill openings
 import { fitShape, keepsRoundBounds } from "./shapefit.js"; // jumpstart-3d: make editable
+// jumpstart-3d: Replace
+import { REPLACE_MODELS, readReplacement, usesBodyFaces } from "./replacebody.js";
+import { bottomCentre } from "./bodyplacement.js";
 import { initFaceBox } from "./facebox.js"; // jumpstart-3d: box on face
 import { initGears } from "./gears.js"; // jumpstart-3d: gears
 import { snapSwitch, fine, makeGizmo, axisAlong, ringDrag, turnFeedback, placePill } from "./rotationui.js"; // jumpstart-3d: rotation access
@@ -3575,6 +3578,7 @@ export function initAdvanced(app) {
     return new Promise((res) => {
       const inp = el("input", { type: "file", accept: fileAccept(accept), style: { display: "none" } });
       inp.onchange = () => { res(inp.files[0] || null); inp.remove(); };
+      inp.oncancel = () => { res(null); inp.remove(); }; // jumpstart-3d: release the Replace picker on cancel
       document.body.append(inp);
       inp.click();
     });
@@ -3600,7 +3604,7 @@ export function initAdvanced(app) {
     });
   }
   async function insertFile(kind = "any") {
-    const MODELS = ".stl,.obj,.3mf,.glb,.step,.stp,.zip,model/stl,model/obj,model/3mf,model/gltf-binary,application/sla,application/zip"; // jumpstart-3d: parts import
+    const MODELS = REPLACE_MODELS + ",.glb,.zip,model/gltf-binary,application/zip"; // jumpstart-3d: share the Replace file types
     const accept = kind === "svg" ? ".svg,image/svg+xml" : kind === "dxf" ? ".dxf" : kind === "svgdxf" ? ".svg,image/svg+xml,.dxf" : kind === "image" ? "image/png,image/jpeg,image/webp,image/gif,image/bmp" : kind === "model" ? MODELS : ".svg,.dxf,image/png,image/jpeg,image/webp,image/gif," + MODELS;
     const f = await pickFile(accept);
     if (!f) return;
@@ -3852,7 +3856,7 @@ export function initAdvanced(app) {
     });
     if (out) vp.fit(box);
   }
-  function importStlCmd(mesh, name, fileName, ntOrig, info = {}) {
+  function importStlCmd(mesh, name, fileName, ntOrig, info = {}, replacement = null) { // jumpstart-3d: reuse the import units dialog for Replace
     const b = meshBounds(mesh);
     const st = { unit: "mm" };
     const K = { mm: 1, cm: 10, in: 25.4 };
@@ -3865,10 +3869,16 @@ export function initAdvanced(app) {
     if (rep.dupes) fixes.push(`removed ${rep.dupes.toLocaleString()} duplicate triangle${rep.dupes > 1 ? "s" : ""}`);
     if (rep.degenerate) fixes.push(`removed ${rep.degenerate.toLocaleString()} squashed triangle${rep.degenerate > 1 ? "s" : ""}`);
     const def = {
-      title: "Import " + (info.format || "STL"),
+      title: (replacement ? "Replace from " : "Import ") + (info.format || "STL"), // jumpstart-3d: Replace
       valid: () => true,
       canOk: () => true,
-      ok() { closeCmd(false); addImported({ kind: "mesh", bytes: packMesh(mesh), name, k: K[st.unit], plate: true }); }, // jumpstart-3d: drop import. plate
+      // jumpstart-3d: Replace keeps the selection and returns the same units scale as Insert.
+      keepSelection: !!replacement,
+      onCancel: replacement ? () => replacement(null) : null,
+      ok() {
+        if (replacement) { closeCmd(true); replacement(K[st.unit]); }
+        else { closeCmd(false); addImported({ kind: "mesh", bytes: packMesh(mesh), name, k: K[st.unit], plate: true }); }
+      },
       hint: () => "Pick the units the file was made in, then OK.",
       build(body) {
         const nt = mesh.I.length / 3;
@@ -9183,13 +9193,12 @@ export function initAdvanced(app) {
 
   // Cache both matches and rejections for the current design's built geometry.
   let shapeFits = new WeakMap();
+  // jumpstart-3d: Replace and Make editable share the surface styling checks.
+  const hasFacePaint = b => b.appearance?.faces?.length || Object.hasOwn(store.doc.printPaint?.faces ?? {}, b.id);
   const fitBlockers = [
     b => b.codeCad || b.sculpt || b.turned,
-    b => b.textures?.length || b.appearance?.faces?.length,
-    b => {
-      const paint = store.doc.printPaint;
-      return Object.hasOwn(paint?.faces ?? {}, b.id) || (paint?.of?.[b.id] ?? 0) !== 0;
-    },
+    b => b.textures?.length || hasFacePaint(b),
+    b => (store.doc.printPaint?.of?.[b.id] ?? 0) !== 0,
   ];
   store.on((kind) => {
     if (kind === "load") shapeFits = new WeakMap();
@@ -9273,6 +9282,60 @@ export function initAdvanced(app) {
     const names = new Intl.ListFormat("en").format(matches.map(({ fit }) => `a ${fit.kind}`));
     const shape = selected.length === 1 ? "shape" : "shapes";
     app.toast([`Made ${count} ${shape} editable as ${names}.`, other, kept].filter(Boolean).join(" "));
+  }
+
+  // jumpstart-3d: Replace stages the file and its geometry before the single undoable swap.
+  async function replaceBody(id, file) {
+    const revision = store.revision, mode = app.mode;
+    const check = () => {
+      const b = findBody(store.doc, id);
+      if (store.revision !== revision || app.mode !== mode || !b) throw new Error("The design changed while opening the replacement. Try Replace again.");
+      if (b.locked) throw new Error("This body is locked. Unlock it to replace it.");
+      if (app.simLock || store.view !== store.doc || app.command || sketcher.active) throw new Error("Return to the finished design to replace this body.");
+      if (b.textures?.length || hasFacePaint(b)) throw new Error("Remove this body's face paint or textures before replacing it.");
+      if (b.node.mods?.some(usesBodyFaces) || store.doc.sketches.some(sk => sketchOnBody(sk, id))) {
+        throw new Error("A later feature uses this body's faces or edges. Remove that feature before replacing it.");
+      }
+    };
+    try {
+      check();
+      const base = baseOf(id);
+      if (!base || base.standIn) throw new Error("This body needs to finish building before it can be replaced.");
+      const bottom = bottomCentre(base.data.bbox);
+      if (!bottom.every(Number.isFinite)) throw new Error("Couldn't find the bottom of this body.");
+      file ??= await pickFile(REPLACE_MODELS);
+      if (!file) return;
+      if (importBusy()) throw new Error("Still opening the last file. Choose it again in a moment.");
+      return await holdImport(async () => {
+        check();
+        const { kind, bytes, mesh, info, multipartObj, ntOrig, parts } = await readReplacement(file);
+        check();
+        const atOnce = !mesh || multipartObj || importsAtOnce(mesh, info);
+        const k = atOnce ? 1 : await new Promise(resolve => importStlCmd(mesh, null, file.name, ntOrig, info, resolve));
+        if (k === null) return;
+        check();
+        const packed = bytes || packMesh(mesh), asset = contentId(packed);
+        const node = { t: kind, asset, bottom, ...(k !== 1 ? { k } : {}), ...(kind === "step" ? { firstPart: true } : {}), mods: [] };
+        const staged = !app.kernel.hasAsset(asset);
+        if (staged) app.kernel.addAsset(asset, kind, packed);
+        let result;
+        try {
+          result = await app.kernel.probe({ id, key: "inspect:" + uid("replace"), node });
+          check();
+          if (!result.ok) throw new Error(result.error || "Couldn't build the replacement.");
+          store.update(doc => {
+            doc.assets ||= {};
+            doc.assets[asset] ||= { kind, name: file.name, data: toB64(packed) };
+            findBody(doc, id).node = node;
+          }, "Replace body");
+        } finally {
+          if (staged && !store.doc.assets?.[asset]) app.kernel.dropAsset(asset);
+        }
+        const skipped = (parts ?? result.mesh.stepParts ?? 1) - 1;
+        if (skipped > 0) app.toast(`Used the first part and skipped ${skipped} other part${skipped === 1 ? "" : "s"}.`);
+        if (mesh && atOnce && !multipartObj) showImportToast({ app, bodyId: id, fileName: file.name, mesh, ntOrig, info, replacement: true });
+      });
+    } catch (e) { app.toast(e.message || "Couldn't replace this body.", "err"); }
   }
 
   // ------------------------------------------------------------------ edit / delete features
@@ -10094,6 +10157,7 @@ export function initAdvanced(app) {
       browser.append(el("div", { class: "props" }, el("div", { style: { display: "flex", gap: "6px", marginBottom: "8px" } }, name, color), dl,
         el("div", { style: { display: "flex", gap: "6px", marginTop: "8px", flexWrap: "wrap" } },
           el("button", { class: "btn", disabled: !!b.locked, onclick: () => editBody(b) }, "Edit"),
+          el("button", { class: "btn", id: "prop-replace", onclick: () => replaceBody(b.id) }, "Replace…"), // jumpstart-3d: Replace
           fit || checking ? el("button", { class: "btn", id: "prop-makeeditable", disabled: checking, title: fit ? fitLabel(fit) : null, onclick: () => makeEditable([b.id]) }, checking ? "Checking…" : "Make editable") : null, // jumpstart-3d: make editable
           el("button", { class: "btn", id: "prop-lock", onclick: () => toggleLock([b.id]) }, b.locked ? "Unlock" : "Lock"),
           el("button", { class: "btn danger", disabled: !!b.locked, onclick: () => deleteSelected() }, "Delete"))));
@@ -10544,6 +10608,7 @@ export function initAdvanced(app) {
     holePattern: () => holePattern.cmd(), addHolePattern: (spec) => holePattern.add(spec), addHoles: (spec) => holePattern.addAt(spec), // jumpstart-3d: hole pattern, JS3D.hole
     fillOpenings: () => fillOpen.cmd(), // jumpstart-3d: fill openings
     canFitBody, fitBody, previewFitBody, fitLabel, makeEditable, // jumpstart-3d: make editable
+    replaceBody, // jumpstart-3d: Replace
     faceBox: () => faceBox.cmd(), // jumpstart-3d: box on face
     rib: () => ribCmd(), keyhole: () => keyholeCmd(), jigs: () => jigCmd(), // jumpstart-3d: Simple mode's More reaches his Rib, Keyhole slot and Jig Maker
     gear: () => gears.cmd(), addGear: (spec) => gears.add(spec), // jumpstart-3d: gears

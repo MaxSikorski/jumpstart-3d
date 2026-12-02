@@ -11,6 +11,7 @@ import { fillOpenings, analyseOpenings, chooseOpenings } from "./fillopen.js"; /
 import { shellField, isoSurface } from "./sdfshell.js";
 import { initMeshBool, meshBody, meshBrep, engineOf, qualityKey, setMeshQuality, meshQuality, clearMeshCache, setMeshBoolEnabled, meshBoolReason } from "./meshbool.js"; // jumpstart-3d: joins and cuts with an imported mesh run on Manifold
 import { projectViews, countFaces, FACE_LIMIT } from "./drawingprojection.js"; // jumpstart-3d: body drawing
+import { bottomCentreOffset } from "./bodyplacement.js"; // jumpstart-3d: Replace
 
 let OC = null;
 let featClock = null; // jumpstart-3d: perf panel feature timings for the current body
@@ -5535,6 +5536,17 @@ function buildStepAsset(node) {
   } finally { ex.delete(); }
   stepSolids.set(node.asset, solids.length); // jumpstart-3d: STEP parts (#173)
   if (solids.length === 1) { shape.delete(); shape = solids[0]; }
+  // jumpstart-3d: Replace takes the same first solid that Insert would number part 1.
+  else if (node.firstPart && solids.length > 1) {
+    let first = solids[0], best = pieceKey(first);
+    for (const solid of solids.slice(1)) {
+      const key = pieceKey(solid);
+      if (compareKeys(key, best) < 0) { first = solid; best = key; }
+    }
+    shape.delete();
+    solids.forEach(solid => { if (solid !== first) solid.delete(); });
+    shape = first;
+  }
   else if (solids.length > 1 && node.parts) { shape.delete(); { const parts = R.makeCompound(solids); solids.forEach((x) => x.delete()); shape = parts; } } // jumpstart-3d: STEP parts (#173). one body per part: the solids stay apart in a compound
   else if (solids.length > 1) { shape.delete(); shape = fuseSolids(solids); } // jumpstart-3d: was the one-after-another fuse loop, now the fallback in fuseSolids
   if ((node.k || 1) !== 1) shape = scaleShape(shape, [node.k, node.k, node.k], [0, 0, 0]);
@@ -5543,8 +5555,7 @@ function buildStepAsset(node) {
 // imported models sit centered on the origin, resting on the workplane
 function placeImported(shape, node) {
   if (node.keepPos) return shape;
-  const bb = bboxOf(shape);
-  const dx = -(bb.min[0] + bb.max[0]) / 2, dy = -(bb.min[1] + bb.max[1]) / 2, dz = -bb.min[2];
+  const [dx, dy, dz] = bottomCentreOffset(bboxOf(shape), node.bottom); // jumpstart-3d: Replace keeps the old bottom-centre in local coordinates
   if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-9) return shape;
   const out = shape.translate(dx, dy, dz);
   return out;

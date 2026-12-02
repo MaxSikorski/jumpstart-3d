@@ -1219,6 +1219,8 @@ export function initBeginner(app) {
     inspector.append(el("header", {}, title, el("button", { class: "xbtn", "aria-label": "Deselect", title: "Deselect", html: ICON.close, onclick: () => app.select([]) })));
     const body = el("div", { class: "body" });
     inspector.append(body);
+    // jumpstart-3d: Replace is shared with Advanced and uses the same checks.
+    if (one) body.append(el("button", { class: "btn", id: "insp-replace", onclick: () => app.advanced.replaceBody(one.id) }, "Replace…"));
     if (sel.some((b) => b.locked)) {
       body.append(el("div", { class: "lockbar" }, el("span", { html: ICON.lock }), el("span", {}, sel.length > 1 ? "Some of these shapes are locked." : "Locked: it can't be moved, resized or deleted."),
         el("button", { class: "btn", id: "insp-unlock", onclick: () => toggleLock() }, "Unlock")));
