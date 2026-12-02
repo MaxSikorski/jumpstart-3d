@@ -441,10 +441,10 @@ test("keyboard focus on a note's button keeps it open; Escape or moving the focu
   await pick(file("Keys.stl", stlBox(20, 10, 5)));
   const note = noteFor("Keys.stl");
   await expect(note).toBeVisible();
-  await waitIdle(page);
   await page.keyboard.press("Shift"); // the last input was the keyboard, so the focus ring (:focus-visible) shows
   await unitBtn(note, "mm").focus();
-  expect(await page.evaluate(() => document.activeElement.dataset.unit)).toBe("mm");
+  await expect(unitBtn(note, "mm")).toBeFocused();
+  expect(await unitBtn(note, "mm").evaluate((button) => button.matches(":focus-visible"))).toBe(true);
   await page.waitForTimeout(11_000);
   await expect(note).toBeVisible(); // in use by the keyboard
   await page.keyboard.press("Escape"); // gives the keyboard back to the view
