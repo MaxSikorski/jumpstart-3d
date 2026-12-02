@@ -651,9 +651,6 @@ async function walkSize(browser, info, { w: W2, h: H2, opts }) {
             }
           } catch (e) { const where = await p.evaluate(() => { const q = document.getElementById("tut-panel"), r = q && q.getBoundingClientRect(), b = document.getElementById("tut-show"), t = b && b.getBoundingClientRect(), h = t && document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2); return r ? `panel [${Math.round(r.left)}, ${Math.round(r.top)}, ${Math.round(r.right)}, ${Math.round(r.bottom)}] mini ${q.classList.contains("mini")} showme ${t ? [t.left, t.top, t.width, t.height].map(Math.round).join(",") : "gone"} on top ${h ? h.tagName + "#" + h.id + "." + String(h.className).slice(0, 30) : "none"}` : "no panel"; }).catch(() => "?");
             issues.push(tell(n, show, "the walk could not do this step (" + where + "): " + String(e.message).split("\n").slice(0, 6).join(" ").replace(/\s+/g, " ").slice(0, 800))); c.other++; }
-          // build 40 gate: at 375 x 812 the design name field (#docname) of a lesson's first step sits below the screen (y 917); which lessons hit it varies
-          // run to run, so it is one known issue (backlog: phone layout), not a per-lesson KNOWN entry. Any other problem on the step still fails.
-          if (size === "375x812" && issues.length && issues.every((i) => i.includes("(#docname)") && i.includes("off screen"))) { c.known++; issues.length = 0; }
           if (known.has(`${L.id} ${n}`)) {
             knownSeen.add(`${L.id} ${n}`);
             if (!issues.length) console.log(`[${info.project.name}] ${key}: this KNOWN step passed this time (known steps flip run to run after the 3.0.6.13 port; delete it from KNOWN once it passes on several nightlies)`); // build 40 gate: a passing known step is a note, not a failure
