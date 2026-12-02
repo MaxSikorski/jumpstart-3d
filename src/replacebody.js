@@ -23,7 +23,7 @@ export async function readReplacement(file) {
   return { kind: "mesh", mesh, info: { format: info.format, unitFromFile: info.unitFromFile, report: info.report, err }, parts: info.parts, ntOrig };
 }
 
-export async function replacementAssetId(bytes, data, assets, cachedAssets) {
+export async function replacementAsset(bytes, data, assets, cachedAssets) {
   // The sampled ID can miss a byte change. The worker can also retain an asset from another design.
   const conflicts = id => {
     const saved = assets?.[id], cached = cachedAssets.get(id)?.bytes;
@@ -31,17 +31,27 @@ export async function replacementAssetId(bytes, data, assets, cachedAssets) {
       (cached && (cached.length !== bytes.length || !cached.every((v, i) => v === bytes[i])));
   };
   const base = contentId(bytes);
-  if (!conflicts(base)) return base;
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  const suffix = Array.from(digest.subarray(0, 6), b => b.toString(16).padStart(2, "0")).join("");
-  const id = `${base}-${suffix}`;
-  if (conflicts(id)) throw new Error("The replacement conflicts with an existing asset.");
-  return id;
+  // Web Crypto is unavailable on some self-hosted HTTP installs. Hash every byte there too.
+  const digest = globalThis.crypto?.subtle
+    ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("")
+    : contentId(bytes, 1);
+  const asset = conflicts(base) ? `${base}-${digest.slice(0, 12)}` : base;
+  if (asset !== base && conflicts(asset)) throw new Error("The replacement conflicts with an existing asset.");
+  return { asset, probeKey: `inspect:replace:${asset}:${digest}` };
 }
 
 const ownerOfPart = { gearPart: "gear", jigPart: "jig", binPart: "bin", binLid: "bin", hingePart: "hinge" };
 const origins = ["gear", "jig", "fastener", "bin", "hinge", "sculpt", "codeCad", "turned", ...Object.keys(ownerOfPart)];
 export function replaceBodyNode(doc, body, node) {
+  const removedJoints = new Set();
+  if (origins.some(key => body[key])) {
+    const owned = new Set(Object.values(body.gear?.jids || {}));
+    for (const joint of doc.joints || []) if (joint.body === body.id || owned.has(joint.id)) removedJoints.add(joint.id);
+    if (removedJoints.size) {
+      doc.joints = doc.joints.filter(joint => !removedJoints.has(joint.id));
+      for (const joint of doc.joints) if (removedJoints.has(joint.link?.to)) delete joint.link;
+    }
+  }
   // Disconnect both ends so editing the old generator cannot overwrite the replacement.
   for (const [part, origin] of Object.entries(ownerOfPart)) {
     if (body[origin]) {
@@ -54,8 +64,10 @@ export function replaceBodyNode(doc, body, node) {
       delete owner.ids[key];
       if (owner.jids) delete owner.jids[key];
     }
+    for (const [key, id] of Object.entries(owner.jids || {})) if (removedJoints.has(id)) delete owner.jids[key];
     for (const key of ["lidId", "bId", "pinId"]) if (owner[key] === body.id) delete owner[key];
   }
   body.node = node;
   for (const key of origins) delete body[key];
+  return removedJoints.size;
 }

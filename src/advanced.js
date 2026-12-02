@@ -46,7 +46,7 @@ import { initHolePattern } from "./holepattern.js"; // jumpstart-3d: hole patter
 import { initFillOpenings } from "./fillopenings.js"; // jumpstart-3d: fill openings
 import { fitShape, keepsRoundBounds } from "./shapefit.js"; // jumpstart-3d: make editable
 // jumpstart-3d: Replace
-import { REPLACE_MODELS, readReplacement, replacementAssetId, replaceBodyNode } from "./replacebody.js";
+import { REPLACE_MODELS, readReplacement, replacementAsset, replaceBodyNode } from "./replacebody.js";
 import { bottomCentre } from "./bodyplacement.js";
 import { initFaceBox } from "./facebox.js"; // jumpstart-3d: box on face
 import { initGears } from "./gears.js"; // jumpstart-3d: gears
@@ -9293,14 +9293,20 @@ export function initAdvanced(app) {
       return JSON.stringify([paint?.of?.[id] ?? 0, paint?.faces?.[id]]);
     };
     const printPaint = printPaintOf();
-    const check = () => {
+    const bodySnapshot = ({ _key, ...body }) => JSON.stringify(body);
+    const check = (expectedBody) => {
       // Group children live inside the group node and have no standalone body to replace.
       const b = findBody(store.doc, id);
-      if (store.revision !== revision || app.mode !== mode || !b || printPaintOf() !== printPaint) throw new Error("The design changed while opening the replacement. Try Replace again.");
-      if (b.locked) throw new Error("This body is locked. Unlock it to replace it.");
-      if (app.simLock || store.view !== store.doc || app.command || sketcher.active) throw new Error("Return to the finished design to replace this body.");
+      if (!b) throw new Error("This body was removed.");
+      if (b.locked) throw new Error("This body is locked. Unlock it to edit.");
+      const changed = expectedBody === undefined ? store.revision !== revision : bodySnapshot(b) !== expectedBody;
+      if (changed || app.mode !== mode || printPaintOf() !== printPaint) {
+        throw new Error(expectedBody === undefined ? "The design changed while opening the replacement. Try Replace again."
+          : "This body or its design changed after Replace. Use Replace again to change its file units.");
+      }
+      if (app.simLock || store.view !== store.doc || app.command || sketcher.active) throw new Error("Return to the finished design to edit this body.");
       if (b.node.t === "group") throw new Error("This body is a group. Ungroup it first.");
-      const first = b.node.mods?.[0];
+      const first = b.node.mods?.find(m => !(b.node.t === "step" && b.node.parts && m.t === "keeppiece" && m.src === "import"));
       if (first) {
         const label = timeline({ bodies: [b], sketches: [] }).find(item => item.mod && item.mod === first.id)?.label || first.t;
         throw new Error(`Remove its features first. First feature: ${label}.`);
@@ -9327,36 +9333,45 @@ export function initAdvanced(app) {
         check();
         const { kind, bytes, mesh, info, ntOrig, parts } = await readReplacement(file);
         const { hole } = check();
-        const needsClosed = !!mesh && hole;
-        const closedMessage = "A hole needs a closed mesh. Repair the file before replacing this body.";
-        if (needsClosed && (info.report.open || info.report.nonManifold)) throw new Error(closedMessage);
+        const closedMessage = `A hole needs a closed ${kind === "step" ? "solid" : "mesh"}. Repair the file before replacing this body.`;
+        if (hole && mesh && (info.report.open || info.report.nonManifold)) throw new Error(closedMessage);
         const atOnce = !mesh || importsAtOnce(mesh, info);
         const k = atOnce ? 1 : await new Promise(resolve => importStlCmd(mesh, null, file.name, ntOrig, info, resolve));
         if (k === null) return;
         check();
         const packed = bytes || packMesh(mesh), data = toB64(packed);
-        const asset = await replacementAssetId(packed, data, store.doc.assets, app.kernel.assets);
+        const { asset, probeKey } = await replacementAsset(packed, data, store.doc.assets, app.kernel.assets);
         check();
         const node = { t: kind, asset, bottom, ...(k !== 1 ? { k } : {}), ...(kind === "step" ? { firstPart: true } : {}), mods: [] };
+        const key = `${probeKey}:${k}:${bottom.join(",")}`;
         const staged = !app.kernel.hasAsset(asset);
-        if (staged) app.kernel.addAsset(asset, kind, packed);
-        let result;
+        let result, swapped, removedJoints;
         try {
-          result = await app.kernel.probe({ id, key: "inspect:" + uid("replace"), node });
+          if (staged) app.kernel.addAsset(asset, kind, packed);
+          result = await app.kernel.probe({ id, key, node });
           check();
           if (!result.ok) throw new Error(result.error || "Couldn't build the replacement.");
-          if (needsClosed && (!result.mesh.solidCount || result.mesh.hasNonSolidFaces)) throw new Error(closedMessage);
-          store.update(doc => {
+          if (hole && (!result.mesh.solidCount || result.mesh.hasNonSolidFaces)) throw new Error(closedMessage);
+          swapped = store.update(doc => {
             doc.assets ||= {};
             doc.assets[asset] ||= { kind, name: file.name, data };
-            replaceBodyNode(doc, findBody(doc, id), node);
+            removedJoints = replaceBodyNode(doc, findBody(doc, id), node);
           }, "Replace body");
         } finally {
           if (staged && !store.doc.assets?.[asset]) app.kernel.dropAsset(asset);
         }
         const skipped = (parts ?? result.mesh.stepParts ?? 1) - 1;
         if (skipped > 0) app.toast(`Used the first part and skipped ${skipped} other part${skipped === 1 ? "" : "s"}.`);
-        if (mesh && atOnce) showImportToast({ app, bodyId: id, fileName: file.name, mesh, ntOrig, info, replacement: true });
+        if (removedJoints) app.toast(`Removed ${removedJoints} motion joint${removedJoints === 1 ? "" : "s"}.`);
+        if (mesh && atOnce) {
+          let expectedBody = bodySnapshot(findBody(swapped, id));
+          const updateUnits = (update, label) => {
+            check(expectedBody);
+            const changed = store.update(update, label);
+            if (changed) expectedBody = bodySnapshot(findBody(changed, id));
+          };
+          showImportToast({ app, bodyId: id, fileName: file.name, mesh, ntOrig, info, replacement: true, updateUnits });
+        }
       });
     } catch (e) { app.toast(e.message || "Couldn't replace this body.", "err"); }
   }

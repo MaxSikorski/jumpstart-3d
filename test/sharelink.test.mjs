@@ -843,6 +843,35 @@ async function gearDoc(o0 = {}, { fullIds = false } = {}) {
 }
 const jsonTrip = (d) => validateEnvelope(JSON.parse(JSON.stringify(env(d))));
 
+test("replacing a gear or one of its companions keeps the project shareable", async t => {
+  const { build } = await import("esbuild");
+  const { root } = await import("./stepspeed-kernel.mjs");
+  const { outputFiles: [bundle] } = await build({
+    entryPoints: [root + "src/replacebody.js"], bundle: true, format: "esm", write: false,
+    alias: { "opentype.js": root + "third_party/opentype.js/dist/opentype.module.js", three: root + "third_party/three/build/three.module.js" },
+  });
+  const { replaceBodyNode } = await import("data:text/javascript;base64," + Buffer.from(bundle.text).toString("base64"));
+  const name = "box-40x30x20mm.stl";
+  const { mesh } = await readMeshFile(readFileSync(new URL("./fixtures/" + name, import.meta.url)), name);
+  const asset = "replacement", node = { t: "mesh", asset, bottom: [0, 0, 0], mods: [] };
+  for (const [type, target, joints] of [["spur", 0, []], ["pair", 0, []], ["pair", 1, ["j_g1"]]]) {
+    await t.test(`${type}, part ${target + 1}`, async () => {
+      const doc = await gearDoc({ type, z: 6, z2: 6, bore: "none", joints: true });
+      // Keep the pair under the URL length limit while exercising its real gear and joint metadata.
+      if (type === "pair") for (const body of doc.bodies) body.node = fixture("beginner-box").bodies[0].node;
+      const before = await makeLink(doc, BASE);
+      assert.equal(before.ok, true, before.message);
+      doc.assets = { [asset]: { kind: "mesh", name, data: toB64(packMesh(mesh)) } };
+      replaceBodyNode(doc, doc.bodies[target], node);
+      const after = await makeLink(doc, BASE);
+      assert.equal(after.ok, true, after.message);
+      const opened = await readFragment(after.url.split("#")[1]);
+      assert.deepEqual(opened.joints.map(j => j.id), joints);
+      assert.deepEqual(opened.bodies[target].node, node);
+    });
+  }
+});
+
 test("2.9.3 gear sets of every kind pass, read back unchanged, and make a link or are refused only as too large", async () => {
   const kinds = [
     { type: 'spur' }, { type: 'pair' }, { type: 'pair', z: 6, z2: 6, bore: 'none' }, { type: 'ring', z: 12, z2: 40 }, { type: 'ring', z: 20, z2: 24 },

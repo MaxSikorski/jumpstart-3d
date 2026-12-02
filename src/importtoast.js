@@ -39,7 +39,7 @@ function repairs(rep) {
 
 // bodyId: the body addImported just made (k 1: the mesh is in mm, 3MF numbers already turned into mm).
 // frame(id): puts the camera on the body when it is out of view (advanced.js frameIfOffScreen), called when a unit change has been rebuilt.
-export function showImportToast({ app, bodyId, fileName, mesh, ntOrig, info, frame, replacement = false }) {
+export function showImportToast({ app, bodyId, fileName, mesh, ntOrig, info, frame, replacement = false, updateUnits = (fn, label) => store.update(fn, label) }) {
   const body0 = findBody(store.doc, bodyId);
   if (!body0 || body0.node.t !== "mesh") return;
   const asset = body0.node.asset;
@@ -85,7 +85,10 @@ export function showImportToast({ app, bodyId, fileName, mesh, ntOrig, info, fra
   }
   function arm() { clearTimeout(timer); if (!overPointer && !overFocus) timer = setTimeout(close, SHOW_MS); }
   function refresh() {
-    if (!bodyNow()) { close(); return; } // undone, deleted or merged into something else: the buttons no longer have a body
+    if (!bodyNow()) {
+      if (!replacement) close(); // replacement buttons can explain why the body is no longer editable
+      return;
+    }
     const k = kNow();
     const extras = extrasAt(k);
     const tip = !replacement && ["OBJ", "GLB", "STL"].includes(info.format) && !(info.parts > 1) ? "\nFrom Tinkercad? Export OBJ, and put shapes you want separate in a bundle group first." : "";
@@ -95,12 +98,14 @@ export function showImportToast({ app, bodyId, fileName, mesh, ntOrig, info, fra
   }
   function choose(u) {
     const k = MM_PER[u] / fileMM;
-    knownK.add(k);
-    store.update((doc) => {
-      const b = findBody(doc, bodyId);
-      if (!b || b.node.t !== "mesh" || b.node.asset !== asset || Math.abs((b.node.k || 1) - k) < 1e-9) return false;
-      if (Math.abs(k - 1) < 1e-9) delete b.node.k; else b.node.k = k;
-    }, "File units: " + u);
+    try {
+      updateUnits(doc => {
+        const b = findBody(doc, bodyId);
+        if (!b || b.node.t !== "mesh" || b.node.asset !== asset || Math.abs((b.node.k || 1) - k) < 1e-9) return false;
+        knownK.add(k);
+        if (Math.abs(k - 1) < 1e-9) delete b.node.k; else b.node.k = k;
+      }, "File units: " + u);
+    } catch (e) { app.toast(e.message, "err"); return; }
     refresh();
     arm();
     if (frame) whenBuilt(() => frame(bodyId));

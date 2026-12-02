@@ -668,8 +668,8 @@ export function fromB64(b64) {
   return u8;
 }
 // a short id from the content, so the same file imported twice is stored once
-export function contentId(u8) {
+export function contentId(u8, stride = Math.max(1, Math.floor(u8.length / 200000))) {
   let h1 = 0x811c9dc5, h2 = 0x01000193;
-  for (let i = 0; i < u8.length; i += Math.max(1, Math.floor(u8.length / 200000))) { h1 = Math.imul(h1 ^ u8[i], 16777619); h2 = Math.imul(h2 + u8[i], 2246822519); }
+  for (let i = 0; i < u8.length; i += stride) { h1 = Math.imul(h1 ^ u8[i], 16777619); h2 = Math.imul(h2 + u8[i], 2246822519); }
   return "a" + (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + u8.length.toString(36);
 }

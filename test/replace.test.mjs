@@ -9,11 +9,11 @@ import { makeZip, uid } from "../src/util.js";
 import { loadKernel, root } from "./stepspeed-kernel.mjs";
 
 const { outputFiles: [appBundle] } = await build({
-  stdin: { contents: 'export * from "./store.js"; export { holdImport, importBusy } from "./dropimport.js"; export * as replacement from "./replacebody.js";', resolveDir: root + "src" },
+  stdin: { contents: 'export * from "./store.js"; export { holdImport, importBusy } from "./dropimport.js"; export { showImportToast } from "./importtoast.js"; export * as replacement from "./replacebody.js";', resolveDir: root + "src" },
   alias: { "opentype.js": root + "third_party/opentype.js/dist/opentype.module.js", three: root + "third_party/three/build/three.module.js" },
   bundle: true, format: "esm", write: false,
 });
-const { findBody, IDENTITY, newDoc, store, timeline, holdImport, importBusy, replacement } = await import("data:text/javascript;base64," + Buffer.from(appBundle.text).toString("base64"));
+const { findBody, IDENTITY, newDoc, store, timeline, holdImport, importBusy, replacement, showImportToast } = await import("data:text/javascript;base64," + Buffer.from(appBundle.text).toString("base64"));
 
 const fixture = name => readFileSync(new URL("./fixtures/" + name, import.meta.url));
 const { readReplacement } = replacement;
@@ -26,7 +26,7 @@ const advanced = readFileSync(new URL("../src/advanced.js", import.meta.url), "u
 const stylingStart = advanced.indexOf("  // jumpstart-3d: Replace and Make editable share");
 const styling = advanced.slice(stylingStart, advanced.indexOf("  store.on((kind)", stylingStart));
 const replace = advanced.slice(advanced.indexOf("  async function replaceBody("), advanced.indexOf("  // ------------------------------------------------------------------ edit / delete features"));
-function appFixture({ body = {}, fields = {}, probe, unit = 1 } = {}) {
+function appFixture({ body = {}, fields = {}, geometry, probe, unit = 1, renderToast = false } = {}) {
   const id = "selected";
   const doc = newDoc("Replace", "advanced");
   doc.bodies.push({ id, name: "Body", seq: 1, m: IDENTITY, node: structuredClone(box), ...body });
@@ -37,11 +37,13 @@ function appFixture({ body = {}, fields = {}, probe, unit = 1 } = {}) {
   const app = { mode: "advanced", toast: (message, type) => toasts.push({ message, type }), kernel: {
     assets,
     hasAsset: id => assets.has(id),
-    addAsset: (id, kind, bytes) => assets.set(id, { kind, bytes }),
-    dropAsset: id => assets.delete(id),
-    async probe({ node }) {
+    addAsset(id, kind, bytes) { assets.set(id, { kind, bytes }); geometry?.setAsset(id, kind, bytes); },
+    dropAsset(id) { assets.delete(id); geometry?.dropAsset(id); },
+    async probe(item) {
+      const { node } = item;
       calls.push(["probe", node.asset]);
-      return probe?.(node) ?? { ok: true, mesh: { solidCount: 1 } };
+      const result = geometry?.buildBodies([{ ...item, rev: item.key }])[0];
+      return probe?.(item, result) ?? result ?? { ok: true, mesh: { solidCount: 1 } };
     },
   } };
   const deps = {
@@ -50,7 +52,7 @@ function appFixture({ body = {}, fields = {}, probe, unit = 1 } = {}) {
     baseOf: () => ({ data: { bbox: { min: [2, 3, 4], max: [22, 23, 24] } } }),
     pickFile: () => { calls.push(["picker"]); return null; },
     importStlCmd: (_mesh, _name, _fileName, _ntOrig, info, resolve) => { calls.push(["dialog", info.report]); resolve(unit); },
-    showImportToast: ({ fileName }) => calls.push(["import toast", fileName]),
+    showImportToast: renderToast ? showImportToast : ({ fileName }) => calls.push(["import toast", fileName]),
   };
   const run = new Function(...Object.keys(deps), `${styling}\n${replace}\nreturn replaceBody;`)(...Object.values(deps));
   return { id, run: file => run(id, file), calls, toasts, assets };
@@ -105,6 +107,22 @@ test("Replace detaches gear ownership in either direction", async () => {
   assert.deepEqual(findBody(store.doc, mate.id).node, box);
 });
 
+test("Replace removes a generator's motion joints in the same undo step and reports them", async () => {
+  const gear = { ids: { g1: "selected" }, jids: { g1: "driver", g2: "follower" } };
+  const mate = { id: "mate", name: "Other gear", seq: 2, m: IDENTITY, node: structuredClone(box), gearPart: "selected" };
+  const unrelated = { id: "other", body: "another" };
+  const joints = [{ id: "driver", body: "selected" }, { id: "follower", body: "mate", link: { to: "driver", ratio: -1 } }, unrelated];
+  const { run, toasts } = appFixture({ body: { gear }, fields: { joints } });
+  store.doc.bodies.push(mate);
+  const before = store.doc;
+  await run(file("box-40x30x20mm.stl"));
+  assert.deepEqual(store.doc.joints, [unrelated]);
+  assert.ok(toasts.some(({ message }) => /removed 2 motion joints/i.test(message)));
+  assert.equal(store.undoStack.length, 1);
+  store.undo();
+  assert.equal(store.doc, before);
+});
+
 test("a sampled asset collision stores the new bytes at the SHA-256 suffix and reuses it", async () => {
   const oldBytes = new Uint8Array(400_000), newBytes = oldBytes.slice();
   newBytes[123_457] = 1;
@@ -124,6 +142,58 @@ test("a sampled asset collision stores the new bytes at the SHA-256 suffix and r
   await run(file(name, newBytes));
   assert.equal(findBody(store.doc, id).node.asset, expected);
   assert.deepEqual(Object.keys(store.doc.assets), [base, expected]);
+});
+
+test("cancelled and failed STEP probes release staged geometry before a same-ID retry", async () => {
+  const geometry = await loadKernel(), name = "same-id.step";
+  // Put the three changed bytes of each unit prefix between contentId's sampled bytes.
+  const token = "SI_UNIT(.MILLI.,.METRE.)";
+  let text = "";
+  const chunks = fixture("step-2-touching-cubes.step").toString().split(token);
+  for (const part of chunks.slice(0, -1)) {
+    text += part;
+    const firstChanged = text.length + token.indexOf("LLI");
+    text += " ".repeat((5 - firstChanged % 4) % 4) + token;
+  }
+  text += chunks.at(-1);
+  const milli = Buffer.from(text.padEnd(800_000)), micro = Buffer.from(text.replaceAll(".MILLI.", ".MICRO.").padEnd(800_000));
+  const asset = contentId(milli);
+  assert.equal(contentId(micro), asset);
+
+  const results = [];
+  const { id, run, assets, toasts } = appFixture({ geometry, probe(item, result) {
+    results.push({ item, result });
+    if (results.length === 1) store.update(doc => { findBody(doc, item.id).name = "Renamed while probing"; }, "Rename");
+    if (results.length === 2) return { ok: false, error: "Unable to finish the probe" };
+  } });
+  for (const [bytes, message] of [[milli, /design changed/], [milli, /Unable to finish the probe/]]) {
+    await run(file(name, bytes));
+    assert.equal(findBody(store.doc, id).node.t, "prim");
+    assert.equal(store.doc.assets?.[asset], undefined);
+    assert.equal(assets.has(asset), false);
+    assert.equal(geometry.hasAsset(asset), false);
+    assert.match(toasts.at(-1)?.message ?? "", message);
+  }
+  await run(file(name, micro));
+  const [cancelled, failed, retried] = results;
+  const width = ({ mesh: { bbox } }) => bbox.max[0] - bbox.min[0];
+  assert.equal(cancelled.result.ok, true, cancelled.result.error);
+  assert.equal(retried.result.ok, true, retried.result.error);
+  assert.ok(Math.abs(width(cancelled.result) - 10) < 1e-5);
+  assert.ok(Math.abs(width(retried.result) - 0.01) < 1e-5, `retry width was ${width(retried.result)} mm`);
+  assert.equal(findBody(store.doc, id).node.asset, asset);
+  assert.equal(cancelled.item.key, failed.item.key);
+  assert.notEqual(cancelled.item.key, retried.item.key);
+  for (const [{ item }, bytes] of [[cancelled, milli], [retried, micro]]) {
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    assert.ok(item.key.includes(asset) && item.key.includes(digest));
+  }
+  const live = geometry.buildBodies([{ id, node: findBody(store.doc, id).node }])[0];
+  assert.equal(live.ok, true, live.error);
+  assert.ok(Math.abs(width(live) - 0.01) < 1e-5);
+  geometry.dropAsset(asset);
+  assert.equal(geometry.hasAsset(asset), false);
+  assert.equal(geometry.buildBodies([{ ...cancelled.item, rev: cancelled.item.key }])[0].ok, false, "the cancelled probe must not leave a cached shape");
 });
 
 test("an open mesh is refused for a hole and uses the normal import dialog for a solid", async () => {
@@ -152,6 +222,45 @@ test("an open mesh is refused for a hole and uses the normal import dialog for a
   assert.deepEqual(solid.calls[0], ["dialog", info.report]);
 });
 
+test("a zero-solid STEP can replace a standalone solid but cannot replace a hole", async () => {
+  const geometry = await loadKernel();
+  const open = file("open-shell.step", fixture("judge/open-shell.step"));
+  const solid = appFixture({ geometry, probe(_item, result) {
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.mesh.solidCount, 0);
+  } });
+  await solid.run(open);
+  assert.equal(findBody(store.doc, solid.id).node.t, "step");
+
+  const hole = appFixture({ body: { hole: true }, geometry });
+  const before = store.doc;
+  await hole.run(open);
+  assert.equal(store.doc, before);
+  assert.equal(store.undoStack.length, 0);
+  assert.equal(hole.assets.size, 0);
+  assert.match(hole.toasts[0]?.message ?? "", /closed solid/);
+});
+
+test("Replace swaps the automatic STEP selector but still refuses real features after it", async () => {
+  const selector = { id: "part", seq: 2, t: "keeppiece", src: "import", piece: 1, count: 2 };
+  const node = { t: "step", asset: "oldAssembly", parts: true, mods: [selector] };
+  const geometry = await loadKernel();
+  const selected = appFixture({ body: { node }, geometry });
+  await selected.run(file("step-assembly-3-parts.step"));
+  const after = findBody(store.doc, selected.id).node;
+  assert.notEqual(after.asset, node.asset);
+  assert.equal(after.firstPart, true);
+  assert.deepEqual(after.mods, []);
+  assert.match(selected.toasts[0]?.message ?? "", /skipped 2 other parts/);
+  store.undo();
+  assert.deepEqual(findBody(store.doc, selected.id).node, node);
+
+  const featured = appFixture({ body: { node: { ...node, mods: [selector, { id: "scale", seq: 3, t: "scale" }] } } });
+  await featured.run();
+  assert.deepEqual(featured.calls, []);
+  assert.match(featured.toasts[0]?.message ?? "", /First feature: Scale/);
+});
+
 test("a print-paint change during the probe cancels Replace even without a revision change", async () => {
   const { id, run, toasts, assets } = appFixture({ probe: () => {
     store.doc.printPaint = { slots: ["#000000", "#ff0000"], of: { selected: 1 } };
@@ -170,7 +279,7 @@ test("a group child is not a standalone replacement target", async () => {
   const { id, run, calls, toasts } = appFixture();
   store.doc.bodies = [{ id: "group", node: { t: "group", children: [{ id, node: box }] } }];
   const before = store.doc;
-  await run(file("box-40x30x20mm.stl"));
+  await run(file("open-shell.step", fixture("judge/open-shell.step")));
   assert.equal(toasts[0]?.type, "err");
   assert.deepEqual(calls, []);
   assert.equal(store.doc, before);
@@ -187,6 +296,49 @@ test("multipart OBJ uses the normal dialog for a small part and the units toast 
   const toast = appFixture();
   await toast.run(file(name, normal));
   assert.deepEqual(toast.calls.at(-1), ["import toast", name]);
+});
+
+test("replacement units can be corrected repeatedly, then refuse a locked, removed or changed body", async t => {
+  class Element extends EventTarget {
+    nodeType = 1;
+    dataset = {};
+    children = [];
+    append(...children) { this.children.push(...children); for (const child of children) child.parent = this; }
+    setAttribute(name, value) { if (name === "data-unit") this.dataset.unit = value; }
+    contains(child) { return this === child || this.children.some(node => node.contains?.(child)); }
+    remove() { this.parent.children = this.parent.children.filter(child => child !== this); }
+  }
+  const previous = globalThis.document;
+  const container = new Element();
+  globalThis.document = {
+    head: new Element(), createElement: () => new Element(), createTextNode: text => ({ nodeType: 3, text }),
+    getElementById: id => id === "toasts" ? container : null,
+  };
+  t.after(() => { store.load(newDoc()); globalThis.document = previous; });
+  const stl = file("box-40x30x20mm.stl");
+  for (const [label, change, reason] of [
+    ["Lock", (doc, body) => { body.locked = true; }, /locked/i],
+    ["Delete", doc => { doc.bodies = []; }, /removed/i],
+    ["Rename", (doc, body) => { body.name = "Renamed"; }, /changed/i],
+  ]) await t.test(label, async () => {
+    const { id, run, toasts } = appFixture({ renderToast: true });
+    await run(stl);
+    const toast = container.children[0], units = toast.children[1];
+    const choose = unit => units.children.find(button => button.dataset?.unit === unit).dispatchEvent(new Event("click"));
+    choose("cm");
+    assert.equal(findBody(store.doc, id).node.k, 10);
+    findBody(store.doc, id)._key = "rebuilt";
+    choose("in");
+    assert.equal(findBody(store.doc, id).node.k, 25.4);
+    store.update(doc => change(doc, findBody(doc, id)), label);
+    const before = store.doc, undoCount = store.undoStack.length;
+    assert.equal(container.children.includes(toast), true, "the button remains available to explain why it cannot change units");
+    choose("mm");
+    assert.equal(store.doc, before);
+    assert.equal(store.undoStack.length, undoCount);
+    assert.match(toasts.at(-1)?.message ?? "", reason);
+    assert.equal(toasts.at(-1).type, "err");
+  });
 });
 
 test("an off-origin part aligns to the old local bottom-centre", () => {
