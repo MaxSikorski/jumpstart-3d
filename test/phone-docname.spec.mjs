@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { boot } from "./helpers.mjs";
 
-test.use({ viewport: { width: 375, height: 812 }, screen: { width: 375, height: 812 } });
+test.use({ viewport: { width: 375, height: 812 }, screen: { width: 375, height: 812 }, isMobile: true, hasTouch: true }); // a touch phone in every project, so the site and single builds run it too
 
 test("without a lesson the design name is hidden and the top bar stays compact", async ({ page }, info) => {
   await boot(page, info);
