@@ -1188,7 +1188,7 @@ export function initBeginner(app) {
   function renderInspector(force) {
     const sel = app.selected();
     if (!sel.length || app.mode !== "beginner") { inspector.hidden = true; inspKey = ""; return; }
-    const key = JSON.stringify(sel.map((b) => [b.id, b.node.t === "prim" ? [b.node.p, b.node.exprs || null] : null, b.hole, b.color, b.name, b.m, !!b.locked, b.textures || null, b.node.mods || null, app.scene.views.get(b.id)?.key])) + JSON.stringify(store.doc.params); // jumpstart-3d: parameters // jumpstart-3d: fix
+    const key = JSON.stringify(sel.map((b) => [b.id, b.node.t === "prim" ? [b.node.p, b.node.exprs || null] : null, b.hole, b.color, b.name, b.m, !!b.locked, b.textures || null, b.node.mods || null, app.scene.views.get(b.id)?.key, app.advanced.canFitBody(b)])) + JSON.stringify(store.doc.params) + (store.view === store.doc); // jumpstart-3d: parameters // jumpstart-3d: fix // jumpstart-3d: make editable
     if (!force && key === inspKey && !inspector.hidden) return;
     const ae = document.activeElement && inspector.contains(document.activeElement) ? document.activeElement : null;
     let focusId = ae ? ae.id : null;
@@ -1241,6 +1241,7 @@ export function initBeginner(app) {
     if (one && !one.hole) textureControls(body, one);
     if (one && !one.hole) facePatControls(body, one);
     if (one && !one.hole) fillOpenControls(body, one); // jumpstart-3d: fill openings
+    makeEditableControls(body, sel); // jumpstart-3d: make editable
     if (one && !one.hole) shapeFeatControls(body, one);
     if (one && one.node.t === "group") body.append(el("button", { class: "btn", onclick: () => ungroup() }, "Ungroup"));
     if (sel.length > 1) body.append(el("button", { class: "btn primary", onclick: () => group() }, `Group ${sel.length} shapes`));
@@ -1327,6 +1328,14 @@ export function initBeginner(app) {
   function fillCount(b, m) {
     const res = b._key && app.kernel.get(b._key), r = res && res.ok && fillReportFor(res.mesh, b.node, m.id);
     return r ? r.filled : "…";
+  }
+  function makeEditableControls(body, sel) {
+    const single = sel.length === 1;
+    const fit = single ? app.advanced.previewFitBody(sel[0]) : null;
+    const checking = fit === undefined;
+    if (single ? fit === null : !sel.some(app.advanced.canFitBody)) return;
+    const button = el("button", { class: "btn", id: "insp-makeeditable", disabled: checking, onclick: () => app.advanced.makeEditable(sel.map(b => b.id)) }, checking ? "Checking…" : "Make editable");
+    body.append(fit ? el("div", { class: "texrow" }, el("span", {}, app.advanced.fitLabel(fit)), button) : button);
   }
   // fillets, chamfers and shells (hollow) on this shape: edit or remove
   function shapeFeatControls(body, b) {
@@ -1529,7 +1538,7 @@ export function initBeginner(app) {
     refresh(kind) {
       if (kind === "mode" || !ribbon.querySelector(".bbar")) renderRibbon();
       updateRibbon();
-      renderInspector(kind === "mode" || kind === "units");
+      renderInspector(kind === "mode" || kind === "units" || kind === "shape-fit");
       closePopovers && kind === "mode" && closePopovers();
       vp.request();
     },

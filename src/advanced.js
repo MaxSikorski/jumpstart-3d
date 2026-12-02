@@ -44,6 +44,7 @@ import { initPipeCoil } from "./pipecoil.js";
 import { initFasteners, MAX_TURNS, WARN_TURNS, tooMany } from "./fasteners.js"; // jumpstart-3d: fasteners (JS3D.fastener, the turns guard)
 import { initHolePattern } from "./holepattern.js"; // jumpstart-3d: hole pattern
 import { initFillOpenings } from "./fillopenings.js"; // jumpstart-3d: fill openings
+import { fitShape, keepsRoundBounds } from "./shapefit.js"; // jumpstart-3d: make editable
 import { initFaceBox } from "./facebox.js"; // jumpstart-3d: box on face
 import { initGears } from "./gears.js"; // jumpstart-3d: gears
 import { snapSwitch, fine, makeGizmo, axisAlong, ringDrag, turnFeedback, placePill } from "./rotationui.js"; // jumpstart-3d: rotation access
@@ -9180,6 +9181,100 @@ export function initAdvanced(app) {
     return p ? new THREE.Matrix4().makeTranslation(round(p.x, g), round(p.y, g), 0) : null;
   }
 
+  // Cache both matches and rejections for the current design's built geometry.
+  let shapeFits = new WeakMap();
+  const fitBlockers = [
+    b => b.codeCad || b.sculpt || b.turned,
+    b => b.textures?.length || b.appearance?.faces?.length,
+    b => {
+      const paint = store.doc.printPaint;
+      return Object.hasOwn(paint?.faces ?? {}, b.id) || (paint?.of?.[b.id] ?? 0) !== 0;
+    },
+  ];
+  store.on((kind) => {
+    if (kind === "load") shapeFits = new WeakMap();
+  });
+  const isImportedBody = b => b?.node.t === "mesh" || b?.node.t === "step";
+  function canFitBody(b) {
+    return !app.simLock && store.view === store.doc && isImportedBody(b) && !b.locked
+      && !b.node.mods?.length
+      && !fitBlockers.some(blocked => blocked(b));
+  }
+  function fitResult(b) {
+    if (!canFitBody(b) || !b._key) return null;
+    const res = app.kernel.get(b._key);
+    return res?.ok && res.mesh ? res : null;
+  }
+  function queueFit(res) {
+    if (shapeFits.has(res)) return false;
+    const cache = shapeFits;
+    cache.set(res, undefined); // pending
+    const check = () => {
+      if (cache !== shapeFits) return;
+      if (cache.get(res) === undefined) cache.set(res, fitShape(res.mesh));
+      app.refreshUI("shape-fit");
+    };
+    // Give the panel a frame to paint before starting the fit.
+    requestAnimationFrame(() => {
+      if (typeof requestIdleCallback === "function") requestIdleCallback(check);
+      else setTimeout(check, 0);
+    });
+    return true;
+  }
+  function bodyFit(b, defer) {
+    const res = fitResult(b);
+    if (!res) return null;
+    let fit = shapeFits.get(res);
+    if (fit === undefined) {
+      if (defer) {
+        queueFit(res);
+        return undefined;
+      }
+      fit = fitShape(res.mesh);
+      shapeFits.set(res, fit);
+    }
+    return fit && keepsRoundBounds(fit, res.mesh, b.m) ? fit : null;
+  }
+  const fitBody = id => bodyFit(findBody(store.doc, id), false);
+  const previewFitBody = b => bodyFit(b, true);
+  function fitLabel({ kind, p: { w, d, h } }) {
+    return `Looks like a ${kind}, ${[w, d, h].map(n => showLen(n)).join(" × ")} ${getUnit()}`;
+  }
+  app.onBuilt = () => {
+    if (app.sel.length !== 1 || (app.mode !== "beginner" && app.mode !== "advanced") || app.command || app.sketcher.active) return;
+    const res = fitResult(app.selected()[0]);
+    if (res && queueFit(res)) app.refreshUI("shape-fit");
+  };
+  function makeEditable(ids) {
+    if (app.simLock || store.view !== store.doc) return;
+    const requested = [...new Set(ids)];
+    const selected = requested.filter(id => isImportedBody(findBody(store.doc, id)));
+    const unlocked = selected.filter((id) => !app.isLocked(id));
+    const matches = unlocked.map((id) => ({ id, fit: fitBody(id) })).filter(({ fit }) => fit);
+    const locked = selected.length - unlocked.length;
+    const kinds = "box, cylinder, prism, cone, sphere or wedge";
+    const missed = unlocked.length - matches.length;
+    const other = missed === 1 ? `One shape couldn't be made editable as a ${kinds}, so it stays as it is.`
+      : missed > 1 ? `${missed} shapes couldn't be made editable as a ${kinds}, so they stay as they are.` : "";
+    const kept = locked ? "Locked shapes were kept." : "";
+    if (!matches.length) {
+      const message = [other, kept].filter(Boolean).join(" ");
+      if (message) app.toast(message);
+      return;
+    }
+    store.update((doc) => {
+      for (const { id, fit } of matches) {
+        const b = findBody(doc, id);
+        b.node = { t: "prim", kind: fit.kind, p: { ...PRIM_DEFAULTS[fit.kind], ...fit.p }, mods: [] };
+        b.m = arr(M4(b.m).multiply(M4(fit.m)));
+      }
+    }, "Make editable");
+    const count = requested.length > 1 ? `${matches.length} of ${selected.length}` : String(matches.length);
+    const names = new Intl.ListFormat("en").format(matches.map(({ fit }) => `a ${fit.kind}`));
+    const shape = selected.length === 1 ? "shape" : "shapes";
+    app.toast([`Made ${count} ${shape} editable as ${names}.`, other, kept].filter(Boolean).join(" "));
+  }
+
   // ------------------------------------------------------------------ edit / delete features
   function editBody(b) {
     if (b.locked) { app.toast("This body is locked. Unlock it to edit (Ctrl+L)."); return; }
@@ -9994,9 +10089,12 @@ export function initAdvanced(app) {
       const name = el("input", { class: "num", value: b.name, id: "prop-name", style: { fontFamily: "var(--f-ui)" } });
       name.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") name.blur(); };
       name.onchange = () => store.update((d) => { findBody(d, b.id).name = name.value.trim() || b.name; }, "Rename");
+      const fit = previewFitBody(b); // jumpstart-3d: make editable
+      const checking = fit === undefined;
       browser.append(el("div", { class: "props" }, el("div", { style: { display: "flex", gap: "6px", marginBottom: "8px" } }, name, color), dl,
         el("div", { style: { display: "flex", gap: "6px", marginTop: "8px", flexWrap: "wrap" } },
           el("button", { class: "btn", disabled: !!b.locked, onclick: () => editBody(b) }, "Edit"),
+          fit || checking ? el("button", { class: "btn", id: "prop-makeeditable", disabled: checking, title: fit ? fitLabel(fit) : null, onclick: () => makeEditable([b.id]) }, checking ? "Checking…" : "Make editable") : null, // jumpstart-3d: make editable
           el("button", { class: "btn", id: "prop-lock", onclick: () => toggleLock([b.id]) }, b.locked ? "Unlock" : "Lock"),
           el("button", { class: "btn danger", disabled: !!b.locked, onclick: () => deleteSelected() }, "Delete"))));
     } else if (sel.length > 1) {
@@ -10004,7 +10102,8 @@ export function initAdvanced(app) {
       const pick = el("select", { class: "num", id: "prop-folder", "aria-label": "Folder" }, el("option", { value: "" }, "Not in a folder"), ...fs.map((f) => el("option", { value: f.id }, f.name)), el("option", { value: "+" }, "+ New folder"));
       const cur = new Set(sel.map((b) => b.folder || "")); if (cur.size === 1) pick.value = [...cur][0];
       pick.onchange = () => { const ids = sel.map((b) => b.id); if (pick.value === "+") newFolder(ids); else moveToFolder(ids, pick.value || null); };
-      browser.append(el("div", { class: "props" }, el("div", { class: "hint", style: { padding: "0 0 6px" } }, `${sel.length} bodies selected`), el("div", { class: "row" }, el("label", {}, "Folder"), pick)));
+      const editable = sel.some(canFitBody) ? el("button", { class: "btn", id: "prop-makeeditable", onclick: () => makeEditable(sel.map(b => b.id)) }, "Make editable") : null;
+      browser.append(el("div", { class: "props" }, el("div", { class: "hint", style: { padding: "0 0 6px" } }, `${sel.length} bodies selected`), el("div", { class: "row" }, el("label", {}, "Folder"), pick), editable));
     } else if (selSketch) {
       const s = findSketch(doc, selSketch);
       if (s) browser.append(el("div", { class: "props" }, el("dl", {}, el("dt", {}, "Profiles"), el("dd", {}, String(regionsFor(s).length)), el("dt", {}, "Curves"), el("dd", {}, String(s.ents.length))),
@@ -10444,6 +10543,7 @@ export function initAdvanced(app) {
     fastener: () => fastenerCmd(), addFastener: (spec) => fasteners.add(spec), // jumpstart-3d: fasteners (one dialog: J.Siwek's library)
     holePattern: () => holePattern.cmd(), addHolePattern: (spec) => holePattern.add(spec), addHoles: (spec) => holePattern.addAt(spec), // jumpstart-3d: hole pattern, JS3D.hole
     fillOpenings: () => fillOpen.cmd(), // jumpstart-3d: fill openings
+    canFitBody, fitBody, previewFitBody, fitLabel, makeEditable, // jumpstart-3d: make editable
     faceBox: () => faceBox.cmd(), // jumpstart-3d: box on face
     rib: () => ribCmd(), keyhole: () => keyholeCmd(), jigs: () => jigCmd(), // jumpstart-3d: Simple mode's More reaches his Rib, Keyhole slot and Jig Maker
     gear: () => gears.cmd(), addGear: (spec) => gears.add(spec), // jumpstart-3d: gears
