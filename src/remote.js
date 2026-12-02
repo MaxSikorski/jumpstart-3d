@@ -10,6 +10,7 @@
 import { isSafeThumb } from "./safeurl.js"; // jumpstart-3d: guard cached thumbnail sources
 import { el, uid } from "./util.js";
 import { store } from "./store.js";
+import { meshRefs, pruneAssets } from "./meshstore.js";
 
 const KEY = "jumpstart.remote", WAIT = 30_000, DAV = "DAV:";
 const plural = (n) => `${n} design${n === 1 ? "" : "s"}`;
@@ -39,7 +40,10 @@ const T = {
 class Err extends Error {}
 
 // the same design apart from save time and the bodies' internal keys (the rule of restoreDesigns' same())
-const norm = ({ _updated, bodies, ...r }) => JSON.stringify({ ...r, bodies: (bodies || []).map(({ _key, ...x }) => x) });
+const norm = (doc) => {
+  const { _updated, bodies, ...r } = pruneAssets(doc);
+  return JSON.stringify({ ...r, bodies: (bodies || []).map(({ _key, ...x }) => x) });
+};
 const sum = (doc) => {
   const s = norm(doc);
   let h = 0x811c9dc5; // FNV-1a
@@ -261,12 +265,12 @@ export function initRemote({ ps, toast, fileSafe, open, thumbnail }) {
     let j = null;
     try { j = JSON.parse(g.text); } catch (e) {}
     const raw = j && j.app === "jumpstart-3d" && !j.backup && j.doc, id = raw && (raw.id || item.id);
-    if (!raw || !Array.isArray(raw.bodies) || !Array.isArray(raw.sketches) || !id) throw new Err(`“${item.file}” isn't a JumpStart 3D design file.`);
+    if (!raw || !Array.isArray(raw.bodies) || !Array.isArray(raw.sketches) || !id || meshRefs(raw).size) throw new Err(`“${item.file}” isn't a JumpStart 3D design file.`);
     const doc = { ...raw, id }, nm = doc.name || "Untitled", t = item.mtime || Date.now(), ssum = sum(doc), had = rec.files[id];
     // the base of the put is the stamp read here, not the page-wide one that another read in this tab may have moved on
     // only "no entry and nothing stored" means no local copy; a copy that can't be read must not be replaced
     let local = null, odd = false;
-    try { const s = await ps.get(id); local = s ? JSON.parse(s) : null; } catch (e) { odd = true; }
+    try { local = await ps.getDoc(id); } catch (e) { odd = true; }
     if (odd || (!local && (await ps.list()).some((e) => e.id === id)) || (local && typeof local !== "object")) odd = true;
     const put = async (did, d) => { if (!await ps.put(did, JSON.stringify({ ...d, id: did, _updated: t }), { id: did, name: d.name || "Untitled", ver: d.ver || 0, mode: d.mode, updated: t, thumb: item.thumb || null }, did === id && local ? +local._updated || 0 : 0)) throw new Err(T.full); };
     let go = id, mark = true, msg = `Opened “${nm}” from the server.`;
@@ -288,7 +292,7 @@ export function initRemote({ ps, toast, fileSafe, open, thumbnail }) {
 
   async function save(force) {
     conflict = null;
-    const doc = JSON.parse(JSON.stringify(store.doc)), name = (fileSafe(doc.name || "").slice(0, 70) || "design") + "-" + doc.id + ".json", lsum = sum(doc), old = rec.files[doc.id];
+    const doc = pruneAssets(store.doc), name = (fileSafe(doc.name || "").slice(0, 70) || "design") + "-" + doc.id + ".json", lsum = sum(doc), old = rec.files[doc.id];
     const text = JSON.stringify({ app: "jumpstart-3d", version: 1, doc }, null, 1);
     const thumb = thumbnail();
     const record = rec;

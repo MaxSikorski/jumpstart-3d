@@ -140,6 +140,23 @@ test("choosing a folder copies every design, and later saves reach the files aft
   expect(errors).toEqual([]);
 });
 
+test("an unreadable design is counted and the later design is still copied", async ({ page }, info) => {
+  const errors = await prepare(page);
+  await boot(page, info);
+  await needOpfs(page, info);
+  const good = docB();
+  await save(page, good);
+  expect(await page.evaluate(() => window.__app.projects._store.put("broken", "{ not json", {
+    id: "broken", name: "Unreadable design", updated: Date.now() + 1000,
+  }))).toBe(true);
+  await openDesigns(page);
+  await page.click("#btn-folder");
+  await expect(status(page)).toContainText("Couldn't read 1 design.");
+  expect(Object.keys(await readFolder(page))).toEqual([nameOf(good)]);
+  expect(await copyOf(page, nameOf(good))).toMatchObject({ id: good.id, bodies: good.bodies });
+  expect(errors).toEqual([]);
+});
+
 test("a rename replaces only the file the app wrote; deleting a design leaves its file", async ({ page }, info) => {
   const errors = await prepare(page);
   await boot(page, info);

@@ -1,6 +1,7 @@
 // Talks to the geometry worker; caches meshes by body key.
 import { diskGet, diskPut, looseKey } from "./meshcache.js";
 import { VERSION as UP_VERSION, BUILD } from "./version.js";
+import { isPlainMesh } from "./meshstore.js"; // jumpstart-3d: plain imports already have a stored asset
 // jumpstart-3d: saved meshes belong to one community build (his VERSION stays the same across our builds, while our kernel changes)
 const VERSION = UP_VERSION + "+" + BUILD;
 // jumpstart-3d: a built mesh from a project file or the browser's saved meshes is used only when it has the shape the view draws
@@ -17,6 +18,7 @@ const DISK_MAX = 20 * 1048576;
 const diskSize = (m) => ["vertices", "normals", "triangles", "lines"].reduce((n, k) => n + ((m && m[k] && m[k].byteLength) || 0), 0);
 // bodies that took at least this long to build are remembered in the browser for next time
 const DISK_MS = 1500;
+const cacheBuilt = (it) => it && !isPlainMesh(it.node) && !it.key.includes("@assets:"); // jumpstart-3d: swapped asset keys are local to this scene
 // How much work a body is, in "curved tools" (about 20 s each): sweeps, lofts, revolves, pipes and
 // coils in it, and offset faces on free-form surfaces (each one a slow boolean, ~20-30 s).
 const curvedTools = (j) => (j.match(/"t":"(sweep|loft|revolve|pipe|coil)"/g) || []).length + 1.5 * (j.match(/"t":"(BSPLINE_SURFACE|BEZIER_SURFACE|REVOLUTION_SURFACE|OFFSET_SURFACE|OTHER_SURFACE)"/g) || []).length;
@@ -73,6 +75,11 @@ export class KernelClient {
     if (!this.assets.delete(id)) return;
     if (this.ready) this.worker.postMessage({ type: "dropasset", id });
     if (this.slow.worker && this.slow.ready) this.slow.worker.postMessage({ type: "dropasset", id }); // the second engine has the file too
+  }
+  // jumpstart-3d: a replaced id must not reuse shapes built from its earlier bytes.
+  clearAssetCaches() {
+    if (this.ready) this.worker.postMessage({ type: "clear" });
+    if (this.slow.worker && this.slow.ready) this.slow.worker.postMessage({ type: "clear" });
   }
   // jumpstart-3d: Code CAD. builds one node in the design's own worker, outside the scene, and answers with its result (or a failure after ms)
   // jumpstart-3d: inspect probes are keyed "inspect:..."; a late answer after a timeout is dropped too (settleProbes)
@@ -134,7 +141,7 @@ export class KernelClient {
         if (this.dropStale(r.key, items)) continue; // jumpstart-3d: extra fonts
         const one = this.isProbeKey(r.key); // jumpstart-3d: a one-off probe is not a body of the design: no build time, no disk cache
         if (r.ok && r.ms && !one) this.buildMs.set(r.key, r.ms);
-        if (r.ok && this.disk && !one && r.ms >= DISK_MS && diskSize(r.mesh) <= DISK_MAX && !this.fontless(r.key)) diskPut(VERSION, r.key, r.mesh, r.ms);
+        if (r.ok && this.disk && !one && cacheBuilt(items.find((it) => it.key === r.key)) && r.ms >= DISK_MS && diskSize(r.mesh) <= DISK_MAX && !this.fontless(r.key)) diskPut(VERSION, r.key, r.mesh, r.ms); // jumpstart-3d: skip redundant built mesh copies
         this.meshes.set(r.key, r);
       }
       this.perf && this.perf.done(res, "slow"); // jumpstart-3d: perf panel
@@ -231,7 +238,7 @@ export class KernelClient {
         if (this.dropStale(r.key)) continue; // jumpstart-3d: extra fonts
         const one = this.isProbeKey(r.key); // jumpstart-3d: a one-off probe is not a body of the design: no build time, no disk cache
         if (r.ok && r.ms && !one) this.buildMs.set(r.key, r.ms);
-        if (r.ok && this.disk && !one && r.ms >= DISK_MS && diskSize(r.mesh) <= DISK_MAX && !this.fontless(r.key)) diskPut(VERSION, r.key, r.mesh, r.ms);
+        if (r.ok && this.disk && !one && cacheBuilt(this.inflight?.find((it) => it.key === r.key)) && r.ms >= DISK_MS && diskSize(r.mesh) <= DISK_MAX && !this.fontless(r.key)) diskPut(VERSION, r.key, r.mesh, r.ms); // jumpstart-3d: skip redundant built mesh copies
         this.meshes.set(r.key, r);
         this.trimMeshes(); // jumpstart-3d: STEP parts (#173)
       }
@@ -298,16 +305,16 @@ export class KernelClient {
         continue;
       }
       // a built shape that came in the opened project file
-      const sd = this.seeded.size && this.seeded.get(looseKey(it.key));
+      const sd = !it.key.includes("@assets:") && this.seeded.size && this.seeded.get(looseKey(it.key)); // jumpstart-3d: a swapped asset needs a rebuild
       if (sd) {
         const r = { id: it.id, key: it.key, ok: true, mesh: sd.mesh, fromFile: true };
         this.meshes.set(it.key, r); this.buildMs.set(it.key, sd.ms || 20000);
-        if (this.disk) diskPut(VERSION, it.key, sd.mesh, sd.ms || 20000);
+        if (this.disk && cacheBuilt(it)) diskPut(VERSION, it.key, sd.mesh, sd.ms || 20000); // jumpstart-3d: don't persist duplicate meshes
         this.settleProbes([r]); // jumpstart-3d: Code CAD
         this.onResults && this.onResults([r]);
         continue;
       }
-      if (this.disk && !String(it.key).startsWith("feat:")) this.lookUp(it);
+      if (this.disk && cacheBuilt(it) && !String(it.key).startsWith("feat:")) this.lookUp(it); // jumpstart-3d: skip redundant built mesh copies
       else this.queue.set(it.key, it);
     }
     this.pump();

@@ -17,6 +17,7 @@ import { evalExpr } from "./params.js";
 import { MAX_SLOTS } from "./paint3mf.js";
 import { GEAR_DEFAULTS } from "./gearlib.js";
 import { JIG_DEFAULTS } from "./jigs.js";
+import { pruneAssets, usedAssetEntries } from "./meshstore.js";
 
 // ---------------------------------------------------------------- limits (named, and tested at their edges)
 export const LIMITS = {
@@ -150,7 +151,7 @@ export async function readFragment(frag) { return validateEnvelope(await decodeF
 
 // ---------------------------------------------------------------- making a link
 export function snapshot(doc) {
-  const d = JSON.parse(JSON.stringify(doc)); // as a project file reads it back: a failed parameter's NaN is null
+  const d = JSON.parse(JSON.stringify(pruneAssets(doc))); // as a project file reads it back: a failed parameter's NaN is null
   delete d._updated; // storage time
   for (const b of d.bodies || []) delete b._key; // the scene's cache on each body, not part of the design
   return d;
@@ -158,8 +159,24 @@ export function snapshot(doc) {
 export function baseAddress() {
   return location.protocol === "http:" || location.protocol === "https:" ? location.origin + location.pathname : SITE;
 }
+function overAssetBudget(doc) {
+  let size = 0;
+  const count = (data, start = 0) => {
+    if (typeof data !== "string" || (data.length - start) % 4) return false;
+    size += base64Length(data, start);
+    return size > LIMITS.ASSET_BYTES;
+  };
+  const image = (data) => {
+    const header = typeof data === "string" && /^data:image\/(?:png|jpeg|webp);base64,/.exec(data);
+    return header && count(data, header[0].length);
+  };
+  for (const [, a] of usedAssetEntries(doc)) if (count(a?.data)) return true;
+  for (const m of Object.values(doc.media || {})) if (m?.kind === "image" && image(m.src)) return true;
+  return Array.isArray(doc.sketches) && doc.sketches.some((s) => image(s?.image?.src));
+}
 // { ok, url, codec } or { ok: false, reason: "unsupported" | "large", message }
 export async function makeLink(doc, base = baseAddress()) {
+  if (overAssetBudget(doc)) return { ok: false, reason: "large", message: MAX_PROBLEM };
   const env = { app: "jumpstart-3d", version: 1, doc: snapshot(doc) };
   try { validateEnvelope(env); } catch (e) {
     if (e instanceof ShareError && e.kind === "toolarge") return { ok: false, reason: "large", message: /project file/.test(e.message) ? e.message : MAX_PROBLEM };
@@ -392,9 +409,10 @@ function measure(key, x) {
   if (Math.abs(x) > LIMITS.MEASURE && !NOT_LENGTHS.has(key)) throw tooLarge();
 }
 
+const base64Length = (s, start = 0) => ((s.length - start) / 4) * 3 - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0);
 function base64Bytes(s, what) {
   if (!B64.test(s) || s.length % 4) throw damaged(what + " is not valid base64");
-  return (s.length / 4) * 3 - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0);
+  return base64Length(s);
 }
 
 export function validateEnvelope(env) {

@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { isSafeMediaSrc, warnUnsafeMedia } from "./safeurl.js"; // jumpstart-3d: project pictures cannot fetch URLs
 import { theme, sketchColor, sketchScaled } from "./theme.js";
 import { thickLines } from "./thickline.js";
-import { fromB64 } from "./meshimport.js";
+import { assetPayload, equalBytes, nodeAssets } from "./meshstore.js"; // jumpstart-3d: detect changed imported bytes
 import { resolveNode, bodyKey, regionsFor, sketchTexts } from "./store.js";
 import { textContours } from "./textgeo.js";
 import { resolveSketch, sampleCurve } from "./regions.js";
@@ -256,7 +256,23 @@ export class SceneSync {
     this.doc = doc;
     // imported models' files go to the geometry worker before anything that uses them
     // (sculpt data is only for Chisel; the kernel builds the sculpt's preview mesh)
-    for (const [id, a] of Object.entries(doc.assets || {})) if (a.kind !== "sculpt" && !this.kernel.hasAsset(id)) this.kernel.addAsset(id, a.kind, fromB64(a.data));
+    // jumpstart-3d: keep worker and view caches in step with a same-id asset replacement.
+    const versions = this.assetVersions ||= new Map(), replaced = new Set();
+    for (const [id, a] of Object.entries(doc.assets || {})) {
+      if (a.kind === "sculpt") continue;
+      const held = this.kernel.assets.get(id);
+      if (held?.sources?.has(a)) continue;
+      const payload = assetPayload(a);
+      if (held && (held.kind !== a.kind || !equalBytes(held.bytes, payload.value))) {
+        this.kernel.dropAsset(id);
+        replaced.add(id);
+      }
+      if (replaced.has(id)) versions.set(id, (versions.get(id) || 0) + 1);
+      else if (a.kind === "mesh" && payload.id !== id && !versions.has(id)) versions.set(id, 1);
+      if (!this.kernel.hasAsset(id)) this.kernel.addAsset(id, a.kind, payload.value);
+      (this.kernel.assets.get(id).sources ||= new WeakSet()).add(a);
+    }
+    if (replaced.size) this.kernel.clearAssetCaches();
     const want = [];
     const keys = new Set();
     for (const b of doc.bodies) {
@@ -264,6 +280,13 @@ export class SceneSync {
       try {
         resolved = resolveNode(b.node, doc);
         key = bodyKey(resolved) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
+        // jumpstart-3d: a late result for old bytes still has the old key.
+        if (versions.size) {
+          const ids = [...nodeAssets(resolved)], changed = ids.filter((id) => versions.has(id));
+          if (changed.length) key += "@assets:" + changed.map((id) => versions.get(id)).join(",");
+          const view = this.views.get(b.id);
+          if (view && ids.some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
+        }
       } catch (e) {
         this.errors.set(b.id, "Couldn't read this body's sketch");
         continue;

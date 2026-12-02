@@ -8,6 +8,7 @@
 // tab closed) is caught up on the next run. Nothing here throws into the app or writes to the console.
 import { embedActive } from "./embedmode.js";
 import { el } from "./util.js";
+import { pruneAssets } from "./meshstore.js";
 
 const KEY = "folder", MODE = { mode: "readwrite" }, QUIET = 5000;
 const plural = (n) => `${n} design${n === 1 ? "" : "s"}`;
@@ -23,6 +24,7 @@ export function initFolder({ ps, toast, fileSafe }) {
     if (status.kind === "refused") return `The browser refused access to ${n}. Click Allow to ask again, or stop and choose another folder.`;
     if (status.kind === "failed") return `Could not write to ${n}: ${status.msg}. Your designs are still saved in this browser.`;
     if (status.kind === "notfound") return `${n} can't be found; it may have been moved or deleted. Stop copying and choose it again.`;
+    if (status.skipped) return `Copies of your readable designs are saved to ${n}. Couldn't read ${plural(status.skipped)}.`;
     return `Copies of your designs are saved to ${n}.`;
   };
   const red = () => status.kind !== "ok" && status.kind !== "waiting";
@@ -96,16 +98,15 @@ export function initFolder({ ps, toast, fileSafe }) {
       const { perm, due } = await assess(rec);
       if (record !== rec) return;
       if (perm !== "granted") { setStatus(perm === "denied" ? { kind: "refused" } : { kind: "waiting", n: due.length }); return; }
+      let skipped = 0;
       try {
         for (const e of due) {
           if (record !== rec) return;
-          const s = await ps.get(e.id);
-          let doc = null;
-          try { doc = JSON.parse(s); } catch (x) {}
-          if (!doc) continue;
+          const doc = await ps.getDoc(e.id).catch(() => null);
+          if (!doc || typeof doc !== "object") { skipped++; continue; }
           delete doc._updated;
           const name = (fileSafe(e.name || "").slice(0, 70) || "design") + "-" + e.id + ".json";
-          await write(rec.handle, name, JSON.stringify({ app: "jumpstart-3d", version: 1, doc }, null, 1));
+          await write(rec.handle, name, JSON.stringify({ app: "jumpstart-3d", version: 1, doc: pruneAssets(doc) }, null, 1));
           const old = rec.files[e.id];
           // Mac and Windows disks ignore case: "Box" renamed to "box" is the same file, which must not be removed
           if (old && old.file.normalize("NFC").toLowerCase() !== name.normalize("NFC").toLowerCase()) { try { await rec.handle.removeEntry(old.file); } catch (x) {} } // only the file this app wrote
@@ -114,7 +115,7 @@ export function initFolder({ ps, toast, fileSafe }) {
       } finally {
         if (record === rec) await ps.setMeta(KEY, rec); // what was written so far is kept even when a write failed
       }
-      if (record === rec) setStatus({ kind: "ok" });
+      if (record === rec) setStatus({ kind: "ok", skipped });
     } catch (e) {
       if (record === rec) setStatus(e && e.name === "NotFoundError" ? { kind: "notfound" } : { kind: "failed", msg: (e && e.message) || (e && e.name) || "unknown error" });
     }

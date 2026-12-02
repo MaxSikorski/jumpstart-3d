@@ -7,8 +7,12 @@
 // saved meanwhile across once (see `adopt`).
 // Not stored here: the version counters and the last-open id, which projects.js reads synchronously.
 import { uid } from "./util.js";
+import { embedMeshDoc, meshRefs, prepareMeshAssets, pruneAssets, splitMeshDoc } from "./meshstore.js";
 
 const DBNAME = "jumpstart3d-projects";
+const MESH = "meshBytes", SNAPSHOTS = "meshRecovery";
+const QUOTA = Symbol("quota");
+const SWEEP_EVERY = 60_000;
 const LS_INDEX = "workplane.index.v1", LS_DOC = "workplane.doc.v1.";
 const RESCUE = "workplane.rescue.v1"; // unsaved edits, written when a tab closes: one key per tab and design ("<RESCUE>.<tab>.<id>"; the bare key is the older single copy)
 const OTHER = "(other tab)", BEFORE = "(before fallback)";
@@ -38,25 +42,135 @@ const preserved = new Set(); // ids whose fallback version a merge kept as a cop
 const seen = new Map(); // id -> the `_updated` of the copy this page last read or wrote (0 = none): the base of a write that names none
 
 // ---------------------------------------------------------------- IndexedDB driver
-function openDB() { // null on error or blocked; a slow open keeps waiting (the caller decides how long to wait)
+function openDB() {
   return new Promise((res) => {
-    let done = false;
-    const finish = (v) => { if (!done) { done = true; res(v); } };
-    try {
-      const r = indexedDB.open(DBNAME, 1);
-      r.onupgradeneeded = () => {
-        r.result.createObjectStore("docs"); // key = design id, value = the document as a JSON string
-        r.result.createObjectStore("entries", { keyPath: "id" });
-        r.result.createObjectStore("meta");
-      };
-      r.onsuccess = () => { if (done) r.result.close(); else finish(r.result); }; // after an error or block: nobody will use it
-      r.onerror = () => finish(null);
-      r.onblocked = () => finish(null);
-    } catch (e) { finish(null); }
+    function open(version) {
+      let fresh = false;
+      try {
+        const r = version ? indexedDB.open(DBNAME, version) : indexedDB.open(DBNAME);
+        r.onupgradeneeded = (e) => {
+          if (!version) {
+            // Roll back the implicit v1 creation so other new tabs only see v2.
+            fresh = true;
+            (e.target?.transaction || r.transaction)?.abort(); // the request that fired owns the upgrade transaction
+            return;
+          }
+          if (e.oldVersion < 1) {
+            r.result.createObjectStore("docs"); // key = design id, value = JSON string
+            r.result.createObjectStore("entries", { keyPath: "id" });
+            r.result.createObjectStore("meta");
+          }
+          r.result.createObjectStore(MESH);
+          r.result.createObjectStore(SNAPSHOTS, { keyPath: "key" });
+        };
+        r.onsuccess = () => {
+          const db = r.result;
+          db.onversionchange = () => db.close();
+          res(db);
+        };
+        r.onerror = () => { if (fresh) open(2); else res(null); };
+      } catch (e) { res(null); }
+    }
+    // A blocked versioned request queues later opens behind it. Open the
+    // current schema first so older tabs can keep sharing their v1 documents.
+    open();
   });
 }
 const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-const committed = (tx) => new Promise((res) => { tx.oncomplete = () => res(true); tx.onerror = () => res(false); tx.onabort = () => res(false); });
+const committed = (tx, failure = () => false) => new Promise((res) => {
+  let error;
+  tx.oncomplete = () => res(true);
+  tx.onerror = (e) => { error ||= e.target.error; };
+  tx.onabort = () => res(failure(error || tx.error));
+});
+const abort = (tx) => { try { tx.abort(); } catch (e) {} };
+const docOf = (value) => typeof value === "string" ? JSON.parse(value) : value;
+
+function writeMeshBytes(tx, refs, bytes, fail) {
+  if (!refs.size) return;
+  const meshes = tx.objectStore(MESH);
+  for (const id of refs) {
+    const get = meshes.getKey(id);
+    get.onsuccess = () => {
+      if (get.result !== undefined) return;
+      try {
+        if (bytes.has(id)) meshes.put(bytes.get(id), id);
+        else abort(tx); // An existing reference must still have its bytes.
+      } catch (e) { fail(e); }
+    };
+  }
+}
+
+export function putRecoveryRecord(store, record) {
+  const get = store.get(record.key);
+  get.onsuccess = () => {
+    if (get.result?.time > record.time) return;
+    try { store.put(record); } catch (e) { abort(store.transaction); }
+  };
+}
+
+export function deleteRecoveryRecord(store, key, time, older = false) {
+  const get = store.get(key);
+  get.onsuccess = () => {
+    const current = get.result?.time;
+    if (older ? current < time : current === time) store.delete(key);
+  };
+}
+
+const rescueRange = () => IDBKeyRange.bound(RESCUE, RESCUE + "￿");
+
+function markMeshRefs(store, garbage, read, complete, range) {
+  const request = store.openCursor(range);
+  request.onsuccess = () => {
+    const cursor = request.result;
+    if (!cursor || !garbage.size) { complete(); return; }
+    const raw = read(cursor.value);
+    if (typeof raw === "string" && raw.includes('"ref"')) {
+      for (const id of refsOf(raw)) garbage.delete(id);
+    }
+    cursor.continue();
+  };
+}
+
+// The sweep and every reference writer overlap on meshBytes. Read keys instead of
+// payloads, and keep scanning and deletion in one transaction across all roots.
+async function sweepMeshes(db) {
+  const tx = db.transaction([MESH, "docs", "meta", SNAPSHOTS], "readwrite");
+  const done = committed(tx), meshes = tx.objectStore(MESH);
+  const keys = meshes.getAllKeys();
+  keys.onsuccess = () => {
+    const garbage = new Set(keys.result);
+    if (!garbage.size) return;
+    let pending = 3;
+    const complete = () => {
+      if (--pending) return;
+      for (const id of garbage) meshes.delete(id);
+    };
+    markMeshRefs(tx.objectStore("docs"), garbage, (raw) => raw, complete);
+    markMeshRefs(tx.objectStore("meta"), garbage, (r) => r?.doc, complete, rescueRange());
+    markMeshRefs(tx.objectStore(SNAPSHOTS), garbage, (r) => r?.data, complete);
+  };
+  return done;
+}
+
+const embedIn = (tx, doc) => embedMeshDoc(doc, (id) => req(tx.objectStore(MESH).get(id)));
+const noMeshes = new Map();
+const refsOf = (raw) => {
+  try { return meshRefs(JSON.parse(raw) || {}); } catch (e) { return new Set(); }
+};
+function prepareSource(source) {
+  let doc;
+  try { doc = docOf(source); } catch (e) { /* Preserve raw strings for old callers. */ }
+  prepareMeshAssets(doc);
+  return doc;
+}
+function storedSource(source, parsed, split) {
+  if (!parsed || typeof parsed !== "object") return { raw: typeof source === "string" ? source : JSON.stringify(source), bytes: noMeshes, refs: new Set() };
+  const { doc, bytes } = split ? splitMeshDoc(parsed) : { doc: pruneAssets(parsed), bytes: noMeshes };
+  const refs = meshRefs(doc);
+  const hasInlineMesh = !refs.size && Object.values(doc.assets || {}).some((a) => a?.kind === "mesh" && typeof a.data === "string");
+  return { raw: JSON.stringify(doc), bytes, refs, hasInlineMesh };
+}
 
 // A version to keep as a design of its own, named "<name> <suffix>". The id comes from the design's content, so keeping the same
 // content again lands on the same copy (see putCopy). Returns [id, document string, list entry], or null if it cannot be read.
@@ -86,12 +200,17 @@ function putCopy(docs, entries, c) {
     entries.put(c[2]);
   };
 }
-function idbKeep(db, c) {
+async function idbKeep(db, c) {
   try {
-    const tx = db.transaction(["docs", "entries"], "readwrite");
+    const refs = refsOf(c[1]);
+    const tx = db.transaction(refs.size ? ["docs", "entries", MESH] : ["docs", "entries"], "readwrite");
+    const done = committed(tx);
+    writeMeshBytes(tx, refs, noMeshes, () => abort(tx));
     putCopy(tx.objectStore("docs"), tx.objectStore("entries"), c);
-    return committed(tx).then((ok) => { if (ok) tell(c[2].name); return ok; });
-  } catch (e) { return Promise.resolve(false); }
+    const ok = await done;
+    if (ok) tell(c[2].name);
+    return ok;
+  } catch (e) { return false; }
 }
 
 // Notices that edits displaced another tab's version (kept as a copy). Replays at startup can raise one before projects.js listens.
@@ -122,11 +241,18 @@ const baseOf = (b, id) => { b = typeof b === "function" ? b() : b; return b == n
 // The stored copy is read in the SAME transaction: if someone else saved it since (see `displaced`), it is kept first as
 // "<name> <suffix>", so edits made on an older copy never replace a newer one. Both writes commit or neither.
 // `rescue`: { key, raw } a rescue copy in the `meta` store that this write replays; it is deleted in the same transaction if it still holds raw.
-// Only that replay locks `meta`: the closing tab's own rescue write goes to `meta` too and must not queue behind an ordinary save.
+// Only a replay adds `meta` to the write transaction.
 // An ordinary save clears the design's deletion marker once it has committed (a separate small transaction, best effort).
-function idbPut(db, id, docString, entry, base, { suffix = OTHER, own, rescue } = {}) {
+function idbPut(db, id, docString, entry, base, { suffix = OTHER, own, rescue, refs = refsOf(docString), bytes = noMeshes, onMeshChange } = {}) {
   try {
-    const tx = db.transaction(rescue ? ["docs", "entries", "meta"] : ["docs", "entries"], "readwrite");
+    const scopes = ["docs", "entries"];
+    if (rescue) scopes.push("meta");
+    if (refs.size) scopes.push(MESH);
+    const tx = db.transaction(scopes, "readwrite");
+    let error, meshChanged = refs.size > 0;
+    const fail = (e) => { error = e; abort(tx); };
+    const done = committed(tx, (err) => (error || err)?.name === "QuotaExceededError" ? QUOTA : false);
+    writeMeshBytes(tx, refs, bytes, fail);
     const docs = tx.objectStore("docs"), entries = tx.objectStore("entries"), meta = rescue ? tx.objectStore("meta") : null;
     let kept = null;
     const b = baseOf(base, id), d = docs.get(id), e = entries.get(id), r = meta ? meta.get(rescue.key) : null;
@@ -134,19 +260,21 @@ function idbPut(db, id, docString, entry, base, { suffix = OTHER, own, rescue } 
     const go = () => {
       if (--waiting) return;
       try {
+        meshChanged ||= typeof d.result === "string" && d.result.includes('"ref":true');
         const c = displaced(d.result, e.result, entry, docString, b, own) && copyOf(d.result, e.result, suffix);
         if (c) { putCopy(docs, entries, c); kept = c[2].name; }
         docs.put(docString, id); entries.put({ ...entry, id });
         if (meta) { meta.delete(GONE + id); if (JSON.stringify(r.result) === rescue.raw) meta.delete(rescue.key); }
-      } catch (err) { try { tx.abort(); } catch (e2) {} }
+      } catch (err) { fail(err); }
     };
     d.onsuccess = go; e.onsuccess = go; if (r) r.onsuccess = go;
-    return committed(tx).then((ok) => {
-      if (ok) { seen.set(id, entry.updated || 0); clearGone(id, entry.updated || 0); if (!meta) { try { const m = db.transaction("meta", "readwrite").objectStore("meta"), g = m.get(GONE + id); g.onsuccess = () => { if (!(+g.result > (entry.updated || 0))) m.delete(GONE + id); }; } catch (e2) {} } }
-      if (ok && kept && suffix === OTHER) tell(kept);
+    return done.then((ok) => {
+      if (ok === true) { seen.set(id, entry.updated || 0); clearGone(id, entry.updated || 0); if (!meta) { try { const m = db.transaction("meta", "readwrite").objectStore("meta"), g = m.get(GONE + id); g.onsuccess = () => { if (!(+g.result > (entry.updated || 0))) m.delete(GONE + id); }; } catch (e2) {} } }
+      if (ok === true && kept && suffix === OTHER) tell(kept);
+      if (ok === true && meshChanged) onMeshChange?.();
       return ok;
     });
-  } catch (e) { return Promise.resolve(false); }
+  } catch (e) { return Promise.resolve(e?.name === "QuotaExceededError" ? QUOTA : false); }
 }
 
 // If the size, content hash or number of documents of the old localStorage keys differ from what the
@@ -238,7 +366,7 @@ async function applyRescue(db) {
     (validRescue(r) ? jobs : junk).push({ where: "ls", k, raw, r });
   }
   let keys = [];
-  try { keys = await req(db.transaction("meta").objectStore("meta").getAllKeys(IDBKeyRange.bound(RESCUE, RESCUE + "￿"))); } catch (e) {}
+  try { keys = await req(db.transaction("meta").objectStore("meta").getAllKeys(rescueRange())); } catch (e) {}
   for (const k of keys) {
     let r = null;
     try { r = await req(db.transaction("meta").objectStore("meta").get(k)); } catch (e) {}
@@ -249,7 +377,7 @@ async function applyRescue(db) {
     const [cur, ent, gone] = await Promise.all([req(tx.objectStore("docs").get(j.r.id)), req(tx.objectStore("entries").get(j.r.id)), req(tx.objectStore("meta").get(GONE + j.r.id))]);
     const plan = cur == null && deletedSince(j.r, gone, ls.get(GONE + j.r.id)) ? "skip" : replayPlan(j.r, cur, ent); // deleted in another tab since the last edit: the rescue copy must not bring it back (a later edit is kept: an autosave would have)
     if (plan === "write") {
-      if (!await idbPut(db, j.r.id, j.r.doc, { ...j.r.entry, thumb: ent ? ent.thumb : null }, j.r.base, { own: j.r.tab, rescue: j.where === "idb" ? { key: j.k, raw: j.raw } : null })) return; // kept for the next visit
+      if (await idbPut(db, j.r.id, j.r.doc, { ...j.r.entry, thumb: ent ? ent.thumb : null }, j.r.base, { own: j.r.tab, rescue: j.where === "idb" ? { key: j.k, raw: j.raw } : null }) !== true) return; // kept for the next visit
       if (j.where === "idb") continue; // removed in the write's own transaction
     }
     if (plan === "copy") { const c = copyOf(j.r.doc, j.r.entry, OTHER); if (c && !await idbKeep(db, c)) return; }
@@ -284,14 +412,72 @@ const localNow = (id, docString, entry, base, edited) => { if (!rescueWrite(id, 
 
 // guard: after a slow open took over, the first write of each design checks the stored copy against the write's base
 function idbDriver(db, guard) {
+  const split = db.version >= 2;
+  let lastSweep = -Infinity, sweepPending = false, sweeping;
+  const sweep = () => {
+    if (!sweeping) {
+      lastSweep = Date.now();
+      sweeping = sweepMeshes(db).catch(() => {}).finally(() => { sweeping = null; });
+    }
+    return sweeping;
+  };
+  function scheduleSweep() {
+    if (!split || sweepPending) return;
+    sweepPending = true;
+    const idle = () => {
+      const wait = lastSweep + SWEEP_EVERY - Date.now();
+      if (wait > 0) { setTimeout(queue, wait); return; }
+      sweepPending = false;
+      sweep();
+    };
+    const queue = () => {
+      if (typeof requestIdleCallback === "function") requestIdleCallback(idle);
+      else setTimeout(idle, 0);
+    };
+    queue();
+  }
   return {
     kind: "idb",
+    get meshEnabled() { return split; },
     async list() { return (await req(db.transaction("entries").objectStore("entries").getAll())).sort((a, b) => (b.updated || 0) - (a.updated || 0)); },
-    async get(id) { const v = await req(db.transaction("docs").objectStore("docs").get(id)); seen.set(id, v == null ? 0 : stamp(v)); return v == null ? null : v; },
-    async put(id, docString, entry, base) {
-      const ok = await idbPut(db, id, docString, entry, base, { own: TAB, ...(guard && guard.on && !guard.verified.has(id) ? { suffix: BEFORE } : {}) });
-      if (ok && guard) guard.verified.add(id);
-      return ok;
+    async get(id, parsed) {
+      const tx = db.transaction(split ? ["docs", MESH] : "docs"), raw = await req(tx.objectStore("docs").get(id));
+      seen.set(id, raw == null ? 0 : stamp(raw));
+      if (raw == null) return null;
+      if (!parsed && !raw.includes('"ref"')) return raw;
+      let doc;
+      try { doc = JSON.parse(raw); } catch (e) { if (parsed) throw e; return raw; }
+      const embedded = await embedIn(tx, doc);
+      if (parsed) prepareMeshAssets(embedded);
+      return parsed ? embedded : embedded === doc ? raw : JSON.stringify(embedded);
+    },
+    async put(id, source, entry, base, parsed) {
+      const { raw, refs, bytes } = storedSource(source, parsed, split);
+      if (!split && refs.size) return false;
+      const opts = { own: TAB, refs, bytes, onMeshChange: scheduleSweep, ...(guard && guard.on && !guard.verified.has(id) ? { suffix: BEFORE } : {}) };
+      let ok = await idbPut(db, id, raw, entry, base, opts);
+      if (ok === QUOTA && split) {
+        await sweep();
+        ok = await idbPut(db, id, raw, entry, base, opts);
+      }
+      if (ok === true && guard) guard.verified.add(id);
+      return ok === true;
+    },
+    embed(doc) { return embedIn(db.transaction(MESH), doc); },
+    meshSnapshots() { return split ? req(db.transaction(SNAPSHOTS).objectStore(SNAPSHOTS).getAll()) : []; },
+    saveMeshSnapshots(records, refs, bytes) {
+      const tx = db.transaction([MESH, SNAPSHOTS], "readwrite");
+      const done = committed(tx);
+      writeMeshBytes(tx, refs, bytes, () => abort(tx));
+      const store = tx.objectStore(SNAPSHOTS);
+      for (const r of records) putRecoveryRecord(store, r);
+      return done;
+    },
+    delMeshSnapshot(key, time, older) {
+      if (!split) return false;
+      const tx = db.transaction(SNAPSHOTS, "readwrite");
+      deleteRecoveryRecord(tx.objectStore(SNAPSHOTS), key, time, older);
+      return committed(tx);
     },
     async del(id, { marker = true } = {}) { // marker: false when the design was never really there to lose (a discarded load)
       // an old copy must never come back through a merge, and an older build must not list a card with no document
@@ -302,7 +488,9 @@ function idbDriver(db, guard) {
       tx.objectStore("docs").delete(id);
       tx.objectStore("entries").delete(id);
       if (marker) tx.objectStore("meta").put(Date.now(), GONE + id);
-      return committed(tx);
+      const ok = await committed(tx);
+      if (ok) scheduleSweep();
+      return ok;
     },
     async entry(id) { const v = await req(db.transaction("entries").objectStore("entries").get(id)); return v === undefined ? null : v; },
     async getMeta(key) { const v = await req(db.transaction("meta").objectStore("meta").get(key)); return v === undefined ? null : v; },
@@ -313,10 +501,22 @@ function idbDriver(db, guard) {
         return committed(tx);
       } catch (e) { return Promise.resolve(false); }
     },
-    // for the tab closing: the rescue copy goes to localStorage first (it may be full), then the put is queued in the same call, so a page torn down right after still has it in flight
-    putNow(id, docString, entry, base, edited) {
-      rescueWrite(id, docString, entry, base, edited);
-      try { const tx = db.transaction("meta", "readwrite"); tx.objectStore("meta").put(rescueOf(id, docString, entry, base, edited), rescueKey(id)); if (tx.commit) tx.commit(); } catch (e) {}
+    // Queue the rescue record and any mesh writes before the unload handler returns.
+    putNow(id, source, entry, base, edited) {
+      const { raw, refs, bytes, hasInlineMesh } = storedSource(source, docOf(source), split);
+      if (refs.size !== bytes.size) return;
+      if (!refs.size && !hasInlineMesh) rescueWrite(id, raw, entry, base, edited);
+      const tx = db.transaction(refs.size ? [MESH, "meta"] : "meta", "readwrite", { durability: "strict" });
+      try {
+        // Unload may stop request callbacks. Queue the immutable bytes up front
+        // so the browser can commit the entire rescue without page JavaScript.
+        if (bytes.size) {
+          const meshes = tx.objectStore(MESH);
+          for (const [key, value] of bytes) meshes.put(value, key);
+        }
+        tx.objectStore("meta").put(rescueOf(id, raw, entry, base, edited), rescueKey(id));
+        tx.commit?.();
+      } catch (e) { abort(tx); }
     },
   };
 }
@@ -381,9 +581,19 @@ async function localReplay() {
 const localDriver = {
   kind: "local",
   async list() { return readJSON(LS_INDEX, []); },
-  async get(id) { const v = ls.get(LS_DOC + id); seen.set(id, v == null ? 0 : stamp(v)); return v; },
+  async get(id, parsed) {
+    const raw = ls.get(LS_DOC + id);
+    seen.set(id, raw == null ? 0 : stamp(raw));
+    if (!parsed) return raw;
+    const doc = docOf(raw);
+    prepareMeshAssets(doc);
+    return doc;
+  },
   async entry(id) { return readJSON(LS_INDEX, []).find((p) => p.id === id) || null; },
-  put: (id, docString, entry, base) => locked(() => localPut(id, docString, entry, base, TAB)),
+  put(id, source, entry, base, parsed) {
+    const { raw, refs, hasInlineMesh } = storedSource(source, parsed, false);
+    return !hasInlineMesh && !refs.size && locked(() => localPut(id, raw, entry, base, TAB));
+  },
   del: (id, { marker = true } = {}) => locked(() => {
     seen.delete(id);
     ls.del(LS_DOC + id);
@@ -393,7 +603,10 @@ const localDriver = {
   }),
   async getMeta() { return null; },
   async setMeta() { return false; },
-  putNow: localNow,
+  putNow(id, source, entry, base, edited) {
+    const { raw, refs, hasInlineMesh } = storedSource(source, docOf(source), false);
+    if (!hasInlineMesh && !refs.size) localNow(id, raw, entry, base, edited);
+  },
 };
 
 // ---------------------------------------------------------------- the store
@@ -439,11 +652,12 @@ export function openProjectStore() {
   })();
   // every call waits for ready and for the call before it, so un-awaited saves land in order
   let chain = ready;
-  const run = (name, bad, before) => (...args) => {
-    const p = chain.then(() => { if (before) before(...args); return driver[name](...args); }).catch(() => bad);
-    chain = p;
+  const enqueue = (name, args, before) => {
+    const p = chain.then(() => { if (before) before(...args); return driver[name](...args); });
+    chain = p.catch(() => {});
     return p;
   };
+  const run = (name, bad, before) => (...args) => enqueue(name, args, before).catch(() => bad);
   // Slow open: it joins the same chain, so the copy runs between two calls, never inside one. Saves made
   // on localStorage before this point are in the old keys that `merge` reads; saves after it go to IndexedDB.
   ready.then(() => slow && opened).then((db) => {
@@ -456,21 +670,34 @@ export function openProjectStore() {
       for (const f of switched) { try { f(); } catch (e) {} }
     }).catch(() => {});
   });
+  const put = run("put", false);
   return {
     ready,
     get kind() { return driver ? driver.kind : null; },
+    get meshEnabled() { return !!driver?.meshEnabled; },
     onSwitch: (f) => switched.push(f),
     tab: TAB,
     fallbackKept: (id) => preserved.has(id),
     onKept: (f) => { notices.listener = f; for (const n of notices.held.splice(0)) f(n); }, // called with the name of a copy kept because another tab's version was displaced
     list: run("list", []),
     get: run("get", null),
-    put: run("put", false),
+    getDoc: (id) => enqueue("get", [id, true]),
+    put(id, source, entry, base) {
+      return put(id, source, entry, base, prepareSource(source));
+    },
+    embed: run("embed", null),
+    meshSnapshots: run("meshSnapshots", []),
+    async saveMeshSnapshots(records, refs, bytes) {
+      try { return await driver?.saveMeshSnapshots?.(records, refs, bytes) || false; } catch (e) { return false; }
+    },
+    delMeshSnapshot: run("delMeshSnapshot", false),
     del: run("del", false, (id) => { if (slow && driver === localDriver) gone.set(id, stamp(ls.get(LS_DOC + id)) || (readJSON(LS_INDEX, []).find((p) => p.id === id) || {}).updated || 0); }),
     entry: run("entry", null), // the list entry alone (its `rev` goes with the document a tab opens)
     getMeta: run("getMeta", null), // small records kept beside the designs (IndexedDB only; the older storage has no place for them)
     setMeta: run("setMeta", false),
     // for the tab closing: no waiting, no promise
-    putNow: (id, docString, entry, base, edited) => (driver ? driver.putNow : localNow)(id, docString, entry, base, edited),
+    putNow(id, source, entry, base, edited) {
+      try { (driver || localDriver).putNow(id, source, entry, base, edited); } catch (e) {}
+    },
   };
 }
