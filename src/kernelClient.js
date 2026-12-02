@@ -1,7 +1,7 @@
 // Talks to the geometry worker; caches meshes by body key.
 import { diskGet, diskPut, looseKey } from "./meshcache.js";
 import { VERSION as UP_VERSION, BUILD } from "./version.js";
-import { isPlainMesh } from "./meshstore.js"; // jumpstart-3d: plain imports already have a stored asset
+import { hasPendingAssetKey, isPlainMesh, nodeAssets } from "./meshstore.js"; // jumpstart-3d: plain imports already have a stored asset
 // jumpstart-3d: saved meshes belong to one community build (his VERSION stays the same across our builds, while our kernel changes)
 const VERSION = UP_VERSION + "+" + BUILD;
 // jumpstart-3d: a built mesh from a project file or the browser's saved meshes is used only when it has the shape the view draws
@@ -18,7 +18,7 @@ const DISK_MAX = 20 * 1048576;
 const diskSize = (m) => ["vertices", "normals", "triangles", "lines"].reduce((n, k) => n + ((m && m[k] && m[k].byteLength) || 0), 0);
 // bodies that took at least this long to build are remembered in the browser for next time
 const DISK_MS = 1500;
-const cacheBuilt = (it) => it && !isPlainMesh(it.node) && !it.key.includes("@assets:"); // jumpstart-3d: swapped asset keys are local to this scene
+const cacheBuilt = (it) => it && !isPlainMesh(it.node) && !hasPendingAssetKey(it.key);
 // How much work a body is, in "curved tools" (about 20 s each): sweeps, lofts, revolves, pipes and
 // coils in it, and offset faces on free-form surfaces (each one a slow boolean, ~20-30 s).
 const curvedTools = (j) => (j.match(/"t":"(sweep|loft|revolve|pipe|coil)"/g) || []).length + 1.5 * (j.match(/"t":"(BSPLINE_SURFACE|BEZIER_SURFACE|REVOLUTION_SURFACE|OFFSET_SURFACE|OTHER_SURFACE)"/g) || []).length;
@@ -77,7 +77,10 @@ export class KernelClient {
     if (this.slow.worker && this.slow.ready) this.slow.worker.postMessage({ type: "dropasset", id }); // the second engine has the file too
   }
   // jumpstart-3d: a replaced id must not reuse shapes built from its earlier bytes.
-  clearAssetCaches() {
+  clearAssetCaches(replaced) {
+    for (const it of [...(this.inflight || []), ...(this.slow.inflight || [])]) {
+      if ([...nodeAssets(it.node)].some((id) => replaced.has(id))) it.assetChanged = true;
+    }
     if (this.ready) this.worker.postMessage({ type: "clear" });
     if (this.slow.worker && this.slow.ready) this.slow.worker.postMessage({ type: "clear" });
   }
@@ -272,9 +275,13 @@ export class KernelClient {
   }
   // jumpstart-3d: extra fonts. A reply for a key marked stale is not kept; the body goes back in the queue (pumped after the reply).
   dropStale(key, items = this.inflight || []) {
-    if (!this.stale.delete(key)) return false;
     const it = items.find((b) => b.key === key);
-    if (it) this.queue.set(key, it);
+    const stale = this.stale.delete(key);
+    if (!stale && !it?.assetChanged) return false;
+    if (it && (!it.assetChanged || this.needed?.has(key))) {
+      delete it.assetChanged;
+      this.queue.set(key, it);
+    }
     return true;
   }
   // jumpstart-3d: STEP parts (#173). Over 160 results, the oldest ones that no body of the open design needs go. A design of 200 bodies used to lose its first
@@ -305,7 +312,7 @@ export class KernelClient {
         continue;
       }
       // a built shape that came in the opened project file
-      const sd = !it.key.includes("@assets:") && this.seeded.size && this.seeded.get(looseKey(it.key)); // jumpstart-3d: a swapped asset needs a rebuild
+      const sd = !hasPendingAssetKey(it.key) && this.seeded.size && this.seeded.get(looseKey(it.key));
       if (sd) {
         const r = { id: it.id, key: it.key, ok: true, mesh: sd.mesh, fromFile: true };
         this.meshes.set(it.key, r); this.buildMs.set(it.key, sd.ms || 20000);

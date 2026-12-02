@@ -1,5 +1,5 @@
 // jumpstart-3d: project mesh payloads and the portable asset table.
-import { contentId, fromB64, toB64 } from "./meshimport.js";
+import { fromB64, toB64 } from "./meshimport.js";
 
 export function nodeAssets(node, ids = new Set()) {
   if (!node || typeof node !== "object") return ids;
@@ -23,13 +23,14 @@ export function pruneAssets(doc) {
 
 const packed = new WeakMap();
 const isDigest = (key) => /^[0-9a-f]{64}$/.test(key);
+let nextAsset = 0;
 function cachePayload(asset, value, content) {
-  const payload = { data: asset.data, id: contentId(value), value, content };
+  const payload = { data: asset.data, value, content, temporaryKey: ++nextAsset };
   packed.set(asset, payload);
-  if (asset.kind === "mesh" && !content && globalThis.crypto?.subtle) {
+  if (!content && globalThis.crypto?.subtle) {
     payload.pending = crypto.subtle.digest("SHA-256", value).then((hash) => {
       payload.content = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    }).catch(() => {}); // Inline persistence is available even when hashing fails.
+    }).catch(() => {}).finally(() => { payload.pending = null; }); // Inline persistence is available even when hashing fails.
   }
   return payload;
 }
@@ -39,11 +40,37 @@ export function assetPayload(asset) {
 }
 
 export function prepareMeshAssets(doc) {
+  const pending = [];
   for (const asset of Object.values(doc?.assets || {})) {
     if (asset?.kind === "mesh" && typeof asset.data === "string") {
-      try { assetPayload(asset); } catch (e) { /* Keep unreadable inline payloads intact. */ }
+      try {
+        const task = assetPayload(asset).pending;
+        if (task) pending.push(task);
+      } catch (e) { /* Keep unreadable inline payloads intact. */ }
     }
   }
+  return pending;
+}
+
+const ASSET_CONTENT = "@asset-content:", ASSET_PENDING = "@asset-pending:";
+export function assetKeyStart(key) {
+  const at = key.lastIndexOf("}") + 1;
+  return key.startsWith(ASSET_CONTENT, at) || key.startsWith(ASSET_PENDING, at) ? at : -1;
+}
+export const hasPendingAssetKey = (key) => key.startsWith(ASSET_PENDING, assetKeyStart(key));
+export function assetKeySuffix(node, assets) {
+  if (!assets) return "";
+  const keys = [];
+  let temporary = false;
+  for (const id of nodeAssets(node)) {
+    const asset = assets[id];
+    if (asset?.kind === "sculpt") continue;
+    if (typeof asset?.data !== "string") { temporary = true; keys.push("missing"); continue; }
+    const payload = assetPayload(asset);
+    temporary ||= !payload.content;
+    keys.push(payload.content || payload.temporaryKey);
+  }
+  return keys.length ? (temporary ? ASSET_PENDING : ASSET_CONTENT) + keys.join(",") : "";
 }
 
 const meshKey = (id, asset) => asset.content || id;

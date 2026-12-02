@@ -35,7 +35,7 @@ const snap = (v) => v.toArray().map((q) => (Math.abs(q) < 1e-9 ? 0 : +q.toFixed(
 export const baseOf = (app, id) => {
   const b = findBody(store.doc, id);
   if (!b) return null;
-  const r = app.kernel.get(bodyKey(resolveNode(b.node, store.doc)) + (app.kernel.quality > 1 ? "@q" + app.kernel.quality : ""));
+  const r = app.kernel.get(bodyKey(resolveNode(b.node, store.doc), store.doc) + (app.kernel.quality > 1 ? "@q" + app.kernel.quality : ""));
   return r && r.ok ? { body: b, data: r.mesh, m: M4(b.m) } : null;
 };
 

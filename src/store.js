@@ -4,7 +4,7 @@ import { clone, cloneDoc, freezeAssetEntries, uid } from "./util.js"; // jumpsta
 import { resolveSketch, findRegions, resolveRegionRef, regionContains, polyArea } from "./regions.js";
 import { textShapes, textBounds } from "./textgeo.js";
 import { applyParams } from "./params.js"; // jumpstart-3d: parameters
-import { prepareMeshAssets } from "./meshstore.js"; // jumpstart-3d: start hashing when assets enter the document
+import { assetKeySuffix, prepareMeshAssets } from "./meshstore.js"; // jumpstart-3d: start hashing when assets enter the document
 
 // text entities resolved to a spec the kernel and the outline code understand
 export function sketchTexts(sk) {
@@ -425,8 +425,9 @@ function patternFeats(m, before, doc) {
   return (m.feats || []).map((id) => before.find((x) => x.id === id)).filter((f) => f && ["hole", "emboss", "bool"].includes(f.t)).map((f) => (f.t === "bool" ? { ...f, tool: resolveNode(f.tool, doc) } : f));
 }
 
-export function bodyKey(resolved) {
-  return JSON.stringify(resolved, (k, v) => (k === "id" || k === "seq" || k === "name" || k === "color" || k === "exprs" || k === "exprUnits" ? undefined : v)); // jumpstart-3d: parameters
+export function bodyKey(resolved, doc) {
+  return JSON.stringify(resolved, (k, v) => (k === "id" || k === "seq" || k === "name" || k === "color" || k === "exprs" || k === "exprUnits" ? undefined : v))
+    + assetKeySuffix(resolved, doc?.assets);
 }
 
 // ------------------------------------------------------------- timeline

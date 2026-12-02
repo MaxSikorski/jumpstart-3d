@@ -5,6 +5,13 @@ import { contentId, toB64 } from "../src/meshimport.js";
 import { assetPayload, embedMeshDoc, meshRefs, prepareMeshAssets, pruneAssets, splitMeshDoc } from "../src/meshstore.js";
 import { LIMITS, makeLink } from "../src/sharelink.js";
 import { openProjectStore } from "../src/projstore.js";
+import { initRecovery } from "../src/recovery.js";
+import { bridge } from "./bridgenode.mjs";
+
+const { initProjects } = await import("../src/projects.js");
+const { SceneSync } = await import("../src/scene.js");
+const { KernelClient } = await import("../src/kernelClient.js");
+const { looseKey } = await import("../src/meshcache.js");
 
 const payload = Uint8Array.of(21, 8, 34, 5);
 const id = contentId(payload);
@@ -44,17 +51,19 @@ test("pruning preserves sculpt layers on a body retained inside a Combine modifi
 
 // A small request queue for exercising the project driver's transaction scopes,
 // commit/abort handling and conditional writes without a browser dependency.
-async function projectDB(t, { legacy = false, fresh = false } = {}) {
-  const stores = Object.fromEntries(["docs", "entries", "meta", "meshBytes", "meshRecovery"].map((name) => [name, new Map()]));
-  const transactions = [], created = [];
+async function projectDB(t, { legacy = false, fresh = false, openStore = true } = {}) {
+  const stores = Object.fromEntries(["docs", "entries", "meta", "meshBytes", "meshRecovery", "snaps"].map((name) => [name, new Map()]));
+  const transactions = [], created = [], opens = [];
+  let closed = false, upgraded = false, upgradeRequest;
   let tail = Promise.resolve(), failPut;
   const idle = [];
   const db = {
     version: legacy ? 1 : 2,
     createObjectStore(name) { created.push(name); },
-    close() {},
+    close() { closed = true; },
     transaction(names, mode) {
       const scope = [names].flat(), requests = [];
+      if (this.version === 1 && this === db && closed) throw new DOMException("Connection closing", "InvalidStateError");
       const record = { scope, mode, calls: [], commitCalled: false };
       transactions.push(record);
       const tx = {
@@ -69,9 +78,10 @@ async function projectDB(t, { legacy = false, fresh = false } = {}) {
             return req;
           };
           return {
+            transaction: tx,
             get: (key) => queue("get", key, (map) => map.get(key)),
             getKey: (key) => queue("getKey", key, (map) => map.has(key) ? key : undefined),
-            getAllKeys: () => queue("getAllKeys", undefined, (map) => [...map.keys()]),
+            getAllKeys: (range) => queue("getAllKeys", undefined, (map) => [...map.keys()].filter((key) => !range || key >= range[0] && key <= range[1])),
             getAll: () => queue("getAll", undefined, (map) => [...map.values()]),
             put(value, key = value.key ?? value.id) {
               if (failPut?.(name, key)) throw new DOMException("Test quota", "QuotaExceededError");
@@ -106,13 +116,26 @@ async function projectDB(t, { legacy = false, fresh = false } = {}) {
       return tx;
     },
   };
-  t.mock.method(globalThis, "setTimeout", (fn, delay) => delay === 3000 ? 0 : setTimeoutOriginal(fn, delay));
+  t.mock.method(globalThis, "setTimeout", (fn, delay) => [300, 2500, 3000].includes(delay) ? 0 : setTimeoutOriginal(fn, delay));
   t.after(() => { delete globalThis.indexedDB; delete globalThis.IDBKeyRange; delete globalThis.requestIdleCallback; });
   globalThis.requestIdleCallback = (callback) => idle.push(callback);
-  globalThis.indexedDB = { open: (_name, version) => {
-    const request = { result: db };
+  const v2 = { ...db, version: 2 };
+  const finishUpgrade = () => {
+    upgraded = true;
+    upgradeRequest.result = v2;
+    upgradeRequest.onupgradeneeded({ oldVersion: 1 });
+    upgradeRequest.onsuccess();
+  };
+  globalThis.indexedDB = { open: (name, version) => {
+    const request = { result: upgraded ? v2 : db };
     queueMicrotask(() => {
-      if (legacy && version > db.version) request.onblocked();
+      if (name === "jumpstart3d-recovery") { request.onsuccess(); return; }
+      if (legacy && version === 2) {
+        upgradeRequest = request;
+        if (legacy === "unblocked") { db.onversionchange({ newVersion: 2 }); finishUpgrade(); }
+        else if (legacy === "closing") { db.onversionchange({ newVersion: 2 }); request.onblocked?.(); }
+        else request.onblocked?.();
+      }
       else if (fresh) {
         let aborted = false;
         request.transaction = { abort() { aborted = true; } };
@@ -121,19 +144,64 @@ async function projectDB(t, { legacy = false, fresh = false } = {}) {
         else { assert.equal(version, 2); request.onsuccess(); }
       } else request.onsuccess();
     });
+    if (name === "jumpstart3d-projects") opens.push(version);
     return request;
   } };
   globalThis.IDBKeyRange = { bound: (...args) => args };
-  const ps = openProjectStore();
-  assert.equal(await ps.ready, "idb");
+  const ps = openStore ? openProjectStore() : null;
+  if (ps) assert.equal(await ps.ready, "idb");
   transactions.length = 0;
   return {
-    ps, stores, transactions, idle, created,
+    ps, stores, transactions, idle, created, opens, finishUpgrade,
     flushed: () => tail,
     failPut: (predicate) => { failPut = predicate; },
   };
 }
 const setTimeoutOriginal = globalThis.setTimeout;
+const nextTask = () => new Promise((resolve) => setImmediate(resolve));
+
+function storageMemory(t) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const storage = {
+    getItem: (key) => Object.hasOwn(storage, key) ? storage[key] : null,
+    setItem: (key, value) => { storage[key] = String(value); },
+    removeItem: (key) => { delete storage[key]; },
+  };
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
+  t.after(() => Object.defineProperty(globalThis, "localStorage", previous));
+  return storage;
+}
+
+function recoveryDOM(t) {
+  const make = () => ({
+    nodeType: 1, style: {}, children: [], events: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute(key, value) { this[key] = value; },
+    addEventListener(type, f) { this.events[type] = f; },
+    append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node); } },
+    prepend(node) { node.parent = this; this.children.unshift(node); },
+    querySelector(selector) { return selector === "small" ? { textContent: "" } : find(this, (node) => [node.id && "#" + node.id, node.className && "." + node.className].includes(selector)); },
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter((node) => node !== this); },
+    focus() {},
+  });
+  const find = (node, matches) => matches(node) ? node : node.children?.map((child) => find(child, matches)).find(Boolean);
+  const ids = new Map(), body = make(), window = make();
+  t.mock.property(globalThis, "window", window);
+  t.mock.property(globalThis, "document", {
+    ...make(), body,
+    createElement: make, createTextNode: (text) => ({ nodeType: 3, text }),
+    querySelectorAll: () => [],
+    getElementById(id) { if (!ids.has(id)) ids.set(id, make()); return ids.get(id); },
+  });
+  t.mock.method(globalThis, "setInterval", () => 0);
+  return { body, window, find: (condition) => find(body, condition) };
+}
+
+function startProjects() {
+  const { app, store, toasts } = bridge();
+  app.projects = initProjects(app);
+  return { projects: app.projects, recovery: app.recovery, store, toasts };
+}
 
 test("a close queues one mesh and rescue transaction synchronously and saves the edit", async (t) => {
   const db = await projectDB(t);
@@ -216,6 +284,216 @@ test("an older tab holding v1 still allows inline mesh saves and rescue in Index
   await db.flushed();
   assert.deepEqual(JSON.parse([...db.stores.meta.values()].find((r) => r.id === entry.id).doc), doc);
   assert.equal(db.transactions.some(({ scope }) => scope.includes("meshBytes")), false);
+  assert.deepEqual(db.opens, [undefined, 2]);
+});
+
+test("an unblocked v1 database upgrades in the background and splits the next mesh save", async (t) => {
+  const db = await projectDB(t, { legacy: "unblocked" });
+  await hashAssets(doc);
+  assert.deepEqual(db.opens, [undefined, 2]);
+  assert.deepEqual(db.created, ["meshBytes", "meshRecovery"]);
+  assert.equal(db.ps.meshEnabled, true);
+  assert.equal(await db.ps.put("upgraded", doc, { id: "upgraded", updated: 1 }), true);
+  assert.deepEqual([...meshRefs(JSON.parse(db.stores.docs.get("upgraded")))], [sha(payload)]);
+});
+
+test("saves and the close rescue survive the gap between closing v1 and opening v2", async (t) => {
+  const db = await projectDB(t, { legacy: "closing" });
+  await hashAssets(doc);
+  assert.deepEqual(db.opens, [undefined, 2]);
+  const save = (name, updated) => db.ps.put("buffered", { ...doc, name }, { updated });
+  const first = save("first", 1), second = save("second", 2);
+  db.ps.putNow("closed-in-gap", doc, { updated: 3 }, null, 3);
+  await nextTask();
+  assert.equal(db.stores.docs.has("buffered"), false);
+  assert.deepEqual(db.opens, [undefined, 2]);
+  db.finishUpgrade();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(JSON.parse(db.stores.docs.get("buffered")).name, "second");
+  assert(db.stores.meshBytes.has(sha(payload)));
+  assert([...db.stores.meta.values()].some((record) => record?.id === "closed-in-gap"));
+});
+
+test("localStorage saves and replays inline mesh rescue, and rejects ref documents", async (t) => {
+  storageMemory(t);
+  const ps = openProjectStore();
+  assert.equal(await ps.ready, "local");
+  await hashAssets(doc);
+  const entry = { id: "local-mesh", updated: 1 };
+  assert.equal(await ps.put(entry.id, { ...doc, _updated: 1 }, entry), true);
+  assert.equal(await ps.put(entry.id, splitMeshDoc(doc).doc, entry), false);
+  const updated = { ...doc, name: "Closed after editing", _updated: 2 };
+  ps.putNow(entry.id, updated, { ...entry, updated: 2 }, null, 2);
+  const reopened = openProjectStore();
+  assert.equal(await reopened.ready, "local");
+  assert.deepEqual(await reopened.getDoc(entry.id), updated);
+});
+
+test("pagehide enqueues inline and mesh recovery puts before returning and keeps the newest snapshot", async (t) => {
+  const storage = storageMemory(t), dom = recoveryDOM(t);
+  const db = await projectDB(t);
+  storage.setItem("jumpstart3d.autosave", "on");
+  let design = { id: "inline", bodies: [], name: "Inline close" };
+  const recovery = initRecovery({ getDoc: () => design, meshStore: db.ps, meshSaveFailed: assert.fail });
+  await nextTask();
+  dom.window.events.pagehide();
+  assert(db.transactions.some(({ calls }) => calls.some(([store, op]) => store === "snaps" && op === "put")));
+  await hashAssets(doc);
+  design = { ...doc, id: "mesh", name: "Mesh close" };
+  const now = Date.now();
+  dom.window.events.beforeunload();
+  const meshTx = db.transactions.find(({ scope }) => scope.includes("meshRecovery") && scope.includes("meshBytes"));
+  assert.deepEqual(meshTx.calls.map(([store, op]) => [store, op]), [["meshBytes", "put"], ["meshRecovery", "put"]]);
+  await db.flushed();
+  await db.ps.saveMeshSnapshots([{ key: "mesh|latest", docId: "mesh", kind: "latest", time: now - 1, name: "Older" }], new Set(), new Map());
+  assert.equal((await recovery.all()).find((r) => r.key === "mesh|latest").name, "Mesh close autosave v1");
+});
+
+for (const missing of [false, true]) test(`Recover keeps the prompt ${missing ? "when mesh bytes have disappeared" : "through a failed save and its quota sweep"}`, async (t) => {
+  const storage = storageMemory(t), dom = recoveryDOM(t);
+  const db = await projectDB(t, { openStore: false });
+  const { projects, recovery, toasts } = startProjects();
+  await projects.start();
+  await projects._store.ready;
+  storage.setItem("jumpstart3d.autosave", "on");
+  recovery.setEnabled(true);
+  const source = { ...doc, id: "recover", name: "Recover mesh", sketches: [] };
+  await hashAssets(source);
+  const split = splitMeshDoc(source), key = "recover|latest", time = Date.now();
+  assert.equal(await projects._store.saveMeshSnapshots([{ key, docId: source.id, name: source.name, kind: "latest", time, data: JSON.stringify(split.doc) }], meshRefs(split.doc), split.bytes), true);
+  await recovery.check();
+  const recoverButton = dom.find((node) => node.id === "rec-open-recover");
+  assert(recoverButton);
+  if (missing) db.stores.meshBytes.delete(sha(payload));
+  else {
+    db.stores.meshBytes.set("orphan", payload);
+    db.failPut((store) => store === "docs");
+  }
+  await recoverButton.events.click();
+  await nextTask();
+  await projects._store.list();
+  assert(dom.find((node) => node.id === recoverButton.id) === recoverButton, "Recover stays open on failure");
+  assert(db.stores.meshRecovery.has(key));
+  if (missing) assert(toasts.some(([msg]) => /mesh.*missing/i.test(msg)));
+  else {
+    assert(db.stores.meshBytes.has(sha(payload)));
+    assert.equal(db.stores.meshBytes.has("orphan"), false);
+    db.failPut(null);
+    await recoverButton.events.click();
+    await projects._store.list();
+    assert.equal(dom.find((node) => node.id === recoverButton.id), undefined);
+    assert(db.stores.docs.has(source.id));
+    assert.equal(db.stores.meshRecovery.has(key), false);
+  }
+});
+
+test("backup restore waits for pending digests so shared meshes use one payload", async (t) => {
+  const storage = storageMemory(t);
+  recoveryDOM(t);
+  const db = await projectDB(t, { openStore: false });
+  const { projects } = startProjects();
+  const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
+  let release, started;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const digestStarted = new Promise((resolve) => { started = resolve; });
+  t.mock.method(crypto.subtle, "digest", async (...args) => { started(); await gate; return originalDigest(...args); });
+  const designs = ["backup-one", "backup-two"].map((id) => ({ entry: { id, updated: 1 }, doc: { ...doc, id, sketches: [] } }));
+  const restored = projects.restoreBackup({ text: async () => JSON.stringify({ app: "jumpstart-3d", backup: 1, designs }) });
+  await digestStarted;
+  await projects._store.list();
+  const beforeDigest = db.stores.docs.size;
+  release();
+  await restored;
+  assert.equal(beforeDigest, 0);
+  assert.deepEqual([...db.stores.meshBytes.keys()], [sha(payload)]);
+  assert.deepEqual([...db.stores.docs.values()].map((raw) => [...meshRefs(JSON.parse(raw))]), [[sha(payload)], [sha(payload)]]);
+  assert.equal(storage.getItem("workplane.doc.v1.backup-one"), null);
+});
+
+test("the next save converts previously stored inline copies to shared refs after hashing", async (t) => {
+  const db = await projectDB(t);
+  const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  t.mock.method(crypto.subtle, "digest", async (...args) => { await gate; return originalDigest(...args); });
+  const ids = ["inline-first", "inline-second"];
+  for (const id of ids) {
+    assert.equal(await db.ps.put(id, JSON.stringify(doc), { updated: 1 }), true);
+    assert.deepEqual(JSON.parse(db.stores.docs.get(id)), doc);
+  }
+  const designs = await Promise.all(ids.map((id) => db.ps.getDoc(id)));
+  release();
+  await Promise.all(designs.map(hashAssets));
+  for (const [i, id] of ids.entries()) {
+    assert.equal(await db.ps.put(id, designs[i], { updated: 2 }), true);
+    assert.deepEqual([...meshRefs(JSON.parse(db.stores.docs.get(id)))], [sha(payload)]);
+  }
+  assert.deepEqual([...db.stores.meshBytes.keys()], [sha(payload)]);
+});
+
+test("mesh save errors share one toast per design until a save succeeds", async (t) => {
+  storageMemory(t);
+  recoveryDOM(t);
+  const db = await projectDB(t, { openStore: false });
+  const { projects, store, toasts } = startProjects();
+  await projects.start();
+  store.load({ ...doc, id: "toast", sketches: [] });
+  db.failPut((store) => store === "docs");
+  assert.equal(await projects.saveNow(), false);
+  store.update((d) => { d.name = "Edit during quota failure"; });
+  assert.equal(await projects.saveNow(), false);
+  const failures = () => toasts.filter(([msg]) => /Couldn't save the full mesh/.test(msg)).length;
+  assert.equal(failures(), 1);
+  db.failPut(null);
+  assert.equal(await projects.saveNow(), true);
+  db.failPut((store) => store === "docs");
+  assert.equal(await projects.saveNow(), false);
+  assert.equal(failures(), 2);
+});
+
+test("modified mesh build keys distinguish sampled id collisions across scenes and keep equal meshes cacheable", async () => {
+  const a = new Uint8Array(1_000_000).fill(7), b = a.slice();
+  b[1] = 99;
+  const id = contentId(a);
+  assert.equal(contentId(b), id);
+  const design = (bytes) => ({ bodies: [{ id: "b", node: { ...mesh(id), mods: [{ t: "shell", wall: 2 }] } }], assets: { [id]: { ...asset, data: toB64(bytes) } } });
+  const one = design(a), two = design(b), equal = design(a);
+  await Promise.all([hashAssets(one), hashAssets(two), hashAssets(equal)]);
+  const makeScene = () => {
+    const assets = new Map();
+    return {
+      views: new Map(), errors: new Map(), refresh() {}, syncSketches() {}, syncPlanes() {},
+      kernel: {
+        assets, has: () => false, prune() {}, request() {},
+        hasAsset: (id) => assets.has(id), addAsset: (id, kind, bytes) => assets.set(id, { kind, bytes }),
+        dropAsset: (id) => assets.delete(id), clearAssetCaches() {},
+      },
+    };
+  };
+  const first = makeScene();
+  SceneSync.prototype.sync.call(first, one);
+  SceneSync.prototype.sync.call(makeScene(), two);
+  const held = first.kernel.assets.get(id);
+  held.bytes.every = () => assert.fail("hashed meshes don't need a byte comparison");
+  SceneSync.prototype.sync.call(first, equal);
+  assert.notEqual(one.bodies[0]._key, two.bodies[0]._key);
+  assert.equal(one.bodies[0]._key, equal.bodies[0]._key);
+  assert(looseKey(one.bodies[0]._key).includes(sha(a)));
+  const kernel = new KernelClient({});
+  const built = { vertices: new Float32Array(), normals: new Float32Array(), triangles: new Uint32Array(), lines: new Float32Array(), faceGroups: [], edgeGroups: [] };
+  kernel.seed([{ key: one.bodies[0]._key, mesh: built }]);
+  for (const design of [two, equal]) {
+    const { id, node, _key: key } = design.bodies[0];
+    kernel.request([{ id, node, key }]);
+  }
+  assert(kernel.queue.has(two.bodies[0]._key));
+  assert.equal(kernel.get(equal.bodies[0]._key)?.mesh, built);
+  const old = { key: one.bodies[0]._key, node: one.bodies[0].node };
+  kernel.inflight = [old];
+  kernel.needed = new Set([two.bodies[0]._key]);
+  kernel.clearAssetCaches(new Set([id]));
+  assert(kernel.dropStale(old.key));
+  assert.equal(kernel.queue.has(old.key), false);
 });
 
 test("an empty browser starts with the full v2 schema", async (t) => {

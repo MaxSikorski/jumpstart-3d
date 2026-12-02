@@ -60,7 +60,7 @@ export function initTutorials(app) {
       const volume = T.volume(g.id);
       if (!T.hasHole(g) || !Number.isFinite(volume)) return false;
       const cached = (node) => {
-        const key = bodyKey(resolveNode(node, store.doc)) + (app.scene.kernel.quality > 1 ? "@q" + app.scene.kernel.quality : "");
+        const key = bodyKey(resolveNode(node, store.doc), store.doc) + (app.scene.kernel.quality > 1 ? "@q" + app.scene.kernel.quality : "");
         const result = app.scene.kernel.get(key);
         return result?.ok && Number.isFinite(result.mesh?.volume) ? result.mesh : null;
       };

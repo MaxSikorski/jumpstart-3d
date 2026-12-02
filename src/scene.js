@@ -257,36 +257,39 @@ export class SceneSync {
     // imported models' files go to the geometry worker before anything that uses them
     // (sculpt data is only for Chisel; the kernel builds the sculpt's preview mesh)
     // jumpstart-3d: keep worker and view caches in step with a same-id asset replacement.
-    const versions = this.assetVersions ||= new Map(), replaced = new Set();
+    const replaced = new Set(), pending = [];
     for (const [id, a] of Object.entries(doc.assets || {})) {
       if (a.kind === "sculpt") continue;
       const held = this.kernel.assets.get(id);
-      if (held?.sources?.has(a)) continue;
       const payload = assetPayload(a);
-      if (held && (held.kind !== a.kind || !equalBytes(held.bytes, payload.value))) {
+      if (payload.pending) pending.push(payload.pending);
+      if (held?.payload === payload) continue;
+      const same = held?.payload?.content && payload.content
+        ? held.payload.content === payload.content
+        : held && equalBytes(held.bytes, payload.value);
+      if (held && (held.kind !== a.kind || !same)) {
         this.kernel.dropAsset(id);
         replaced.add(id);
       }
-      if (replaced.has(id)) versions.set(id, (versions.get(id) || 0) + 1);
-      else if (a.kind === "mesh" && payload.id !== id && !versions.has(id)) versions.set(id, 1);
       if (!this.kernel.hasAsset(id)) this.kernel.addAsset(id, a.kind, payload.value);
-      (this.kernel.assets.get(id).sources ||= new WeakSet()).add(a);
+      const active = this.kernel.assets.get(id);
+      active.bytes = payload.value;
+      active.payload = payload;
     }
-    if (replaced.size) this.kernel.clearAssetCaches();
+    if (pending.length) {
+      const ready = this.assetHashes = Promise.all(pending);
+      ready.then(() => { if (this.assetHashes === ready && this.doc === doc) this.sync(doc); });
+    } else this.assetHashes = null;
+    if (replaced.size) this.kernel.clearAssetCaches(replaced);
     const want = [];
     const keys = new Set();
     for (const b of doc.bodies) {
       let resolved, key;
       try {
         resolved = resolveNode(b.node, doc);
-        key = bodyKey(resolved) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
-        // jumpstart-3d: a late result for old bytes still has the old key.
-        if (versions.size) {
-          const ids = [...nodeAssets(resolved)], changed = ids.filter((id) => versions.has(id));
-          if (changed.length) key += "@assets:" + changed.map((id) => versions.get(id)).join(",");
-          const view = this.views.get(b.id);
-          if (view && ids.some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
-        }
+        key = bodyKey(resolved, doc) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
+        const view = this.views.get(b.id);
+        if (view && replaced.size && [...nodeAssets(resolved)].some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
       } catch (e) {
         this.errors.set(b.id, "Couldn't read this body's sketch");
         continue;

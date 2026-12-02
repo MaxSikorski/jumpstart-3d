@@ -6,7 +6,7 @@ import { handOff } from "./sendslicer.js"; // jumpstart-3d: send to slicer
 import { ICON } from "./icons.js";
 import { initRecovery } from "./recovery.js";
 import { openProjectStore } from "./projstore.js"; // jumpstart-3d: designs storage
-import { isPlainMesh, meshRefs, pruneAssets } from "./meshstore.js"; // jumpstart-3d: portable asset tables
+import { hasPendingAssetKey, isPlainMesh, meshRefs, prepareMeshAssets, pruneAssets } from "./meshstore.js"; // jumpstart-3d: portable asset tables
 import { initFolder } from "./folder.js"; // jumpstart-3d: copies in a folder
 import { glbBytes } from "./gltf.js"; // jumpstart-3d: glTF export
 import { initRemote } from "./remote.js"; // jumpstart-3d: remote
@@ -34,13 +34,13 @@ export function initProjects(app) {
   let revs = 0;
   // jumpstart-3d: designs storage. Designs and the list live in projstore.js (IndexedDB, or localStorage where that fails);
   // the version counters and the last-open id stay in localStorage because they are read synchronously.
-  const ps = openProjectStore();
+  let saving = 0, started = false, openGate;
+  const startGate = new Promise((r) => { openGate = r; }); // resume the last design before saving or upgrading the connection
+  const ps = openProjectStore({ upgradeAfter: startGate });
   ps.onKept((name) => app.toast(`Saved your edits. Kept "${name}" in Your designs.`)); // jumpstart-3d: another tab's version was displaced by a save; it is kept under this name
   const revOf = async (id) => { try { const e = await ps.entry(id); return (e && e.rev) || undefined; } catch (e) { return undefined; } }; // read before the document: a save in between then shows up as a conflict, never hides one
   const mirror = initFolder({ ps, toast: (m, k) => app.toast(m, k), fileSafe: (t) => fileSafe(t) }); // jumpstart-3d: copies in a folder
   const remote = initRemote({ ps, thumbnail, toast: (m, k) => app.toast(m, k), fileSafe: (t) => fileSafe(t), open: (id) => open(id) }); // jumpstart-3d: remote
-  let saving = 0, started = false, openGate;
-  const startGate = new Promise((r) => { openGate = r; }); // saves wait until start() has loaded the resumed design
   const stateEl = $("savestate");
   const setState = (t) => { stateEl.textContent = t; };
 
@@ -122,12 +122,12 @@ export function initProjects(app) {
   async function saveNow() { return (await save()).local; }
   let failToasted = false; // jumpstart-3d: one error toast for a run of failed autosaves; a Save click (loud) always gets its own
   // jumpstart-3d: offer the failed design's self-contained file even if the user has since switched designs.
-  const failedMeshDocs = new WeakSet();
-  function meshSaveFailed(doc, loud) {
-    if (!loud && failedMeshDocs.has(doc)) return;
-    failedMeshDocs.add(doc);
+  const failedMeshDocs = new Set();
+  function meshSaveFailed(doc) {
+    if (failedMeshDocs.has(doc.id)) return;
+    failedMeshDocs.add(doc.id);
     app.toast("Couldn't save the full mesh in this browser. Download the project file to keep it.", "err",
-      { label: "Download", run: () => downloadProject(doc) });
+      { label: "Download", run: () => downloadProject(store.doc.id === doc.id ? store.doc : doc) });
   }
   async function save(loud) {
     saving++; // jumpstart-3d: designs storage (the whole block up to the remote save)
@@ -146,8 +146,8 @@ export function initProjects(app) {
     } finally { saving--; }
     // jumpstart-3d: account storage cannot stand in for a failed browser mesh save.
     const meshFailed = !updated && Object.values(pruneAssets(doc).assets || {}).some((a) => a?.kind === "mesh");
-    if (meshFailed) meshSaveFailed(doc, loud);
-    if (updated) failedMeshDocs.delete(doc);
+    if (meshFailed) meshSaveFailed(doc);
+    if (updated) failedMeshDocs.delete(doc.id);
     let any = !!updated;
     if (remoteOk) {
       setState("Saving…");
@@ -220,8 +220,14 @@ export function initProjects(app) {
       const { resolveNode, bodyKey } = await import("./store.js");
       const keys = [];
       const q = app.kernel && app.kernel.quality > 1 ? "@q" + app.kernel.quality : ""; // jumpstart-3d: mesh detail (scene.js keys carry it)
-      // jumpstart-3d: embedded meshes carry plain imports, and swapped asset keys only identify this scene's builds.
-      for (const b of doc.bodies || []) { if (isPlainMesh(b.node) || b._key?.includes("@assets:")) continue; try { keys.push(bodyKey(resolveNode(b.node, doc)) + q); } catch (e) {} }
+      // Embedded mesh bytes already carry plain imports. Pending hashes have page-local keys.
+      for (const b of doc.bodies || []) {
+        if (isPlainMesh(b.node)) continue;
+        try {
+          const key = bodyKey(resolveNode(b.node, doc), doc) + q;
+          if (!hasPendingAssetKey(key)) keys.push(key);
+        } catch (e) {}
+      }
       const slow = app.kernel && app.kernel.slowMeshes ? app.kernel.slowMeshes(keys) : [];
       if (slow.length) {
         const items = [];
@@ -257,7 +263,7 @@ export function initProjects(app) {
         // the copy keeps the autosave's name ("… autosave v3") and starts its own saves at v1
         doc.id = uid("d"); doc.name = /\sautosave v\d+$/.test(name || "") ? name : `${doc.name} autosave (${t})`; doc.ver = 0;
       }
-      createNew(doc, doc.mode);
+      return createNew(doc, doc.mode);
     },
     savedCopy: async (id) => { const d = await loadDoc(id); if (!d) return null; delete d._updated; return JSON.stringify(d); },
   });
@@ -368,8 +374,9 @@ export function initProjects(app) {
     app.exitSketch();
     store.load(doc || newDoc("Untitled", mode));
     // jumpstart-3d: embed scratch
-    if (!(app.embed && app.embed.isScratch(store.doc.id))) saveNow();
+    const saved = !(app.embed && app.embed.isScratch(store.doc.id)) && saveNow();
     const b = app.scene.allBox(); app.vp.setView("home", b.isEmpty() ? null : b); // jumpstart-3d: frame shapes already built, like open()
+    return saved;
   }
 
   // ---------------------------------------------------------------- designs modal
@@ -836,6 +843,7 @@ export function initProjects(app) {
       const copy = !!have, id = copy ? uid("d") : entry.id;
       const ent = { ...entry, ...(copy ? { id, name: (entry.name || doc.name || "Untitled") + " (restored)" } : {}), thumb: isSafeThumb(entry.thumb) ? entry.thumb : null }; // jumpstart-3d: reject unsafe backup thumbnails
       const stored = copy ? { ...doc, id, name: ent.name } : doc;
+      if (!full && ps.meshEnabled) await Promise.all(prepareMeshAssets(stored));
       if (full || !await ps.put(id, stored, ent)) { full++; continue; }
       docs.set(id, stored);
       const ver = Math.max(doc.ver || 0, +d.ver || 0, +ls.get(VER_KEY + id) || 0);
