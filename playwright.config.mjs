@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 const base = +(process.env.JS3D_PORT || 8765); // set JS3D_PORT when two checkouts run the tests at once
 const chromiumArgs = ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"]; // WebGL without a GPU, as the author's scripts ran
 
-const MOBILE = /mobile\.spec\.mjs/; // its own project: the phone budget needs a phone profile, a throttled link and a gzip server
+const MOBILE = /(?:mobile|phone-docname)\.spec\.mjs/; // phone profile and gzip server
 // CI shards `npm test` over parallel runners. Two specs run whole in jobs of their own and are left out of the shards:
 // the chat judge (its 8-minute mock clock is shared by both builds, so one runner must hold both) with JS3D_SKIP_CHATJUDGE=1,
 // and the golden exports (the export judge job writes and judges them) with JS3D_SKIP_GOLDEN=1. Only the value 1 counts.
