@@ -274,6 +274,7 @@ async function walk(tut) {
   stats.tutorials++;
   for (let i = 0; i < tut.steps.length; i++) {
     const s = tut.steps[i];
+    await expect(page.locator("#tut-panel h3"), `${tut.id}: step ${i + 1} did not appear`).toHaveText(s.title);
     const head = await page.evaluate(() => ({ no: document.querySelector("#tut-panel .tut-stepno")?.firstChild?.textContent, h3: document.querySelector("#tut-panel h3")?.textContent, how: document.querySelectorAll("#tut-panel .tut-how li").length, icon: !!document.querySelector("#tut-panel .tut-tool-ic svg"), tool: document.querySelector("#tut-panel .tut-tool b")?.textContent }));
     expect(head, `${tut.id}: the panel does not show step ${i + 1} as the data says`).toEqual({ no: `Step ${i + 1} of ${tut.steps.length}`, h3: s.title, how: s.how.length, icon: true, tool: s.tool });
     // what a student does at the standard steps; the data says what they are (the selectors they point at)
@@ -290,7 +291,7 @@ async function walk(tut) {
       await page.click("#btn-save");
       // the app looks at the design every 0.7 s to tick steps off; the check it runs is T.saved(), so ask it directly (waiting for the real tick only in the first tutorial of each mode keeps the run short)
       if (!savedIn.has(once(tut))) { savedIn.add(once(tut)); await expect(page.locator("#tut-panel .tut-step.done"), `${tut.id}: Save did not tick its step`).toBeVisible({ timeout: 5000 }); }
-      else expect(await page.evaluate(() => window.__app.tutorials.T.saved()), `${tut.id}: Save did not make a new version`).toBe(true);
+      else await expect.poll(() => page.evaluate(() => window.__app.tutorials.T.saved()), { message: `${tut.id}: Save did not make a new version`, timeout: 5000 }).toBe(true);
       stats.saved++;
     }
     if (s.show.sel === "#btn-export" && !exportedIn.has(once(tut))) {

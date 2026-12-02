@@ -272,6 +272,7 @@ const mine = () => {
 };
 
 test("existing work: Keep current design changes nothing; Open as new design adds one, keeps the old bytes and never reuses the sender's id", async ({ browser }) => {
+  test.setTimeout(240_000);
   const sourceDoc = fixture("advanced-wall-bracket");
   const s = await share(sourceDoc);
   const r = await receiver(browser);

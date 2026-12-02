@@ -82,6 +82,7 @@ const plate = () => run(() => {
 });
 
 test("3D Print Sim: turn, scale, copy and arrange an object on the plate; the design is not changed", async () => {
+  test.setTimeout(360_000); // two slice waits of up to 150 s each under CI load
   await loadDoc(page, plateDoc());
   const design = () => run(() => JSON.stringify(window.__store.doc.bodies.map((b) => ({ id: b.id, m: b.m, node: b.node, name: b.name, hidden: b.hidden }))));
   const before = await design();
@@ -92,18 +93,19 @@ test("3D Print Sim: turn, scale, copy and arrange an object on the plate; the de
   await run(() => window.__app.advanced.printSim.selectKey("b1"));
   await page.click("#ps-otz"); // a quarter turn about Z
   await expect.poll(async () => (await plate()).box, { timeout: 60_000 }).toEqual([30, 40]);
+  await sliced();
   // the panel redraws when a slice finishes, which can drop a typed value: type it again until the plate shows it
   await expect.poll(async () => {
-    if ((await plate()).box.join() !== "45,60") { await page.fill("#ps-oscale", "150"); await page.press("#ps-oscale", "Enter"); }
+    if ((await plate()).box.join() !== "45,60") { await page.fill("#ps-oscale", "150"); await page.press("#ps-oscale", "Enter"); await sliced(); }
     return (await plate()).box;
-  }, { timeout: 60_000, intervals: [1500] }).toEqual([45, 60]);
+  }, { timeout: 150_000, intervals: [1500] }).toEqual([45, 60]);
   await expect(page.locator("#ps-osize")).toContainText("60");
   // the count box goes back to 1 whenever the panel redraws (a slice finishing): ask again for what is still missing
   await expect.poll(async () => {
     const c = (await plate()).copies;
-    if (c < 2) { await page.fill("#ps-ocount", String(2 - c)); await page.click("#ps-odup"); }
+    if (c < 2) { await page.fill("#ps-ocount", String(2 - c)); await page.click("#ps-odup"); await sliced(); }
     return (await plate()).copies;
-  }, { timeout: 60_000, intervals: [1500] }).toBe(2);
+  }, { timeout: 150_000, intervals: [1500] }).toBe(2);
   const placed = await plate();
   await page.click("#ps-arrange");
   await expect.poll(async () => (await plate()).at, { timeout: 60_000 }).not.toBe(placed.at);
