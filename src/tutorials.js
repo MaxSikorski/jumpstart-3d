@@ -420,7 +420,7 @@ export function initTutorials(app) {
     requestAnimationFrame(() => requestAnimationFrame(dodgeStep));
     const { tut, i } = cur, step = tut.steps[i], n = tut.steps.length;
     // jumpstart-3d: reveal the phone design name before the current step's target is measured
-    document.body.classList.toggle("tut-docname", !!step.show && (!!step.show.name || !!step.show.sel && document.getElementById("docname").matches(step.show.sel)));
+    document.body.classList.toggle("tut-docname", !!(step.show?.sel && document.getElementById("docname")?.matches(step.show.sel)));
     const doneN = cur.done.size, isDone = cur.done.has(i);
     panel.classList.toggle("mini", !!cur.mini);
     // jumpstart-3d: on a phone the small panel sits at the top of the 3D view, clear of the shapes in the middle that the step asks you to tap; Show me may have moved the small panel off its target (cur.dodgeTop); the open panel goes back where it was
