@@ -8,6 +8,7 @@ import {
   LIMITS, ShareError, FASTENER_KINDS, b64urlEncode, b64urlDecode, extractFragment, parseFragment, decodeFragment, readFragment, makeLink, snapshot, validateEnvelope,
 } from "../src/sharelink.js";
 import { inflateRaw } from "../src/inflate.js";
+import { contentId, packMesh, readMeshFile, toB64 } from "../src/meshimport.js";
 
 const dir = new URL("./projects/", import.meta.url);
 const fixture = (name) => { const j = JSON.parse(readFileSync(new URL(name + ".json", dir), "utf8")); return j.doc || j; };
@@ -485,6 +486,34 @@ test("STEP parts (#173): the parts fields make a link and read back unchanged (s
   assert.equal(link.ok, true);
   const read = await readFragment(extractFragment(link.url));
   assert.deepEqual(read.bodies.map((b) => b.node), doc.bodies.map((b) => b.node));
+});
+
+test("a replaced mesh shares its local bottom-centre and validates the three coordinates", async () => {
+  const doc = fixture("beginner-box"), bottom = [4, -7, 9];
+  const bytes = readFileSync(new URL("./fixtures/box-40x30x20mm.stl", import.meta.url));
+  const { mesh } = await readMeshFile(bytes, "box.stl");
+  const packed = packMesh(mesh), asset = contentId(packed);
+  doc.assets = { [asset]: { kind: "mesh", name: "box.stl", data: toB64(packed) } };
+  doc.bodies[0].node = { t: "mesh", asset, bottom, k: 2, mods: [] };
+  const link = await makeLink(doc, BASE);
+  assert.equal(link.ok, true, link.message);
+  assert.deepEqual(await readFragment(extractFragment(link.url)), snapshot(doc));
+  for (const value of [[4, -7], [4, "-7", 9], [4, -7, Infinity]]) {
+    const invalid = structuredClone(doc);
+    invalid.bodies[0].node.bottom = value;
+    throwsShare(() => validateEnvelope(env(invalid)), "damaged", /bottom|not finite/);
+  }
+});
+
+test("a replaced STEP node keeps its first-part flag in a share link", async () => {
+  const doc = fixture("import-step");
+  const node = doc.bodies[0].node;
+  Object.assign(node, { bottom: [0, -5, 4], firstPart: true });
+  const link = await makeLink(doc, BASE);
+  assert.equal(link.ok, true, link.message);
+  assert.deepEqual((await readFragment(extractFragment(link.url))).bodies[0].node, node);
+  node.firstPart = "yes";
+  throwsShare(() => validateEnvelope(env(doc)), "damaged", /first part/);
 });
 
 // J.Siwek 2.8.1.3: the Fasteners dialog keeps its settings on the body (b.fastener), so the dialog can edit the part again

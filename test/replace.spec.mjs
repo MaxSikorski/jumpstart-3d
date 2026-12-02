@@ -1,6 +1,8 @@
 // Replace through the real picker on both builds.
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { packMesh, readMeshFile, toB64 } from "../src/meshimport.js";
 import { boot, body, loadDoc, newDoc, prim, waitIdle, watchErrors } from "./helpers.mjs";
 
 const fixture = name => fileURLToPath(new URL("./fixtures/" + name, import.meta.url));
@@ -102,8 +104,11 @@ test("Simple uses Beginner's Replace button", async () => {
 
 test("a tilted body with an offset local bottom keeps its whole transform", async () => {
   const id = "b_tilt";
-  const offsetBox = prim("box", box.p, [{ id: "f_scale", seq: 2, t: "scale", k: [1, 1, 1], o: [4, -7, 9] }]);
-  await loadDoc(page, newDoc("Tilted replacement", "advanced", { seq: 2, bodies: [body(id, "Tilted box", offsetBox)] }));
+  const name = "box-40x30x20mm.stl", asset = "offsetBox";
+  const { mesh } = await readMeshFile(readFileSync(fixture(name)), name);
+  const assets = { [asset]: { kind: "mesh", name, data: toB64(packMesh(mesh)) } };
+  const offsetBox = { t: "mesh", asset, keepPos: true, mods: [] };
+  await loadDoc(page, newDoc("Tilted replacement", "advanced", { seq: 1, assets, bodies: [body(id, "Tilted box", offsetBox)] }));
   await page.evaluate(id => {
     window.JS3D.rotate(id, [1, 2, 3], 39, { about: [0, 0, 0] });
     window.JS3D.move(id, [29, -13, 7]);
@@ -113,6 +118,7 @@ test("a tilted body with an offset local bottom keeps its whole transform", asyn
   const before = await snapshot(id);
   expect(distance(before.bottom, before.body.m.slice(12, 15))).toBeGreaterThan(5);
   await pick("advanced", cylinder);
+  await expect.poll(() => page.evaluate(id => window.JS3D.get(id).node.asset, id)).not.toBe(asset);
   await waitForSwap(id);
   const after = await snapshot(id);
   expect(after.body.m).toEqual(before.body.m);
@@ -187,4 +193,68 @@ test("multipart STEP uses one part and reports the skipped part", async () => {
   await waitForSwap(id, "step");
   await expect(page.locator("#toasts .toast", { hasText: "skipped 1 other part" })).toBeVisible();
   expect(distance((await snapshot(id)).size, [10, 10, 10])).toBeLessThanOrEqual(0.05);
+});
+
+test("a replaced Gear has the Mesh type and Edit explains the imported model", async () => {
+  await loadDoc(page, newDoc("Replace a Gear", "advanced"));
+  const id = await page.evaluate(() => {
+    const { id } = window.JS3D.gearSet({ type: "pair", teeth: 12, teeth2: 16, joints: false });
+    window.JS3D.select(id);
+    return id;
+  });
+  await waitIdle(page);
+  expect((await snapshot(id)).body.gear).toBeTruthy();
+  await pick("advanced", cylinder);
+  await waitForSwap(id);
+  const props = page.locator("#browser .props");
+  await expect(props.locator("dt:has-text('Type') + dd")).toHaveText("Mesh");
+  expect((await snapshot(id)).body.gear).toBeUndefined();
+  await props.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.locator("#toasts .toast", { hasText: "This is an imported model" })).toBeVisible();
+  await expect(page.locator("#cmd")).toBeHidden();
+});
+
+test("a unitless multipart OBJ can be cancelled and retried in inches", async () => {
+  const id = "b_replace_units";
+  const name = "tiny-parts.obj";
+  const obj = readFileSync(fixture("tinkercad/two-objects.obj"), "utf8");
+  const buffer = Buffer.from(obj.replace(/^v (.+)$/gm, (_, coords) => "v " + coords.split(" ").map(v => Number(v) / 10).join(" ")));
+  const small = { name, mimeType: "model/obj", buffer };
+  await loadDoc(page, newDoc("Replace with file units", "advanced", { seq: 1, bodies: [body(id, "Box", box)] }));
+  await page.evaluate(id => window.JS3D.select(id), id);
+  const before = await snapshot(id);
+  const dialog = page.locator("#cmd");
+  await pick("advanced", small);
+  await expect(dialog.getByRole("heading", { name: "Replace from OBJ" })).toBeVisible();
+  await dialog.locator("footer").getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  expect(await snapshot(id)).toEqual(before);
+  expect(await page.evaluate(() => window.JS3D.selection())).toEqual([id]);
+  expect(await page.evaluate(() => window.__store.undoStack.length)).toBe(0);
+
+  await pick("advanced", small);
+  await dialog.locator("#imp-unit").getByRole("button", { name: "inches" }).click();
+  await dialog.getByRole("button", { name: "OK", exact: true }).click();
+  await waitForSwap(id);
+  const after = await snapshot(id);
+  expect(after.body.node.k).toBe(25.4);
+  expect(distance(after.size, [50.8, 50.8, 50.8])).toBeLessThanOrEqual(0.05);
+  expect(distance(after.bottom, before.bottom)).toBeLessThanOrEqual(0.05);
+  await expect(page.locator("#toasts .toast", { hasText: "skipped 1 other part" })).toBeVisible();
+});
+
+test("the units toast for multipart OBJ rescales around the preserved bottom", async () => {
+  const id = "b_replace_toast";
+  await loadDoc(page, newDoc("Replace and switch units", "advanced", { seq: 1, bodies: [body(id, "Box", box)] }));
+  await page.evaluate(id => window.JS3D.select(id), id);
+  const before = await snapshot(id);
+  await pick("advanced", fixture("tinkercad/two-objects.obj"));
+  await waitForSwap(id);
+  const toast = page.locator("#toasts .imp-toast", { hasText: "Replaced from two-objects.obj" });
+  await toast.locator('button[data-unit="cm"]').click();
+  await waitIdle(page);
+  const after = await snapshot(id);
+  expect(after.body.node.k).toBe(10);
+  expect(distance(after.size, [200, 200, 200])).toBeLessThanOrEqual(0.05);
+  expect(distance(after.bottom, before.bottom)).toBeLessThanOrEqual(0.05);
 });

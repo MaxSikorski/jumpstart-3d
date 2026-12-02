@@ -46,7 +46,7 @@ import { initHolePattern } from "./holepattern.js"; // jumpstart-3d: hole patter
 import { initFillOpenings } from "./fillopenings.js"; // jumpstart-3d: fill openings
 import { fitShape, keepsRoundBounds } from "./shapefit.js"; // jumpstart-3d: make editable
 // jumpstart-3d: Replace
-import { REPLACE_MODELS, readReplacement, usesBodyFaces } from "./replacebody.js";
+import { REPLACE_MODELS, readReplacement, replacementAssetId, replaceBodyNode } from "./replacebody.js";
 import { bottomCentre } from "./bodyplacement.js";
 import { initFaceBox } from "./facebox.js"; // jumpstart-3d: box on face
 import { initGears } from "./gears.js"; // jumpstart-3d: gears
@@ -9195,10 +9195,11 @@ export function initAdvanced(app) {
   let shapeFits = new WeakMap();
   // jumpstart-3d: Replace and Make editable share the surface styling checks.
   const hasFacePaint = b => b.appearance?.faces?.length || Object.hasOwn(store.doc.printPaint?.faces ?? {}, b.id);
+  const hasPrintOverride = b => (store.doc.printPaint?.of?.[b.id] ?? 0) !== 0;
   const fitBlockers = [
     b => b.codeCad || b.sculpt || b.turned,
     b => b.textures?.length || hasFacePaint(b),
-    b => (store.doc.printPaint?.of?.[b.id] ?? 0) !== 0,
+    hasPrintOverride,
   ];
   store.on((kind) => {
     if (kind === "load") shapeFits = new WeakMap();
@@ -9287,15 +9288,31 @@ export function initAdvanced(app) {
   // jumpstart-3d: Replace stages the file and its geometry before the single undoable swap.
   async function replaceBody(id, file) {
     const revision = store.revision, mode = app.mode;
+    const printPaintOf = () => {
+      const paint = store.doc.printPaint;
+      return JSON.stringify([paint?.of?.[id] ?? 0, paint?.faces?.[id]]);
+    };
+    const printPaint = printPaintOf();
     const check = () => {
+      // Group children live inside the group node and have no standalone body to replace.
       const b = findBody(store.doc, id);
-      if (store.revision !== revision || app.mode !== mode || !b) throw new Error("The design changed while opening the replacement. Try Replace again.");
+      if (store.revision !== revision || app.mode !== mode || !b || printPaintOf() !== printPaint) throw new Error("The design changed while opening the replacement. Try Replace again.");
       if (b.locked) throw new Error("This body is locked. Unlock it to replace it.");
       if (app.simLock || store.view !== store.doc || app.command || sketcher.active) throw new Error("Return to the finished design to replace this body.");
+      if (b.node.t === "group") throw new Error("This body is a group. Ungroup it first.");
+      const first = b.node.mods?.[0];
+      if (first) {
+        const label = timeline({ bodies: [b], sketches: [] }).find(item => item.mod && item.mod === first.id)?.label || first.t;
+        throw new Error(`Remove its features first. First feature: ${label}.`);
+      }
+      if (Object.keys(b.node.exprs || {}).length) throw new Error("Remove its size expressions before replacing this body.");
+      if (Object.keys(b.codeCad?.bindings || {}).length) throw new Error("Remove its parameter bindings before replacing this body.");
       if (b.textures?.length || hasFacePaint(b)) throw new Error("Remove this body's face paint or textures before replacing it.");
-      if (b.node.mods?.some(usesBodyFaces) || store.doc.sketches.some(sk => sketchOnBody(sk, id))) {
+      if (hasPrintOverride(b)) throw new Error("Remove this body's print paint before replacing it.");
+      if (store.doc.sketches.some(sk => sketchOnBody(sk, id))) {
         throw new Error("A later feature uses this body's faces or edges. Remove that feature before replacing it.");
       }
+      return b;
     };
     try {
       check();
@@ -9308,13 +9325,18 @@ export function initAdvanced(app) {
       if (importBusy()) throw new Error("Still opening the last file. Choose it again in a moment.");
       return await holdImport(async () => {
         check();
-        const { kind, bytes, mesh, info, multipartObj, ntOrig, parts } = await readReplacement(file);
-        check();
-        const atOnce = !mesh || multipartObj || importsAtOnce(mesh, info);
+        const { kind, bytes, mesh, info, ntOrig, parts } = await readReplacement(file);
+        const { hole } = check();
+        const needsClosed = !!mesh && hole;
+        const closedMessage = "A hole needs a closed mesh. Repair the file before replacing this body.";
+        if (needsClosed && (info.report.open || info.report.nonManifold)) throw new Error(closedMessage);
+        const atOnce = !mesh || importsAtOnce(mesh, info);
         const k = atOnce ? 1 : await new Promise(resolve => importStlCmd(mesh, null, file.name, ntOrig, info, resolve));
         if (k === null) return;
         check();
-        const packed = bytes || packMesh(mesh), asset = contentId(packed);
+        const packed = bytes || packMesh(mesh), data = toB64(packed);
+        const asset = await replacementAssetId(packed, data, store.doc.assets, app.kernel.assets);
+        check();
         const node = { t: kind, asset, bottom, ...(k !== 1 ? { k } : {}), ...(kind === "step" ? { firstPart: true } : {}), mods: [] };
         const staged = !app.kernel.hasAsset(asset);
         if (staged) app.kernel.addAsset(asset, kind, packed);
@@ -9323,17 +9345,18 @@ export function initAdvanced(app) {
           result = await app.kernel.probe({ id, key: "inspect:" + uid("replace"), node });
           check();
           if (!result.ok) throw new Error(result.error || "Couldn't build the replacement.");
+          if (needsClosed && (!result.mesh.solidCount || result.mesh.hasNonSolidFaces)) throw new Error(closedMessage);
           store.update(doc => {
             doc.assets ||= {};
-            doc.assets[asset] ||= { kind, name: file.name, data: toB64(packed) };
-            findBody(doc, id).node = node;
+            doc.assets[asset] ||= { kind, name: file.name, data };
+            replaceBodyNode(doc, findBody(doc, id), node);
           }, "Replace body");
         } finally {
           if (staged && !store.doc.assets?.[asset]) app.kernel.dropAsset(asset);
         }
         const skipped = (parts ?? result.mesh.stepParts ?? 1) - 1;
         if (skipped > 0) app.toast(`Used the first part and skipped ${skipped} other part${skipped === 1 ? "" : "s"}.`);
-        if (mesh && atOnce && !multipartObj) showImportToast({ app, bodyId: id, fileName: file.name, mesh, ntOrig, info, replacement: true });
+        if (mesh && atOnce) showImportToast({ app, bodyId: id, fileName: file.name, mesh, ntOrig, info, replacement: true });
       });
     } catch (e) { app.toast(e.message || "Couldn't replace this body.", "err"); }
   }
@@ -10143,7 +10166,7 @@ export function initAdvanced(app) {
       const box = scene.bodyTightBox(b.id);
       const size = box ? box.getSize(new THREE.Vector3()) : null;
       const dl = el("dl", {},
-        el("dt", {}, "Type"), el("dd", { style: { fontFamily: "var(--f-ui)" } }, b.node.t === "prim" ? primName(b.node.kind) : b.node.t === "group" ? "Combined" : b.node.t === "extrude" ? "Extrusion" : b.node.t === "revolve" ? "Revolution" : b.node.t === "mesh" ? (b.turned ? "Turned part (mesh)" : /^Chip carving/.test(b.name) ? "Chip carving (mesh)" : b.sculpt ? "Sculpt (mesh)" : "Mesh") : b.node.t === "step" ? "STEP solid" : ({ sweep: "Sweep", pipe: "Pipe", coil: "Coil", loft: "Loft", mirror: "Mirror" }[b.node.t] || "Solid")),
+        el("dt", {}, "Type"), el("dd", { style: { fontFamily: "var(--f-ui)" } }, b.node.t === "prim" ? primName(b.node.kind) : b.node.t === "group" ? "Combined" : b.node.t === "extrude" ? "Extrusion" : b.node.t === "revolve" ? "Revolution" : b.node.t === "mesh" ? (b.turned ? "Turned part (mesh)" : b.node.keepPos && /^Chip carving/.test(b.name) ? "Chip carving (mesh)" : b.sculpt ? "Sculpt (mesh)" : "Mesh") : b.node.t === "step" ? "STEP solid" : ({ sweep: "Sweep", pipe: "Pipe", coil: "Coil", loft: "Loft", mirror: "Mirror" }[b.node.t] || "Solid")),
         el("dt", {}, "Size"), el("dd", {}, size ? `${showLen(size.x, 1)} × ${showLen(size.y, 1)} × ${showLen(size.z, 1)} ${getUnit()}` : "–"),
         el("dt", {}, "Volume"), el("dd", {}, v && v.data && v.data.volume != null ? fmt(v.data.volume / 1000, 3) + " cm³" : "–"),
         el("dt", {}, "Features"), el("dd", {}, String((b.node.mods || []).length)));

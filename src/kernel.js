@@ -5536,20 +5536,15 @@ function buildStepAsset(node) {
   } finally { ex.delete(); }
   stepSolids.set(node.asset, solids.length); // jumpstart-3d: STEP parts (#173)
   if (solids.length === 1) { shape.delete(); shape = solids[0]; }
-  // jumpstart-3d: Replace takes the same first solid that Insert would number part 1.
-  else if (node.firstPart && solids.length > 1) {
-    let first = solids[0], best = pieceKey(first);
-    for (const solid of solids.slice(1)) {
-      const key = pieceKey(solid);
-      if (compareKeys(key, best) < 0) { first = solid; best = key; }
-    }
+  else if (solids.length > 1 && (node.parts || node.firstPart)) {
     shape.delete();
-    solids.forEach(solid => { if (solid !== first) solid.delete(); });
-    shape = first;
+    shape = R.makeCompound(solids); // STEP parts (#173): the solids stay apart in a compound
+    solids.forEach(solid => solid.delete());
   }
-  else if (solids.length > 1 && node.parts) { shape.delete(); { const parts = R.makeCompound(solids); solids.forEach((x) => x.delete()); shape = parts; } } // jumpstart-3d: STEP parts (#173). one body per part: the solids stay apart in a compound
   else if (solids.length > 1) { shape.delete(); shape = fuseSolids(solids); } // jumpstart-3d: was the one-after-another fuse loop, now the fallback in fuseSolids
   if ((node.k || 1) !== 1) shape = scaleShape(shape, [node.k, node.k, node.k], [0, 0, 0]);
+  // Insert orders the scaled, centered assembly. Replace then places the chosen solid at its own anchor.
+  if (node.firstPart && solids.length > 1) shape = importPart(placeImported(shape, {}), { piece: 0, count: solids.length }, node);
   return shape;
 }
 // imported models sit centered on the origin, resting on the workplane

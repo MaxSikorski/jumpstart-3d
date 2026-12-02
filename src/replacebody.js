@@ -1,5 +1,6 @@
 // Read replacement geometry with the same parsers and triangle limit as Insert.
-import { CAD_TRIANGLE_TARGET, readMeshFile, repairMesh, simplify } from "./meshimport.js";
+import { CAD_TRIANGLE_TARGET, contentId, readMeshFile, repairMesh, simplify } from "./meshimport.js";
+import { readLayerscape } from "./lsimport.js";
 import { objParts } from "./partsimport.js";
 
 export const REPLACE_MODELS = ".stl,.obj,.3mf,.step,.stp,model/stl,model/obj,model/3mf,application/sla";
@@ -11,18 +12,50 @@ export async function readReplacement(file) {
   if (ext === "step" || ext === "stp") return { kind: "step", bytes };
 
   const obj = ext === "obj" ? objParts(bytes) : [];
-  const multipartObj = obj.length > 1;
-  const info = multipartObj
-    ? { ...repairMesh(obj[0].pos), format: "OBJ", unitFromFile: null, parts: obj.length }
-    : await readMeshFile(bytes, file.name, { firstPart: true });
+  const kit = ext === "3mf" ? await readLayerscape(bytes) : null;
+  let info;
+  if (obj.length > 1) info = { ...repairMesh(obj[0].pos), format: "OBJ", unitFromFile: null, parts: obj.length };
+  else if (kit) info = { ...repairMesh(kit.parts[0].pos), format: "3MF", unitFromFile: "millimeter", parts: kit.parts.length };
+  else info = await readMeshFile(bytes, file.name, { firstPart: true });
   const ntOrig = info.mesh.I.length / 3;
   if (!ntOrig) throw new Error("This file has no usable triangles in its first part.");
   const { mesh, err } = ntOrig > CAD_TRIANGLE_TARGET ? simplify(info.mesh, CAD_TRIANGLE_TARGET) : { mesh: info.mesh, err: 0 };
-  return { kind: "mesh", mesh, info: { format: info.format, unitFromFile: info.unitFromFile, report: info.report, err }, parts: info.parts, multipartObj, ntOrig };
+  return { kind: "mesh", mesh, info: { format: info.format, unitFromFile: info.unitFromFile, report: info.report, err }, parts: info.parts, ntOrig };
 }
 
-// These features store picks on the result of the preceding step.
-const faceFeatures = new Set(["fillet", "chamfer", "hole", "smartremove", "thread", "emboss", "facepat", "wrap", "route", "splitface", "fillopen"]);
-export function usesBodyFaces(mod) {
-  return faceFeatures.has(mod.t) || !!mod.faces?.length || mod.src === "keyhole" || mod.src === "rib";
+export async function replacementAssetId(bytes, data, assets, cachedAssets) {
+  // The sampled ID can miss a byte change. The worker can also retain an asset from another design.
+  const conflicts = id => {
+    const saved = assets?.[id], cached = cachedAssets.get(id)?.bytes;
+    return (saved && saved.data !== data) ||
+      (cached && (cached.length !== bytes.length || !cached.every((v, i) => v === bytes[i])));
+  };
+  const base = contentId(bytes);
+  if (!conflicts(base)) return base;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const suffix = Array.from(digest.subarray(0, 6), b => b.toString(16).padStart(2, "0")).join("");
+  const id = `${base}-${suffix}`;
+  if (conflicts(id)) throw new Error("The replacement conflicts with an existing asset.");
+  return id;
+}
+
+const ownerOfPart = { gearPart: "gear", jigPart: "jig", binPart: "bin", binLid: "bin", hingePart: "hinge" };
+const origins = ["gear", "jig", "fastener", "bin", "hinge", "sculpt", "codeCad", "turned", ...Object.keys(ownerOfPart)];
+export function replaceBodyNode(doc, body, node) {
+  // Disconnect both ends so editing the old generator cannot overwrite the replacement.
+  for (const [part, origin] of Object.entries(ownerOfPart)) {
+    if (body[origin]) {
+      for (const b of doc.bodies) if (b[part] === body.id) delete b[part];
+    }
+    const owner = body[part] && doc.bodies.find(b => b.id === body[part])?.[origin];
+    if (!owner) continue;
+    for (const [key, id] of Object.entries(owner.ids || {})) {
+      if (id !== body.id) continue;
+      delete owner.ids[key];
+      if (owner.jids) delete owner.jids[key];
+    }
+    for (const key of ["lidId", "bId", "pinId"]) if (owner[key] === body.id) delete owner[key];
+  }
+  body.node = node;
+  for (const key of origins) delete body[key];
 }
