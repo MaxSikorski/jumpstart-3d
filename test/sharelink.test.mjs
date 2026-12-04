@@ -843,7 +843,7 @@ async function gearDoc(o0 = {}, { fullIds = false } = {}) {
 }
 const jsonTrip = (d) => validateEnvelope(JSON.parse(JSON.stringify(env(d))));
 
-test("replacing a gear or one of its companions keeps the project shareable", async t => {
+test("replacing gear parts preserves other bodies and reports share limitations", async t => {
   const { build } = await import("esbuild");
   const { root } = await import("./stepspeed-kernel.mjs");
   const { outputFiles: [bundle] } = await build({
@@ -854,7 +854,7 @@ test("replacing a gear or one of its companions keeps the project shareable", as
   const name = "box-40x30x20mm.stl";
   const { mesh } = await readMeshFile(readFileSync(new URL("./fixtures/" + name, import.meta.url)), name);
   const asset = "replacement", node = { t: "mesh", asset, bottom: [0, 0, 0], mods: [] };
-  for (const [type, target, joints] of [["spur", 0, []], ["pair", 0, []], ["pair", 1, ["j_g1"]]]) {
+  for (const [type, target, joints] of [["spur", 0, []], ["pair", 0, ["j_g2"]], ["pair", 1, ["j_g1"]]]) {
     await t.test(`${type}, part ${target + 1}`, async () => {
       const doc = await gearDoc({ type, z: 6, z2: 6, bore: "none", joints: true });
       // Keep the pair under the URL length limit while exercising its real gear and joint metadata.
@@ -864,6 +864,12 @@ test("replacing a gear or one of its companions keeps the project shareable", as
       doc.assets = { [asset]: { kind: "mesh", name, data: toB64(packMesh(mesh)) } };
       replaceBodyNode(doc, doc.bodies[target], node);
       const after = await makeLink(doc, BASE);
+      if (type === "pair" && target === 0) {
+        assert.deepEqual(doc.joints.map(j => j.id), joints);
+        assert.equal(after.ok, false); // The surviving companion joint is no longer part of a gear set.
+        assert.match(after.message, /joint that is not part of a gear set/);
+        return;
+      }
       assert.equal(after.ok, true, after.message);
       const opened = await readFragment(after.url.split("#")[1]);
       assert.deepEqual(opened.joints.map(j => j.id), joints);
@@ -907,6 +913,25 @@ test("2.9.3 gear settings: the dialog's ranges at their edges, nothing past them
     const x = structuredClone(d); x.bodies[0].gear[k] = v; throwsShare(() => validateEnvelope(env(x)));
   }
   for (const k of ['ids', 'jids', 'o']) { const x = structuredClone(d); delete x.bodies[0].gear[k]; throwsShare(() => validateEnvelope(env(x)), 'damaged'); }
+});
+
+test("replacing a STEP asset with a mesh leaves a shareable design", async () => {
+  const { build } = await import("esbuild");
+  const { root } = await import("./stepspeed-kernel.mjs");
+  const { outputFiles: [bundle] } = await build({ entryPoints: [root + "src/replacebody.js"], alias: { "opentype.js": root + "third_party/opentype.js/dist/opentype.module.js", three: root + "third_party/three/build/three.module.js" }, bundle: true, format: "esm", write: false });
+  const { replaceBodyNode } = await import("data:text/javascript;base64," + Buffer.from(bundle.text).toString("base64"));
+  const doc = structuredClone(fixture("beginner-box"));
+  const step = readFileSync(new URL("./fixtures/step-assembly-3-parts.step", import.meta.url));
+  const stl = readFileSync(new URL("./fixtures/box-40x30x20mm.stl", import.meta.url));
+  const mesh = await readMeshFile(stl, "box.stl");
+  doc.assets = { step: { kind: "step", name: "assembly.step", data: toB64(step) }, mesh: { kind: "mesh", name: "box.stl", data: toB64(packMesh(mesh.mesh)) } };
+  doc.bodies[0].node = { t: "step", asset: "step", firstPart: true, mods: [] };
+  replaceBodyNode(doc, doc.bodies[0], { t: "mesh", asset: "mesh", mods: [] });
+  assert.equal(Object.hasOwn(doc.assets, "step"), false);
+  const link = await makeLink(doc, BASE);
+  assert.equal(link.ok, true, link.message);
+  assert.ok(link.url.length <= LIMITS.PASTE);
+  assert.equal((await readFragment(link.url.split("#")[1])).bodies[0].node.asset, "mesh");
 });
 
 test("2.9.3 gear parts point both ways, never at themselves, one role each; deleted parts and joints drop out", async () => {

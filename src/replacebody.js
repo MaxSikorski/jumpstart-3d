@@ -45,8 +45,7 @@ const origins = ["gear", "jig", "fastener", "bin", "hinge", "sculpt", "codeCad",
 export function replaceBodyNode(doc, body, node) {
   const removedJoints = new Set();
   if (origins.some(key => body[key])) {
-    const owned = new Set(Object.values(body.gear?.jids || {}));
-    for (const joint of doc.joints || []) if (joint.body === body.id || owned.has(joint.id)) removedJoints.add(joint.id);
+    for (const joint of doc.joints || []) if (joint.body === body.id) removedJoints.add(joint.id);
     if (removedJoints.size) {
       doc.joints = doc.joints.filter(joint => !removedJoints.has(joint.id));
       for (const joint of doc.joints) if (removedJoints.has(joint.link?.to)) delete joint.link;
@@ -67,7 +66,10 @@ export function replaceBodyNode(doc, body, node) {
     for (const [key, id] of Object.entries(owner.jids || {})) if (removedJoints.has(id)) delete owner.jids[key];
     for (const key of ["lidId", "bId", "pinId"]) if (owner[key] === body.id) delete owner[key];
   }
+  const oldAsset = body.node.asset;
   body.node = node;
+  const usesAsset = value => value && typeof value === "object" && (value.asset === oldAsset || Object.values(value).some(usesAsset));
+  if (oldAsset && oldAsset !== node.asset && !doc.bodies.some(b => usesAsset(b.node))) delete doc.assets?.[oldAsset];
   for (const key of origins) delete body[key];
   return removedJoints.size;
 }

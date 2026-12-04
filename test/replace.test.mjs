@@ -116,11 +116,34 @@ test("Replace removes a generator's motion joints in the same undo step and repo
   store.doc.bodies.push(mate);
   const before = store.doc;
   await run(file("box-40x30x20mm.stl"));
-  assert.deepEqual(store.doc.joints, [unrelated]);
-  assert.ok(toasts.some(({ message }) => /removed 2 motion joints/i.test(message)));
+  assert.deepEqual(store.doc.joints, [{ id: "follower", body: "mate" }, unrelated]);
+  assert.ok(toasts.some(({ message }) => /removed 1 motion joint/i.test(message)));
   assert.equal(store.undoStack.length, 1);
   store.undo();
   assert.equal(store.doc, before);
+});
+
+test("replacing a duplicated gear preserves the original joint", async () => {
+  const gear = { ids: { g1: "original" }, jids: { g1: "driver" } };
+  const joints = [{ id: "driver", body: "original" }];
+  const { run } = appFixture({ body: { gear }, fields: { joints } });
+  store.doc.bodies.push({ id: "original", node: structuredClone(box), gear: structuredClone(gear) });
+  await run(file("box-40x30x20mm.stl"));
+  assert.deepEqual(store.doc.joints, joints);
+});
+
+test("replacement drops only unused assets and undo restores them", async () => {
+  const { id, run } = appFixture();
+  await run(file("step-assembly-3-parts.step"));
+  const stepDoc = store.doc, old = findBody(stepDoc, id).node.asset;
+  await run(file("box-40x30x20mm.stl"));
+  assert.equal(store.doc.assets[old], undefined);
+  store.undo();
+  assert.equal(store.doc, stepDoc);
+  assert.ok(store.doc.assets[old]);
+  store.doc.bodies.push({ id: "group", node: { t: "group", children: [{ node: { t: "step", asset: old } }] } });
+  await run(file("box-40x30x20mm.stl"));
+  assert.ok(store.doc.assets[old]);
 });
 
 test("a sampled asset collision stores the new bytes at the SHA-256 suffix and reuses it", async () => {
@@ -136,12 +159,12 @@ test("a sampled asset collision stores the new bytes at the SHA-256 suffix and r
   await run(file(name, newBytes));
   const expected = `${base}-${createHash("sha256").update(newBytes).digest("hex").slice(0, 12)}`;
   assert.equal(findBody(store.doc, id).node.asset, expected);
-  assert.deepEqual(store.doc.assets[base], oldAsset);
+  assert.equal(store.doc.assets[base], undefined);
   assert.equal(store.doc.assets[expected].data, toB64(newBytes));
   assert.deepEqual(assets.get(expected).bytes, newBytes);
   await run(file(name, newBytes));
   assert.equal(findBody(store.doc, id).node.asset, expected);
-  assert.deepEqual(Object.keys(store.doc.assets), [base, expected]);
+  assert.deepEqual(Object.keys(store.doc.assets), [expected]);
 });
 
 test("cancelled and failed STEP probes release staged geometry before a same-ID retry", async () => {
