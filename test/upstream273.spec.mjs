@@ -1,4 +1,4 @@
-// Upstream 2.7.3 (J.Siwek 2.7.2 and 2.7.3), shared by the site and single-file projects:
+// Upstream 2.7.3 (the JumpStart original 2.7.2 and 2.7.3), shared by the site and single-file projects:
 //  - round faces the mesher drew wrongly (stray flat "planes") are checked against the true surface and redrawn, and our cone-tip fix still runs after it
 //  - Pattern > Features: a click on a cut, boss, hole or text on the model (or in the timeline) picks that feature
 //  - thinner sketch lines (2.5 px became 1.5 px in the editor, 2.5 became 1.4 on the model), selected lines a little bolder
@@ -27,7 +27,7 @@ test("the splash and About show version 3.0.6.13 with the 2.7.3 and 2.7.2 notes"
   const label = `Version ${VERSION} · community build ${BUILD}`;
   expect(await page.locator("#sp-ver").textContent()).toBe(label);
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   await expect(about).toContainText(label);
   await expect(about).toContainText("New in version 2.7.3");
   await expect(about).toContainText("No more stray planes");
@@ -213,7 +213,7 @@ test("sketch lines are about half as thick as in 2.7.1, selected lines a little 
   const doc = pocketBar();
   doc.bodies[0].node.mods = []; // the sketch alone, so it shows as a loose profile
   await loadDoc(page, doc);
-  // J.Siwek 2.7.4 made the sketch line width a setting and "Thin" (1.0 px) the default; these are the 2.7.3 numbers, which are his "Medium" (1.5 px)
+  // The JumpStart original 2.7.4 made the sketch line width a setting and "Thin" (1.0 px) the default; these are the 2.7.3 numbers, which are its "Medium" (1.5 px)
   await run(() => window.__app.setSketchStyle({ width: "medium" }, true));
   // on the model (not being edited): thick lines of the sketch colour, 1.4 px (2.5 px before)
   const modelWidths = await run(() => { const w = new Set(); window.__app.vp.scene.traverse((o) => { const u = o.material && o.material.uniforms; if (u && u.uW && o.visible) w.add(u.uW.value); }); return [...w]; });

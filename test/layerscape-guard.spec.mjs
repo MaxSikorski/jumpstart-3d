@@ -1,4 +1,4 @@
-// Ours: how Layerscape (J.Siwek's src/layerscape.html, guarded by src/lsguard.js and src/layerscape.js) treats a saved
+// Ours: how Layerscape (the JumpStart original's src/layerscape.html, guarded by src/lsguard.js and src/layerscape.js) treats a saved
 // diorama: layer pictures get full-size canvases only when used, a diorama it can't open is never saved over without
 // the user saying so, and a bad layer picture leaves the open scene and its unsaved-changes tracking as they were.
 import { test, expect } from "@playwright/test";

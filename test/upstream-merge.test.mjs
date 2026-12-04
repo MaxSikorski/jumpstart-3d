@@ -9,7 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,7 +64,7 @@ test("a made-up port sorts every kind of change", withTmp((w) => {
   const a = lines("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten");
   const { opts, ours, head } = world(w, {
     base: { "app/src/touched.js": a, "app/src/untouched.js": "u1\n", "app/src/clash.js": a, "app/src/gone.js": "g\n", "app/src/gone2.js": "g2\n",
-      "app/src/skipped.js": "s1\n", "app/src/same.js": "same\n", "app/src/pic.bin": Buffer.from([0, 1, 2]), "app/src/credit.js": "// Created by J.Siwek\nx\n",
+      "app/src/skipped.js": "s1\n", "app/src/same.js": "same\n", "app/src/pic.bin": Buffer.from([0, 1, 2]), "app/src/credit.js": "// Based on the JumpStart original\nx\n",
       "app/build.sh": "echo 1\n", "third_party/lib/index.js": "l1\n", "tests/a.cjs": "t\n" },
     next: { "app/src/touched.js": a.replace("ten", "TEN"), "app/src/untouched.js": "u2\n", "app/src/clash.js": a.replace("five", "FIVE-UP"),
       "app/src/skipped.js": "s2\n", "app/src/same.js": "same\n", "app/src/pic.bin": Buffer.from([0, 1, 3]), "app/src/credit.js": "// by someone else\nx\n",
@@ -72,7 +72,7 @@ test("a made-up port sorts every kind of change", withTmp((w) => {
       "tests/a.cjs": "t2\n", "tests/b.cjs": "b\n", "stray.txt": "x\n" },
     ours: { "src/touched.js": a.replace("one", "ONE-OURS"), "src/untouched.js": "u1\n", "src/clash.js": a.replace("five", "FIVE-OURS"),
       "src/gone.js": "g\n", "src/gone2.js": "g2 ours changed\n", "src/same.js": "same\n", "src/pic.bin": Buffer.from([0, 9, 9]),
-      "src/credit.js": "// Created by J.Siwek\nx\n", "src/both-added.js": "ours\n", "src/ours-only.js": "mine\n",
+      "src/credit.js": "// Based on the JumpStart original\nx\n", "src/both-added.js": "ours\n", "src/ours-only.js": "mine\n",
       "UPSTREAM-README.md": "r\n", "third_party/lib/index.js": "l1\n" },
   });
   const r = run({ ...opts, dryRun: true, out: join(w, "out") });
@@ -91,8 +91,9 @@ test("a made-up port sorts every kind of change", withTmp((w) => {
   assert.match(readFileSync(join(r.treeDir, "src/clash.js"), "utf8").split("\n")[4], /^<<<<<<< ours/);
   assert.ok(!existsSync(join(r.treeDir, "src/ours-only.js")), "files upstream did not touch are not written");
   for (const s of ["src/clash.js:5", "src/pic.bin", "src/gone2.js", "src/skipped.js", "tests/b.cjs", "build.sh", "src/brand-new.js"]) assert.ok(r.report.includes(s), "report mentions " + s);
-  assert.deepEqual(r.warnings, ["HIGH: src/credit.js lost the JumpStart original credit in the merge. The credit must stay."]);
-  assert.match(r.report, /keep the JumpStart original credit as it is/);
+  // the credit: exactly this warning, nothing else (the report text still names the original credit in its Next steps)
+  assert.deepEqual(r.warnings, ['HIGH: src/credit.js lost "Based on the JumpStart original" in the merge. The credit must stay.']);
+  assert.ok(r.report.includes("lost \"Based on the JumpStart original\""));
   assert.equal(git(ours, "rev-parse", "HEAD").trim(), head);
   assert.equal(git(ours, "branch", "--list", "upstream-*").trim(), "");
   assert.equal(git(ours, "status", "--porcelain").trim(), "");
@@ -106,7 +107,7 @@ test("a made-up port sorts every kind of change", withTmp((w) => {
   assert.match(readFileSync(join(real.worktree, "src/clash.js"), "utf8"), /^<<<<<<< ours$/m);
   assert.match(git(real.worktree, "status", "--porcelain"), /src\/touched\.js/);
   assert.equal(git(ours, "status", "--porcelain", "--untracked-files=no").trim(), "", "tracked files in the original checkout are untouched");
-  assert.equal(real.reportFile, join(ours, ".claude", "notes", "upstream", "upstream-1.1-report.md"));
+  assert.equal(realpathSync(real.reportFile), realpathSync(join(ours, ".claude", "notes", "upstream", "upstream-1.1-report.md"))); // macOS /var is /private/var
   assert.ok(existsSync(real.reportFile));
 }));
 
@@ -310,7 +311,7 @@ test("replay of the v2.1.3 port: same conflicts as the session saw, and the resu
     assert.deepEqual(of("took-upstream"), ["UPSTREAM-README.md", "src/texture.js", "src/tutorials.js", "src/version.js"]);
     assert.deepEqual(of("added"), ["src/facepat.js", "src/tutorial_data_more.js", "src/voxel.js"]);
     assert.deepEqual(of("deleted", "delete-kept", "we-removed", "binary-conflict", "renamed-away", "ours-special", "mode-only"), []);
-    assert.deepEqual(r.warnings, [], "the J.Siwek credit survives");
+    assert.deepEqual(r.warnings, [], "the JumpStart original credit survives");
     assert.deepEqual(r.skipped, []);
     const outside = r.entries.filter((e) => e.area !== "src").map((e) => e.path);
     assert.ok(outside.includes("tests/vx1.cjs") && outside.includes("README.md"), "tests and README are listed as outside src/");

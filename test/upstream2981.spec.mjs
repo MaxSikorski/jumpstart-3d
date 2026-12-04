@@ -1,4 +1,4 @@
-// Upstream 2.9.8.1 (J.Siwek), shared by the site and single-file projects. One outcome test per headline change:
+// Upstream 2.9.8.1 (the JumpStart original), shared by the site and single-file projects. One outcome test per headline change:
 //  - About still lists his "New in version 2.9.8.1" note (the version itself: the newest upstream spec)
 //  - Box Maker door catch (doorCatch none / light / firm): two small round bumps on the case's far wall, just in front of the
 //    shut door's free edge, reaching past the edge by 0.35 (light) or 0.7 (firm) beyond the clearance
@@ -52,7 +52,7 @@ const bumps = (s) => run(({ id, o }) => {
 
 test("About still lists his notes for 2.9.8.1", async () => {
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   for (const t of ["New in version 2.9.8.1", "Box Maker door catch:", "New in version 2.9.8"]) await expect(about).toContainText(t);
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();

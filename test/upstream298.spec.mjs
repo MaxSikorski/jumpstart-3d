@@ -1,4 +1,4 @@
-// Upstream 2.9.8 (J.Siwek), shared by the site and single-file projects. One outcome test per headline feature:
+// Upstream 2.9.8 (the JumpStart original), shared by the site and single-file projects. One outcome test per headline feature:
 //  - About still lists his "New in version 2.9.8" note (the version itself: the newest upstream spec)
 //  - Box Maker grids: across as well as high; parts keyed down each column then across, named A1, A2, B1, B2
 //  - side joints: dovetail rails or pegs stand out of each box's right side; flat sides add nothing
@@ -50,7 +50,7 @@ const extent = (id) => run((id) => {
 test("About still lists his notes for 2.9.8 and 2.9.7.1", async () => {
   // the version and splash label are checked by the newest upstream spec (upstream2981.spec.mjs)
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   for (const t of ["New in version 2.9.8", "Box Maker grids:", "Doors open outwards only:", "New in version 2.9.7.1"]) await expect(about).toContainText(t);
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();

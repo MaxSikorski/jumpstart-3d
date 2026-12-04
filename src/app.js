@@ -918,7 +918,7 @@ app.showAbout = function () {
         el("a", { class: "btn primary", id: "ab-community", href: "https://github.com/MaxSikorski/jumpstart-3d", target: "_blank", rel: "noopener" }, "Visit the community build"),
         // jumpstart-3d: support link (community build), at the top of About
         el("a", { class: "btn", id: "ab-support", href: "https://buy.stripe.com/28E4gydyeetR0S9aNb0gw08", target: "_blank", rel: "noopener" }, "Support"),
-        el("a", { class: "btn", id: "ab-site", href: SITE_URL, target: "_blank", rel: "noopener" }, "J.Siwek's site")),
+        el("a", { class: "btn", id: "ab-site", href: SITE_URL, target: "_blank", rel: "noopener" }, "The JumpStart original's site")),
       el("p", { class: "ab-upmsg", id: "ab-upmsg", role: "status", hidden: true }),
       sec("New in version 3.0.8.2", [
         ["Grandstands and a winners' podium:", "pick a piece in the Marble Run Maker and add a grandstand beside it: 1 to 4 rows of seats, each a cup a spare marble sits in, so your audience is extra marbles (empty, half full or full). They bounce and cheer when the race goes past and at the end. A podium (2nd, 1st, 3rd, numbered) shows the first three marbles on top after each race. Both print with no supports."],
@@ -1565,7 +1565,7 @@ app.showAbout = function () {
         ["Mesh detail:", "Normal, Fine, Extra fine or a custom level up to 32× in the Customize menu: how finely curved surfaces are divided into triangles, in the view and in STL, OBJ and 3MF exports. STEP is exact at every level. The menu shows the triangle count of your design and estimates it for other levels; above 500,000 it asks first, because building can take minutes."], // jumpstart-3d: Customize replaces the theme icon
         ["Help:", "press ? for every keyboard shortcut; right-click a shape for copy, paste, duplicate and delete."]]),
       // the author's credit from v1.93.8 stays in this community build (see NOTICE.md)
-      el("p", { class: "ab-credit" }, "Created by J.Siwek"),
+      el("p", { class: "ab-credit" }, "Based on the JumpStart original"),
       el("p", { class: "ab-credit-sub" }, "Created with Vibe Coding Assistance"),
       el("p", { class: "ab-credit-sub" }, "Community build maintained by Max Sikorski · ",
         el("a", { href: "https://github.com/MaxSikorski/jumpstart-3d", target: "_blank", rel: "noopener" }, "github.com/MaxSikorski/jumpstart-3d")),
@@ -1911,7 +1911,7 @@ app.promptValue = function ({ at, label, value, onOk, onCancel, unit = getUnit()
 };
 
 // ------------------------------------------------------------------ keyboard
-import { initEscapeKey } from "./escapekey.js"; // jumpstart-3d: Escape and dialogs (imported here, not at the top, so J.Siwek's import list merges cleanly)
+import { initEscapeKey } from "./escapekey.js"; // jumpstart-3d: Escape and dialogs (imported here, not at the top, so the JumpStart original's import list merges cleanly)
 // jumpstart-3d: keyboard access. true from a mouse press until the next key press: a button focused this way still hands Tab to the size box (:focus-visible cannot tell, the browser has already seen the key)
 let focusByMouse = false, keyAfterMouse = false;
 document.addEventListener("pointerdown", () => { focusByMouse = true; }, true);

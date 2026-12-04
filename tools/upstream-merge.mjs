@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bring a new JumpStart 3D source release from J.Siwek into this fork.
+// Bring a new release of the JumpStart original (JumpStart 3D source) into this fork.
 //
 //   node tools/upstream-merge.mjs --base <last-ported source> --new <new source> [options]
 //
@@ -45,7 +45,7 @@ export const MAPPING = [
   { from: "LICENSES/", to: "LICENSES/", how: "merge", area: "licences", note: "Licence texts changed: compare with NOTICE.md and THIRD-PARTY-NOTICES.md." },
   { from: "THIRD-PARTY-NOTICES.md", to: "THIRD-PARTY-NOTICES.md", how: "merge", area: "licences", note: "Third-party notices changed." },
   { from: "README.md", to: "UPSTREAM-README.md", how: "merge", area: "docs", note: "The author's README changed; UPSTREAM-README.md follows it." },
-  { from: "LICENSE", to: null, how: "report", area: "licences", note: "The author's LICENSE changed. His is MIT and is kept in LICENSES/MIT-jumpstart-3d-jsiwek.txt; ours is AGPL-3.0: read NOTICE.md and decide by hand." },
+  { from: "LICENSE", to: null, how: "report", area: "licences", note: "The author's LICENSE changed. The original is MIT and is kept in LICENSES/MIT-jumpstart-3d-original.txt; ours is AGPL-3.0: read NOTICE.md and decide by hand." },
   { from: "app/build.sh", to: null, how: "report", area: "build", note: "The author's build scripts changed; ours is build.mjs. Port any real change by hand." },
   { from: "app/dist.sh", to: null, how: "report", area: "build", note: "The author's build scripts changed; ours is build.mjs. Port any real change by hand." },
   { from: "app/standalone.py", to: null, how: "report", area: "build", note: "The author's build scripts changed; ours is build.mjs. Port any real change by hand." },
@@ -61,6 +61,7 @@ const HELPER_PAGES = new Set(["app/src/chisel.html", "app/src/flexigen.html", "a
 const XML_NAMESPACE = /https?:\/\/(schemas\.openxmlformats\.org|schemas\.microsoft\.com|www\.w3\.org|purl\.org|www\.opengis\.net)[^\s"'<>]*/g; // names, not requests
 const NETWORK = /\bfetch\s*(\?\.)?\s*\(|XMLHttpRequest|WebSocket|sendBeacon|serviceWorker|importScripts|EventSource|\bnew\s+(Shared)?Worker\s*\(|\bimport\s*\(|["'`]\/\/[\w.-]+\.\w|\bwindow\.open\s*\(|\blocation\.href\s*=|https?:\/\//;
 
+const CREDIT = "Based on the JumpStart original"; // the About credit in src/app.js; a merge must never drop it
 const same = (a, b) => a !== null && b !== null && Buffer.compare(a, b) === 0;
 const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
 const textLines = (buf) => buf.toString("utf8").split("\n").map((l) => l.replace(/\r$/, ""));
@@ -279,11 +280,11 @@ function runIn(scratch, opts) {
 
   // checks across the merged result
   const warnings = [];
-  const credit = git(checkout, ["grep", "-l", "-F", "Created by J.Siwek", oursSha, "--", "src"], { allowFail: true }).stdout
+  const credit = git(checkout, ["grep", "-l", "-F", CREDIT, oursSha, "--", "src"], { allowFail: true }).stdout
     ?.split("\n").filter(Boolean).map((l) => l.slice(oursSha.length + 1)) ?? [];
   for (const e of entries) {
-    if (e.dest && credit.includes(e.dest) && e.result && !e.result.includes("Created by J.Siwek")) {
-      warnings.push(`HIGH: ${e.dest} lost the JumpStart original credit in the merge. The credit must stay.`);
+    if (e.dest && credit.includes(e.dest) && e.result && !e.result.includes(CREDIT)) {
+      warnings.push(`HIGH: ${e.dest} lost "${CREDIT}" in the merge. The credit must stay.`);
     }
     if ((e.status === "deleted" || e.status === "delete-kept" || e.status === "renamed-away") && credit.includes(e.dest)) {
       warnings.push(`HIGH: upstream deleted or moved ${e.dest}, which holds the JumpStart original credit.`);

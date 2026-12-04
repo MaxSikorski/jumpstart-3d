@@ -49,7 +49,7 @@ test("About keeps the author's credit and matches the source splash version", as
   const splashVersion = await page.evaluate((html) => new DOMParser().parseFromString(html, "text/html").querySelector("#sp-ver")?.textContent, source);
   expect(splashVersion).toBe(expected);
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   await expect(about).toBeVisible();
   await expect(about).toContainText(expected);
   await page.keyboard.press("Escape");
@@ -209,7 +209,7 @@ test("an imported SVG cannot run code (CodeQL alert #2)", async () => {
   await loadDoc(page, newDoc("Trap", "beginner"));
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.evaluate(() => { window.__app.insertFile("svg"); })]); // no return value: the call only resolves once a file is picked
   await chooser.setFiles({ name: "trap.svg", mimeType: "image/svg+xml", buffer: Buffer.from(trap) });
-  // since J.Siwek's 3.0 an SVG with no face selected first asks for a face (or the workplane)
+  // since the JumpStart original's 3.0 an SVG with no face selected first asks for a face (or the workplane)
   await expect(page.locator("#cmd")).toContainText("SVG on a face");
   await expect(page.locator("#cmd")).toContainText("5 curves"); // the square's four sides and the path inside the link
   await page.click("#imf-xy");
@@ -1396,8 +1396,8 @@ test("Tutorials: the Parameters tutorial exists and ticks its steps off for a ma
 
 test("About keeps the author's tutorial count (fifty-one); the app lists 182; About lists what the community build adds", async () => {
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
-  // J.Siwek's text counts his own tutorials and is not ours to change; the community lessons are on top of it
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
+  // The JumpStart original's text counts its own tutorials and is not ours to change; the community lessons are on top of it
   await expect(about).toContainText("fifty-one step-by-step projects (nineteen in Beginner, twenty in Advanced, twelve in Architect");
   expect(await page.evaluate(() => {
     const list = window.__app.tutorials.list;
