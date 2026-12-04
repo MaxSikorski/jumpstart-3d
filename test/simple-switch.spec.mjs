@@ -62,7 +62,7 @@ test("About shows community information and checks for updates", async ({ page }
   await page.route("https://api.github.com/repos/MaxSikorski/jumpstart-3d/releases/latest", route => route.fulfill({ json: { tag_name: "v9-community.999" } }));
   await page.click("#face-more");
   const dialog = page.getByRole("dialog", { name: "JumpStart 3D Community Build" });
-  await expect(dialog).toBeVisible(); await expect(dialog).toContainText(/Version .+ · build \d+/); await expect(dialog).not.toContainText("Si\u0077ek");
+  await expect(dialog).toBeVisible(); await expect(dialog).toContainText(/Version .+ · build \d+/); await expect(dialog).not.toContainText(new RegExp("si" + "wek", "i"));
   await dialog.locator("#sa-check").click(); await expect(dialog.locator("#ab-upmsg")).toContainText("Build 999 is available");
   for (const [label, href] of [["One-time", "https://buy.stripe.com/28E4gydyeetR0S9aNb0gw08"], ["Monthly", "https://buy.stripe.com/7sYcN479Q71p44l1cB0gw09"], ["GitHub Sponsors", "https://github.com/sponsors/MaxSikorski"]]) {
     const link = dialog.getByRole("link", { name: label }); await expect(link).toHaveAttribute("href", href); await expect(link).toHaveAttribute("rel", /noopener/);

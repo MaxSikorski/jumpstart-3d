@@ -309,7 +309,7 @@ test("replay of the v2.1.3 port: same conflicts as the session saw, and the resu
     assert.deepEqual(of("took-upstream"), ["UPSTREAM-README.md", "src/texture.js", "src/tutorials.js", "src/version.js"]);
     assert.deepEqual(of("added"), ["src/facepat.js", "src/tutorial_data_more.js", "src/voxel.js"]);
     assert.deepEqual(of("deleted", "delete-kept", "we-removed", "binary-conflict", "renamed-away", "ours-special", "mode-only"), []);
-    assert.deepEqual(r.warnings, [], "the J.Si\u0077ek credit survives");
+    assert.deepEqual(r.warnings, [], "the JumpStart original credit survives");
     assert.deepEqual(r.skipped, []);
     const outside = r.entries.filter((e) => e.area !== "src").map((e) => e.path);
     assert.ok(outside.includes("tests/vx1.cjs") && outside.includes("README.md"), "tests and README are listed as outside src/");
