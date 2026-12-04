@@ -1,4 +1,4 @@
-// The extra Text fonts load on first use (src/morefonts.js): J.Siwek's fonts_more.js is read as data, never run, and only a design
+// The extra Text fonts load on first use (src/morefonts.js): the JumpStart original's fonts_more.js is read as data, never run, and only a design
 // with a font other than the classic three waits for it. The browser side (pickers, builds, the toast offline) is upstream2813.spec.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";

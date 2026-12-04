@@ -1,4 +1,4 @@
-// Upstream 2.8.1.3 (J.Siwek 2.7.8 to 2.8.1.3), shared by the site and single-file projects. One outcome test per headline feature:
+// Upstream 2.8.1.3 (the JumpStart original 2.7.8 to 2.8.1.3), shared by the site and single-file projects. One outcome test per headline feature:
 //  - the splash and About show 2.8.1.3 with his notes for 2.8.1.3 to 2.7.8 (and not his "Smaller file" note: our single file is not compressed)
 //  - 3D Print Sim: turn, scale, copy and arrange objects on the plate, with the design left as it was; G-code with Orca-style ;TYPE: lines;
 //    a print time worked out like Orca Slicer
@@ -59,7 +59,7 @@ test("the splash and About show version 3.0.6.13 with his notes for 2.8.1.3 to 2
   const label = `Version ${VERSION} · community build ${BUILD}`;
   expect(await page.locator("#sp-ver").textContent()).toBe(label);
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   await expect(about).toContainText(label);
   for (const t of ["New in version 2.8.1.3", "Floor Planner tutorials", "3D Print Sim objects", "New in version 2.8.1.2", "New in version 2.8.1.1", "Quick Hinge", "New in version 2.7.10", "Square mission lamp", "New in version 2.7.9", "Stained Glass Studio", "New in version 2.7.8", "Fasteners library", "three.js r128", "Anton (font, subset)"]) await expect(about).toContainText(t);
   await expect(about).not.toContainText("Smaller file:");
@@ -89,7 +89,7 @@ test("3D Print Sim: turn, scale, copy and arrange an object on the plate; the de
   await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await sliced();
   expect(await plate()).toMatchObject({ copies: 0, box: [40, 30] });
-  await page.click("#ps-tab-objects"); // J.Siwek 2.9.8.9.x: the object tools and Arrange are in the Objects tab
+  await page.click("#ps-tab-objects"); // the JumpStart original 2.9.8.9.x: the object tools and Arrange are in the Objects tab
   await run(() => window.__app.advanced.printSim.selectKey("b1"));
   await page.click("#ps-otz"); // a quarter turn about Z
   await expect.poll(async () => (await plate()).box, { timeout: 60_000 }).toEqual([30, 40]);
@@ -114,7 +114,7 @@ test("3D Print Sim: turn, scale, copy and arrange an object on the plate; the de
   // the time on the tiles is worked out like Orca Slicer's (hours and minutes)
   await expect(page.locator("#ps-time")).toHaveText(/\d+\s*(h|min)/);
   // G-code: a real file with Orca-style ;TYPE: comments and moves
-  await page.click("#ps-tab-others"); // J.Siwek 2.9.8.9.x: the G-code options and export are in the Others tab
+  await page.click("#ps-tab-others"); // the JumpStart original 2.9.8.9.x: the G-code options and export are in the Others tab
   const g = await download(() => page.click("#ps-gcode"));
   expect(g.name).toMatch(/\.gcode$/);
   const text = g.bytes.toString("utf8");

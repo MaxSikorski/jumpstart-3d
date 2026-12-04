@@ -5496,7 +5496,7 @@ function solidFromMesh(V, I, k = 1, merge = true, shellOnly = false) {
 }
 // jumpstart-3d: all the solids of a STEP file fused in ONE boolean (the first as the argument, the others as tools), then merged once with the
 // round-face-safe simplifiedResult. Fusing them one after another took 45 s for 200 parts (every step runs against everything fused so far);
-// this takes under a second and gives the same shape. A fuse the engine reports errors for falls back to J.Siwek's one-after-another loop.
+// this takes under a second and gives the same shape. A fuse the engine reports errors for falls back to the JumpStart original's one-after-another loop.
 function fuseSolids(solids) {
   const args = new OC.NCollection_List_TopoDS_Shape(), tools = new OC.NCollection_List_TopoDS_Shape();
   const builder = new OC.BRepAlgoAPI_Fuse();

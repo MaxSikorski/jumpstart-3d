@@ -10540,7 +10540,7 @@ export function initAdvanced(app) {
     },
     showBuildErrors,
     paramRows, // jumpstart-3d: parameters
-    fastener: () => fastenerCmd(), addFastener: (spec) => fasteners.add(spec), // jumpstart-3d: fasteners (one dialog: J.Siwek's library)
+    fastener: () => fastenerCmd(), addFastener: (spec) => fasteners.add(spec), // jumpstart-3d: fasteners (one dialog: the JumpStart original's library)
     holePattern: () => holePattern.cmd(), addHolePattern: (spec) => holePattern.add(spec), addHoles: (spec) => holePattern.addAt(spec), // jumpstart-3d: hole pattern, JS3D.hole
     fillOpenings: () => fillOpen.cmd(), // jumpstart-3d: fill openings
     canFitBody, fitBody, previewFitBody, fitLabel, makeEditable, // jumpstart-3d: make editable

@@ -8,7 +8,7 @@
 import { test, expect } from "@playwright/test";
 import { watchErrors, waitIdle, bodies, stlTriangles } from "./helpers.mjs";
 
-const BUDGET = { usable: 5_000, ready: 18_000, stl: 25_000, bytes: 9_800_000 }; // 9_800_000 raised for J.Siwek 3.0.6.13 (measured 9_728_781: his 3.0 code adds about 470 KB gzipped to app.js; his 4.6 MB pose model, TensorFlow.js and the game player load only on first use); lowered after the helpers share one three.js: measured 9_245_863, was 9_595_910 (Max, 2026-10-28); 9_600_000 raised for the Manifold mesh engine in worker.js, about +225 KB gzipped (Max, 2026-10-27); 9_370_000 raised for J.Siwek 2.7.7 (Max, 2026-10-27); lazy-loading CosForge/Carve is the real fix (measured 9_343_178 with 2.7.7; 9_320_000 until 2.7.7); 9_300_000 until J.Siwek 2.7.3 (his round-face repair and pattern picking added about 3.6 KB on the wire)
+const BUDGET = { usable: 5_000, ready: 18_000, stl: 25_000, bytes: 9_800_000 }; // 9_800_000 raised for the JumpStart original 3.0.6.13 (measured 9_728_781: its 3.0 code adds about 470 KB gzipped to app.js; its 4.6 MB pose model, TensorFlow.js and the game player load only on first use); lowered after the helpers share one three.js: measured 9_245_863, was 9_595_910 (Max, 2026-10-28); 9_600_000 raised for the Manifold mesh engine in worker.js, about +225 KB gzipped (Max, 2026-10-27); 9_370_000 raised for the JumpStart original 2.7.7 (Max, 2026-10-27); lazy-loading CosForge/Carve is the real fix (measured 9_343_178 with 2.7.7; 9_320_000 until 2.7.7); 9_300_000 until the JumpStart original 2.7.3 (its round-face repair and pattern picking added about 3.6 KB on the wire)
 
 const STARTUP = ["/", "/app.js", "/worker.js", "/occt-gz.wasm"];
 

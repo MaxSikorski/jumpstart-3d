@@ -487,7 +487,7 @@ test("STEP parts (#173): the parts fields make a link and read back unchanged (s
   assert.deepEqual(read.bodies.map((b) => b.node), doc.bodies.map((b) => b.node));
 });
 
-// J.Siwek 2.8.1.3: the Fasteners dialog keeps its settings on the body (b.fastener), so the dialog can edit the part again
+// The JumpStart original 2.8.1.3: the Fasteners dialog keeps its settings on the body (b.fastener), so the dialog can edit the part again
 test("a body made by the Fasteners dialog passes with its settings; unknown fields, kinds and out-of-range values are refused", () => {
   const doc = { v: 1, id: "f", name: "F", mode: "advanced", created: 1, seq: 1, grid: 1, sketches: [], planes: [], joints: [], bodies: [
     { id: "b1", name: "Hex nut M8", seq: 1, color: "#c7ccd2", hole: false, hidden: false, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
@@ -553,7 +553,7 @@ test("new parts and sweep paths survive sharing and reject unsafe data", async (
   const y = structuredClone(s); y.bodies[0].node.rail = { sketch: 's1', ents: ['missing'] }; throwsShare(() => validateEnvelope(env(y)));
 });
 
-test("J.Siwek 2.9.5 Box Maker sets (a stacked door case) survive sharing; their part references are checked", async () => {
+test("the JumpStart original 2.9.5 Box Maker sets (a stacked door case) survive sharing; their part references are checked", async () => {
   const { BIN_DEFAULTS, binSet } = await import('../src/bins.js');
   const base = fixture('beginner-box'), body = base.bodies[0];
   const o = { ...BIN_DEFAULTS, style: 'door', units: 2, doorPull: 'bar', layout: 'print' };
@@ -577,7 +577,7 @@ test("J.Siwek 2.9.5 Box Maker sets (a stacked door case) survive sharing; their 
   }
 });
 
-test("J.Siwek 2.9.8 Box Maker grids and side joints survive sharing; only his new fields, in his ranges", async () => {
+test("the JumpStart original 2.9.8 Box Maker grids and side joints survive sharing; only its new fields, in its ranges", async () => {
   const { BIN_DEFAULTS, binSet } = await import('../src/bins.js');
   const base = fixture('beginner-box'), body = base.bodies[0];
   const make = (o) => {
@@ -611,7 +611,7 @@ test("J.Siwek 2.9.8 Box Maker grids and side joints survive sharing; only his ne
   throwsShare(() => validateEnvelope(env(twoLids)), 'damaged', /two lids/);
 });
 
-test("J.Siwek 2.9.8.1 door catch survives sharing; only none, light or firm", async () => {
+test("the JumpStart original 2.9.8.1 door catch survives sharing; only none, light or firm", async () => {
   const { BIN_DEFAULTS, binSet } = await import('../src/bins.js');
   const base = fixture('beginner-box'), body = base.bodies[0];
   const make = (o) => {
@@ -793,7 +793,7 @@ test('tiny normals and conflicting part roles are refused', () => {
   }
 });
 
-// ---------------------------------------------------------------- J.Siwek 2.9.3 parts (#293): gear sets, their joints, Browser folders
+// ---------------------------------------------------------------- the JumpStart original 2.9.3 parts (#293): gear sets, their joints, Browser folders
 // A gear set as the Gears dialog's apply() in advanced.js writes it: placed at (10, 20), each gear its own body; the first holds the set.
 // fullIds: false is what the dialog really saves on a new set (only the first gear in ids; the others point back with gearPart).
 async function gearDoc(o0 = {}, { fullIds = false } = {}) {

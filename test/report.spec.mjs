@@ -291,7 +291,7 @@ test("a design over 25 MB in bytes gets the zip advice, even when it is under 25
 test("About has the same Report a problem entry", async () => {
   await page.click("#btn-about");
   await page.click("#ab-report");
-  await expect(page.locator(".modal", { hasText: "Created by J.Siwek" })).toBeHidden();
+  await expect(page.locator(".modal", { hasText: "Based on the JumpStart original" })).toBeHidden();
   await expect(page.locator("#rp-details")).toBeVisible();
   await expect(page.locator("#rp-open")).toBeVisible();
   await closeDialog();

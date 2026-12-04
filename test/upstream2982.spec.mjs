@@ -1,4 +1,4 @@
-// Upstream 2.9.8.2 (J.Siwek), shared by the site and single-file projects. One outcome test per headline change:
+// Upstream 2.9.8.2 (the JumpStart original), shared by the site and single-file projects. One outcome test per headline change:
 //  - About keeps his "New in version 2.9.8.2" note (the version itself: upstream29898.spec.mjs)
 //  - Texture tool: four new groups (Seasons, Holidays, Celebrations, Animals) of picture textures drawn on a canvas the first
 //    time they are needed (src/texture_themes.js); one applies to a whole body without errors
@@ -37,7 +37,7 @@ async function triangles(id) {
 // the version itself is upstream29898.spec.mjs's job since 2.9.8.9.8; his 2.9.8.2 notes stay in About
 test("About keeps his notes for 2.9.8.2", async () => {
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   for (const t of ["New in version 2.9.8.2", "Seasonal & holiday textures", "New in version 2.9.8.1"]) await expect(about).toContainText(t);
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();
