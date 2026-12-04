@@ -14,20 +14,28 @@
       "ad-ins-img",
       "ad-ins-realpart",
       "ad-ins-svg",
+      "ad-marble",
+      "ad-more-makers",
       "ad-moverot",
       "ad-pipe",
       "ad-plane-ang",
       "ad-plane-mid",
       "ad-sketch3d"
     ],
+    "Advanced simulate toolbar": [
+      "sim-marble",
+      "sim-more-makers"
+    ],
     "Beginner toolbar": [
       "bb-cosforge",
+      "bb-dd-more",
       "bb-extrude",
       "bb-facebox",
       "bb-fillet",
       "bb-fillopen",
       "bb-hinge",
       "bb-import",
+      "bb-marble",
       "bb-neon",
       "bb-shell",
       "bb-sketch",

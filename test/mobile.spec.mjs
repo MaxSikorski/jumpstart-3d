@@ -30,8 +30,11 @@ test("a first-time visitor on a phone gets from the first load to a downloaded S
   let stl = null; // ms from the navigation to the finished STL download
   let cdp;
   try {
-    // Warm the server's gzip cache for the four startup files before the clock starts: after a rebuild, a reused server compresses on the first request, and that must not land inside the timed navigation.
-    for (const path of STARTUP) await context.request.get(baseURL + path.slice(1), { headers: { "accept-encoding": "gzip" } });
+    // Warm the server's gzip cache for startup files and shared modules before the clock starts.
+    const headers = { "accept-encoding": "gzip" };
+    const shell = await (await context.request.get(baseURL, { headers })).text();
+    const shared = [...shell.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => "/" + m[1]);
+    for (const path of [...STARTUP.slice(1), ...shared]) await context.request.get(baseURL + path.slice(1), { headers });
 
     // The two page marks, in ms from the navigation's timeOrigin (as tools/measure-load.mjs; Original is seeded for this walk).
     await page.addInitScript(() => {
@@ -163,6 +166,7 @@ test("a first-time visitor on a phone gets from the first load to a downloaded S
   for (const f of STARTUP) expect(seen.has(f), `no response for ${f}`).toBe(true);
   expect([...new Set(noLength)], "responses sent without a content-length (the byte count is incomplete; a server that streams chunked is being reused)").toEqual([]);
   expect([...seen.keys()].filter((p) => p.startsWith("/helpers/")), "the helper pages load only when a helper opens (src/helperpages.js), never during the walk").toEqual([]);
+  expect([...seen.keys()].filter((p) => /^\/marble-.*\.js$/.test(p)), "Marble Run Maker waits for an explicit open").toEqual([]);
   expect(seen.get("/app.js"), "app.js was not sent gzipped: a server without gzip is being reused").toBe("gzip");
   expect.soft(t.usable, "workspace usable (ms)").toBeLessThanOrEqual(BUDGET.usable);
   expect.soft(t.ready, "engine ready (ms)").toBeLessThanOrEqual(BUDGET.ready);

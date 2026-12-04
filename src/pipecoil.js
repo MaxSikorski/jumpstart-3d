@@ -9,6 +9,21 @@ import { planeMatrix } from "./scene.js";
 
 const BODY_COLORS = ["#9fb1c4", "#c9a27a", "#8fb79a", "#b49ac8", "#c98f8f", "#8fb8c9"];
 const SECTIONS = [["circle", "Round"], ["square", "Square"], ["triangle", "Triangle"]];
+// Pipe shapes (v3.0.7): each with a small drawing of its section for the picker
+const PIPE_SHAPES = [
+  ["circle", "Round", '<circle cx="12" cy="12" r="8"/>'],
+  ["square", "Square", '<rect x="4.5" y="4.5" width="15" height="15"/>'],
+  ["rect", "Rectangle", '<rect x="3" y="7" width="18" height="10"/>'],
+  ["rounded", "Rounded square", '<rect x="4.5" y="4.5" width="15" height="15" rx="4"/>'],
+  ["oval", "Oval", '<ellipse cx="12" cy="12" rx="9" ry="5.5"/>'],
+  ["half", "Half round", '<path d="M3.5 16.5h17a8.5 8.5 0 0 0-17 0z"/>'],
+  ["triangle", "Triangle", '<path d="M12 4l8 14H4z"/>'],
+  ["pentagon", "Pentagon", '<path d="M12 3.5l8.1 5.9-3.1 9.6H7l-3.1-9.6z"/>'],
+  ["hexagon", "Hexagon", '<path d="M7.5 4.2h9l4.5 7.8-4.5 7.8h-9L3 12z"/>'],
+  ["octagon", "Octagon", '<path d="M8.7 4h6.6L20 8.7v6.6L15.3 20H8.7L4 15.3V8.7z"/>'],
+  ["star", "Star", '<path d="M12 3l2.6 6 6.4.5-4.9 4.2 1.5 6.3L12 16.6 6.4 20l1.5-6.3L3 9.5l6.4-.5z"/>'],
+  ["cross", "Cross", '<path d="M9.5 3.5h5v6h6v5h-6v6h-5v-6h-6v-5h6z"/>'],
+];
 
 export function initPipeCoil(app, X) {
   const { vp, scene, openCmd, closeCmd, commit, schedulePreview, pickBaseFace, pickBaseEdge, edgeWorldPts, drawLine, drawDot, clearOv, row, seg, pickbox, pickSketchCurve, pathPts, deleteFeature, frameFrom } = X;
@@ -236,9 +251,10 @@ export function initPipeCoil(app, X) {
   }
   function pipeCmd(editing = null) {
     const ex = existing(editing);
-    const st = { path: null, edges: [], section: "circle", size: 5, hollow: false, wall: 1, channel: false, open: "top", op: "new", editing, hover: null, chain: true, dist: 1, flip: false, around: null, aroundPick: false, aroundOff: 0 };
+    const st = { path: null, edges: [], section: "circle", size: 5, size2: 3, cr: 1, points: 5, inner: 50, arm: 2, rot: 0, hollow: false, wall: 1, channel: false, open: "top", op: "new", editing, hover: null, chain: true, dist: 1, flip: false, around: null, aroundPick: false, aroundOff: 0 };
     if (ex) {
       const n = ex.node;
+      Object.assign(st, { size2: n.size2 ?? (n.size ?? 5) * 0.6, cr: n.cr ?? (n.size ?? 5) * 0.2, points: n.points ?? 5, inner: Math.round((n.inner ?? 0.5) * 100), arm: n.arm ?? (n.size ?? 5) * 0.36, rot: n.rot || 0 });
       Object.assign(st, { path: n.path || null, section: n.section || "circle", size: n.size ?? 5, hollow: !!n.hollow, wall: n.wall ?? 1, channel: !!n.channel, open: n.open || "top", op: ex.op, fixedSegs: n.edgeSegs || null, dist: n.dist ?? 1, flip: !!n.flip, aroundOff: n.aroundOff ?? 0 });
     }
     const pathSegsNow = () => (st.edges.length ? chainSegs(st.edges.map((e) => e.segs)) : st.fixedSegs || null);
@@ -252,6 +268,12 @@ export function initPipeCoil(app, X) {
       canOk: () => def.valid(),
       apply(doc) {
         const node = { t: "pipe", section: st.section, size: st.size, hollow: st.hollow, wall: st.wall };
+        // the shape's own settings (only those it uses)
+        if (st.section === "rect" || st.section === "oval") node.size2 = st.size2;
+        if (st.section === "rounded") node.cr = st.cr;
+        if (st.section === "star") { node.points = st.points; node.inner = st.inner / 100; }
+        if (st.section === "cross") node.arm = st.arm;
+        if (st.section !== "circle" && st.rot) node.rot = st.rot;
         if (st.hollow && st.channel) { node.channel = true; if (st.open !== "top") node.open = st.open; }
         if (st.dist < 1) node.dist = st.dist;
         if (st.flip) node.flip = true;
@@ -270,8 +292,33 @@ export function initPipeCoil(app, X) {
         body.append(el("label", { class: "check", title: "On: one click takes every connected sketch curve, or the body edges that run on smoothly from the one clicked. Off: one at a time." }, el("input", { type: "checkbox", id: "pp-chain", checked: st.chain, onchange: (e) => { st.chain = e.target.checked; refresh(); } }), "Chain selection"));
         body.append(el("div", { class: "psbtns" }, el("button", { class: "btn" + (st.aroundPick ? " primary" : ""), id: "pp-around", title: "Go all the way round a body at the height you click, like a rim or a band", onclick: () => { st.aroundPick = !st.aroundPick; refresh(); } }, "Around a body…")));
         if (st.around) body.append(row("Offset", app.numField({ value: st.aroundOff, id: "pp-aoff", step: 0.5, live: true, onCommit: (v) => { st.aroundOff = v; makeAround(); refresh(false); } }), "pp-aoff"));
-        body.append(row("Section", seg(SECTIONS, st.section, (v) => { st.section = v; refresh(); }, "pp-sec")));
-        body.append(row(st.section === "circle" ? "Diameter" : "Size", app.numField({ value: st.size, id: "pp-size", min: 0.05, step: 0.5, live: true, onCommit: (v) => { st.size = v; refresh(false); } }), "pp-size"));
+        // the section: a grid of shapes, each drawn
+        body.append(el("div", { class: "subhead" }, "Section shape"));
+        const grid = el("div", { class: "pp-shapes", id: "pp-sec", role: "radiogroup", "aria-label": "Pipe section shape" });
+        for (const [k, name, svg] of PIPE_SHAPES) {
+          const b = el("button", { class: "pp-shape" + (st.section === k ? " on" : ""), type: "button", "data-sec": k, title: name, role: "radio", "aria-checked": st.section === k, "aria-label": name, onclick: () => {
+            if (st.section === k) return;
+            // sensible sizes for a shape's extra settings the first time it is picked
+            if (k === "rect" || k === "oval") st.size2 = st.size2 > 0 && st.size2 < st.size ? st.size2 : +(st.size * 0.6).toFixed(2);
+            if (k === "rounded") st.cr = Math.min(st.cr, st.size / 2 - 0.05) > 0 ? Math.min(st.cr, st.size / 2 - 0.05) : +(st.size * 0.2).toFixed(2);
+            if (k === "cross") st.arm = st.arm > 0 && st.arm < st.size ? st.arm : +(st.size * 0.36).toFixed(2);
+            st.section = k; refresh();
+          } });
+          b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><span>${name}</span>`;
+          grid.append(b);
+        }
+        body.append(grid);
+        const sec = st.section, polys = sec === "pentagon" || sec === "hexagon" || sec === "octagon";
+        const sizeLabel = sec === "circle" ? "Diameter" : polys ? "Across flats" : sec === "star" ? "Tip to tip" : sec === "rect" || sec === "oval" || sec === "half" ? "Width" : "Size";
+        body.append(row(sizeLabel, app.numField({ value: st.size, id: "pp-size", min: 0.05, step: 0.5, live: true, onCommit: (v) => { st.size = v; refresh(false); } }), "pp-size"));
+        if (sec === "rect" || sec === "oval") body.append(row("Height", app.numField({ value: st.size2, id: "pp-size2", min: 0.05, step: 0.5, live: true, onCommit: (v) => { st.size2 = v; refresh(false); } }), "pp-size2"));
+        if (sec === "rounded") body.append(row("Corner radius", app.numField({ value: st.cr, id: "pp-cr", min: 0, step: 0.25, live: true, onCommit: (v) => { st.cr = Math.max(0, v); refresh(false); } }), "pp-cr"));
+        if (sec === "star") {
+          body.append(row("Points", app.numField({ value: st.points, id: "pp-points", min: 3, max: 24, step: 1, unit: "", live: true, onCommit: (v) => { st.points = Math.max(3, Math.min(24, Math.round(v))); refresh(false); } }), "pp-points"));
+          body.append(row("Inner size", app.numField({ value: st.inner, id: "pp-inner", min: 15, max: 95, step: 5, unit: "%", live: true, onCommit: (v) => { st.inner = Math.max(15, Math.min(95, v)); refresh(false); } }), "pp-inner"));
+        }
+        if (sec === "cross") body.append(row("Arm width", app.numField({ value: st.arm, id: "pp-arm", min: 0.05, step: 0.25, live: true, onCommit: (v) => { st.arm = v; refresh(false); } }), "pp-arm"));
+        if (sec !== "circle") body.append(row("Turn", app.numField({ value: st.rot, id: "pp-rot", min: -360, max: 360, step: 15, angle: true, unit: "°", live: true, onCommit: (v) => { st.rot = v; refresh(false); } }), "pp-rot"));
         body.append(el("label", { class: "check" }, el("input", { type: "checkbox", id: "pp-hollow", checked: st.hollow, onchange: (e) => { st.hollow = e.target.checked; refresh(); } }), "Hollow"));
         if (st.hollow) body.append(row("Section thickness", app.numField({ value: st.wall, id: "pp-wall", min: 0.05, step: 0.1, live: true, onCommit: (v) => { st.wall = v; refresh(false); } }), "pp-wall"));
         if (st.hollow) {

@@ -10,7 +10,7 @@
 //   --version <x.y.z>     the new version, for the branch name (default: read from the new source)
 //   --out <folder>        where the merged tree goes (default: next to the checkout; a temp folder with --dry-run)
 //   --dry-run             touch no branch or worktree: write only the changed files and the report to a temp folder
-//   --report <file>       also write the report here
+//   --report <file>      override the report path (normally .claude/notes/upstream/<branch>-report.md for a real run)
 //
 // What it does: maps the author's file layout onto ours (MAPPING below, the one
 // place), then three-way merges each changed file with `git merge-file`
@@ -253,8 +253,10 @@ function runIn(scratch, opts) {
     if (!existsSync(dirname(wt))) throw new Error("the folder for the worktree does not exist: " + dirname(wt));
     if (git(topLevel, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch], { allowFail: true }).status === 0) throw new Error(`branch ${branch} already exists`);
   }
-  const reportFile = opts.report ?? (opts.dryRun ? join(outDir, "report.md") : join(dirname(wt), branch + "-report.md"));
-  if (!existsSync(dirname(reportFile)) && !(opts.dryRun && dirname(reportFile) === outDir)) throw new Error("the folder for the report does not exist: " + dirname(reportFile));
+  const defaultReport = !opts.dryRun && opts.report == null;
+  const reportPath = join(".claude", "notes", "upstream", branch + "-report.md");
+  const reportFile = opts.report ?? (opts.dryRun ? join(outDir, "report.md") : safePath(topLevel, reportPath));
+  if (!defaultReport && !existsSync(dirname(reportFile)) && !(opts.dryRun && dirname(reportFile) === outDir)) throw new Error("the folder for the report does not exist: " + dirname(reportFile));
 
   const paths = [...new Set([...base.files.keys(), ...next.files.keys()])].sort();
   const entries = [];
@@ -281,10 +283,10 @@ function runIn(scratch, opts) {
     ?.split("\n").filter(Boolean).map((l) => l.slice(oursSha.length + 1)) ?? [];
   for (const e of entries) {
     if (e.dest && credit.includes(e.dest) && e.result && !e.result.includes("Created by J.Siwek")) {
-      warnings.push(`HIGH: ${e.dest} lost "Created by J.Siwek" in the merge. The credit must stay.`);
+      warnings.push(`HIGH: ${e.dest} lost the JumpStart original credit in the merge. The credit must stay.`);
     }
     if ((e.status === "deleted" || e.status === "delete-kept" || e.status === "renamed-away") && credit.includes(e.dest)) {
-      warnings.push(`HIGH: upstream deleted or moved ${e.dest}, which holds the J.Siwek credit.`);
+      warnings.push(`HIGH: upstream deleted or moved ${e.dest}, which holds the JumpStart original credit.`);
     }
   }
   const netHits = entries.flatMap((e) => networkHits(e, scratch));
@@ -309,7 +311,8 @@ function runIn(scratch, opts) {
     git(topLevel, ["worktree", "add", "--no-track", "-b", branch, wt, oursSha]);
     try {
       apply(wt);
-      writeFileSync(reportFile, res.report);
+      if (defaultReport) writeOut(topLevel, reportPath, res.report);
+      else writeFileSync(reportFile, res.report);
     } catch (err) { // leave nothing of this run behind
       git(topLevel, ["worktree", "remove", "--force", wt], { allowFail: true });
       rmSync(wt, { recursive: true, force: true });
@@ -446,7 +449,7 @@ export function renderReport(r) {
 
   L.push("## Next", "");
   L.push("1. Resolve every conflict marker (`<<<<<<< ours` to `>>>>>>> " + r.branch + "`), keeping both sides' changes where they do different things.",
-    "2. Re-apply our marked `jumpstart-3d:` hooks wherever a conflict touched one; set the version text and BUILD; keep \"Created by J.Siwek\".",
+    "2. Re-apply our marked `jumpstart-3d:` hooks wherever a conflict touched one; set the version text and BUILD; keep the JumpStart original credit as it is.",
     "3. `node build.mjs`, `npm test` on both builds, `npm run test:update` only for an intended geometry change.",
     "4. Commit on the branch and open the PR (REVIEW.md: upstream merges are checked for the author's changes and our additions).", "");
   return L.join("\n");

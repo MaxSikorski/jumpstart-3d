@@ -133,6 +133,7 @@ export const ICON = {
   fillOpen: S('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4.5" stroke="#1f4fa8" stroke-dasharray="2.2 2.2"/>'),
   facePattern: S('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 6.5l2 1.2v2.3l-2 1.2-2-1.2V7.7z M16 6.5l2 1.2v2.3l-2 1.2-2-1.2V7.7z M12 13l2 1.2v2.3l-2 1.2-2-1.2v-2.3z" stroke="#1f4fa8"/>'),
   voxel: S('<path d="M4 9l4-2 4 2-4 2z M4 9v5l4 2v-5 M12 9v5l-4 2"/><path d="M12 9l4-2 4 2-4 2z M12 9v5l4 2v-5 M20 9v5l-4 2" stroke="#1f4fa8"/><path d="M8 7V3l4-1 4 1v4"/>'),
+  marble: S('<path d="M3 6h11a3.5 3.5 0 0 1 0 7H9a3.5 3.5 0 0 0 0 7h12"/><circle cx="17" cy="9.5" r="2" fill="#e8453c" stroke="#e8453c"/><path d="M5 6v14" stroke="#1f4fa8"/>'),
   bricks: S('<rect x="3" y="13" width="18" height="7" rx="1"/><rect x="7" y="6" width="10" height="7" rx="1" stroke="#1f4fa8"/><path d="M6 13v-1.6h3V13M15 13v-1.6h3V13M9 6V4.4h2V6M13 6V4.4h2V6"/>'),
   pipe: S('<path d="M4 20V11a7 7 0 0 1 7-7h9" stroke-width="5.5" stroke="#1f4fa8" opacity=".25"/><path d="M4 20V11a7 7 0 0 1 7-7h9"/><ellipse cx="4" cy="20" rx="2.6" ry="1"/><ellipse cx="20" cy="4" rx="1" ry="2.6"/>'),
   coil: S('<path d="M6 19c0 1.2 2.7 2 6 2s6-.8 6-2-2.7-2-6-2-6-.8-6-2 2.7-2 6-2 6-.8 6-2-2.7-2-6-2-6-.8-6-2 2.7-2 6-2 6 .8 6 2"/><path d="M12 3v18" stroke="#1f4fa8" stroke-dasharray="1.5 2"/>'),

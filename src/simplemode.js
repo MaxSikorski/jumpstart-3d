@@ -76,6 +76,7 @@ function initPlate(app) {
   const runners = document.createElement("div"); runners.hidden = true; document.body.append(runners);
   const workshop = group(more, "Workshop", []).querySelector(".simple-grid");
   for (const [id, label, icon, title, run] of [
+    ["simple-run-marble", "Marble Run Maker", "marble", "Build, race and print a marble run", () => app.openMarble()], // jumpstart-3d: More only
     ["simple-run-rib", "Rib", "rib", "Reinforce: straight ribs or corner gussets standing on a flat face", () => app.advanced.rib()],
     ["simple-run-keyhole", "Keyhole slot", "keyhole", "Cut keyhole slots in a face so the part hangs on screws", () => app.advanced.keyhole()],
     ["simple-run-jigs", "Jig Maker", "jig", "Woodworking jigs: miter box, dowel and pocket-hole jigs, squares, drill guides and joint jigs", () => app.advanced.jigs()],
@@ -153,6 +154,7 @@ function initPlate(app) {
     // jumpstart-3d: Beginner dropdown menus live under body, so include their tools in Simple and tutorial proxies.
     for (const original of document.querySelectorAll('#ribbon .bbar button[id^="bb-"], .bb-menu[id^="bb-dd-"] button[id^="bb-"]')) {
       const key = original.id.slice(3);
+      if (key === "marble") continue; // jumpstart-3d: the More entry above serves both workspaces
       if (!TOOLS[key]) { TOOLS[key] = [original.getAttribute("aria-label") || original.textContent.trim(), ""]; other.querySelector(".simple-grid").append(proxy(key)); }
     }
     for (const b of work.querySelectorAll('button[data-for^="bb-"]')) {

@@ -672,6 +672,29 @@ test("hinge companions and sketch guide rails check their references and setting
 });
 
 
+test("angled extrusion, smart rounding and pipe section settings round-trip", async () => {
+  const d = fixture("advanced-sketch-extrude");
+  const extrusion = d.bodies[0].node;
+  Object.assign(extrusion, { taper: 10, tilt: 20, tiltDir: 90 });
+  extrusion.mods = [{ id: "round", seq: 3, t: "fillet", r: 2, smart: true, edges: [] }];
+  d.bodies.push({ ...d.bodies[0], id: "pipe", seq: 4, node: {
+    t: "pipe", section: "star", size: 10, points: 6, inner: 0.5, rot: 30,
+    edgeSegs: [{ t: "line", a: [0, 0, 0], b: [60, 0, 0] }], mods: [],
+  } });
+  const link = await makeLink(d, BASE);
+  assert.equal(link.ok, true, link.message);
+  assert.deepEqual(await readFragment(link.url.split("#")[1]), snapshot(d));
+  for (const change of [
+    (doc) => { doc.bodies[0].node.tilt = 76; },
+    (doc) => { doc.bodies[0].node.mods[0].smart = "yes"; },
+    (doc) => { doc.bodies[1].node.points = 24.5; },
+  ]) {
+    const input = env(d);
+    change(input.doc);
+    throwsShare(() => validateEnvelope(input), "damaged");
+  }
+});
+
 test("unchecked segment fields and edge paths on other nodes are refused", () => {
   for (const key of ['pathSegs', 'railSegs']) {
     const d = fixture('beginner-box'); d.bodies[0].node[key] = [{ t: 'line', a: [0, 0, 0], b: [0, 0, 1] }];

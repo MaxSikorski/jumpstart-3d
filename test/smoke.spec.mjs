@@ -1403,7 +1403,7 @@ test("About keeps the author's tutorial count (fifty-one); the app lists 182; Ab
     const list = window.__app.tutorials.list;
     return [list.length, ...["beginner", "advanced", "arch", "chisel"].map((mode) => list.filter((t) => t.mode === mode).length)];
   })).toEqual([182, 62, 75, 23, 22]); // 3.0.x: his 51 new lessons (Beginner 21, Advanced 10, Architect 10, Chisel 10).  tutorials batch 5: two Beginner and three Advanced lessons. c-first-print (our first Beginner lesson). 2.9.8.9.x added six Beginner and seven Advanced lamp and workshop lessons. // 2.9.6 moved the Lathe off the Beginner ribbon: our Turned bead lesson went to Advanced;
-  for (const t of ["New in version 3.0.6.13", "Feature labels are the same every time:", "New in version 3.0.6.12", "New in version 3.0.1", "Browser panel:"]) await expect(about).toContainText(t); // his newest notes (3.0.6.13) are listed
+  for (const t of ["New in version 3.0.8.2", "New in version 3.0.8.1", "New in version 3.0.8", "New in version 3.0.7", "New in version 3.0.6.13", "Feature labels are the same every time:", "New in version 3.0.6.12", "New in version 3.0.1", "Browser panel:"]) await expect(about).toContainText(t);
   await expect(about).toContainText("Community build adds: named parameters across sketches, features and Beginner shapes, an editable Pattern, CSV parameters, OBJ export, Mesh detail.");
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();

@@ -411,25 +411,122 @@ function planeOf(pl, shift = 0) {
   const o = [pl.o[0] + pl.n[0] * shift, pl.o[1] + pl.n[1] * shift, pl.o[2] + pl.n[2] * shift];
   return new R.Plane(o, pl.x, pl.n);
 }
+// Extrude at an angle (v3.0.7). Taper: the sides lean in (positive) or out (negative) as the
+// profile is pushed, like Fusion 360's taper angle; the sketch plane keeps the drawn size. Tilt:
+// the whole extrusion leans over by an angle, toward a direction in the sketch plane, keeping its
+// height (a slanted prism; the top stays the drawn shape).
+function extrudeDir(node, sign) {
+  const n = Vec.norm(node.plane.n), x = Vec.norm(node.plane.x), y = Vec.cross(n, x);
+  const tilt = Math.max(-80, Math.min(80, node.tilt || 0)) * Math.PI / 180, dirA = (node.tiltDir || 0) * Math.PI / 180;
+  const k = Math.tan(tilt);
+  const u = [0, 1, 2].map((i) => x[i] * Math.cos(dirA) + y[i] * Math.sin(dirA));
+  return { d: [0, 1, 2].map((i) => n[i] * sign + u[i] * k), cos: Math.cos(tilt) };
+}
+// the sides of a solid pushed along `pull` from the plane through `o`, leant by `deg` degrees
+// (positive: narrower away from the plane). Only the sides are touched: faces square to the pull
+// (the two ends) stay as they are.
+function draftSides(solid, o, pull, deg) {
+  const a = Math.abs(deg) * Math.PI / 180;
+  if (a < 1e-9) return solid;
+  const pn = Vec.norm(pull);
+  const da = new OC.BRepOffsetAPI_DraftAngle(solid.wrapped);
+  const P = new OC.gp_Pnt(o[0], o[1], o[2]), D = new OC.gp_Dir(pn[0], pn[1], pn[2]);
+  const pln = new OC.gp_Pln(P, D);
+  const faces = solid.faces;
+  let added = 0, bad = false;
+  try {
+    for (const f of faces) {
+      if (f.geomType === "PLANE") {
+        const nv = f.normalAt(); const nt = nv.toTuple(); nv.delete();
+        if (Math.abs(Vec.dot(Vec.norm(nt), pn)) > 1 - 1e-6) continue; // an end
+      }
+      // matter removed on the pull side for a positive angle: the shape narrows as it goes
+      da.Add(f.wrapped, D, deg > 0 ? a : -a, pln, true);
+      if (!da.AddDone()) { bad = true; break; }
+      added++;
+    }
+    if (bad || !added) throw new Error("x");
+    const pr = new OC.Message_ProgressRange();
+    da.Build(pr); pr.delete();
+    if (!da.IsDone()) throw new Error("x");
+    const out = R.cast(da.Shape());
+    if (!(safeVolume(out) > 1e-9) || !validSolid(out)) { try { out.delete(); } catch (e) {} throw new Error("x"); }
+    solid.delete();
+    return out;
+  } finally {
+    faces.forEach((f) => f.delete());
+    da.delete(); pln.delete(); P.delete(); D.delete();
+  }
+}
+// a taper the side faces can't take (splines, or so steep the shape closes up): built instead as
+// a ruled loft from the drawn profile to the profile offset by the lean at the far end
+function loftTaper(node, start, len, sign, deg, tiltDir) {
+  const off = -Math.tan(deg * Math.PI / 180) * Math.abs(len);
+  const bottom = regionsDrawing(node.regions, node.stretch);
+  let top;
+  try { top = regionsDrawing(node.regions, node.stretch).offset(off, { lineJoinType: "intersection" }); }
+  catch (e) { throw new Error(`A ${Math.abs(deg)}° taper closes this profile up before it reaches ${Math.abs(len)} mm. Use a smaller angle or a shorter distance.`); }
+  const p0 = planeOf(node.plane, start), shift = sign > 0 ? Math.abs(len) : -Math.abs(len);
+  const n = Vec.norm(node.plane.n);
+  const o1 = [0, 1, 2].map((i) => node.plane.o[i] + n[i] * (start + shift) + tiltDir[i] * Math.abs(len));
+  const p1 = new R.Plane(o1, node.plane.x, node.plane.n);
+  const sb = bottom.sketchOnPlane(p0), stp = top.sketchOnPlane(p1);
+  const b = [].concat(sb.sketches || [sb]), t = [].concat(stp.sketches || [stp]);
+  const fail = () => new Error(`This profile can't take a ${Math.abs(deg)}° taper. Try a smaller angle.`);
+  if (b.length !== t.length) throw fail();
+  let out = null;
+  try {
+    for (let i = 0; i < b.length; i++) {
+      const piece = b[i].loftWith(t[i], { ruled: true });
+      out = out ? out.fuse(piece) : piece;
+    }
+  } catch (e) { throw fail(); }
+  if (!(safeVolume(out) > 1e-9)) throw fail();
+  return out;
+}
 function buildExtrude(node) {
   if (!node.regions || !node.regions.length) throw new Error("Select a closed profile to extrude");
   const d1 = node.dist || 0;
   const mode = node.mode || "one";
-  const mk = (start, len) => {
-    const dr = regionsDrawing(node.regions, node.stretch);
-    return dr.sketchOnPlane(planeOf(node.plane, start)).extrude(len);
+  const taper = Math.max(-80, Math.min(80, node.taper || 0)), tilted = Math.abs(node.tilt || 0) > 1e-6;
+  // start: where along the normal the profile sits; len (> 0): how far it goes; sign: which way
+  const mk = (start, len, sign = 1) => {
+    if (!tilted && Math.abs(taper) < 1e-6) {
+      const dr = regionsDrawing(node.regions, node.stretch);
+      return dr.sketchOnPlane(planeOf(node.plane, start)).extrude(len);
+    }
+    // an angled extrusion grows from the sketch plane outward, each way on its own
+    const from = sign > 0 ? start : start + len;
+    const { d, cos } = extrudeDir(node, sign);
+    const along = len / cos;
+    const plain = () => regionsDrawing(node.regions, node.stretch).sketchOnPlane(planeOf(node.plane, from)).extrude(along, { extrusionDirection: d });
+    if (Math.abs(taper) < 1e-6) return plain();
+    const nn = Vec.norm(node.plane.n), lean = [0, 1, 2].map((i) => (d[i] - nn[i] * sign));
+    // leaning and tapered: the sides can't be drafted against the lean, so it is lofted
+    if (tilted) return loftTaper(node, from, len, sign, taper, lean);
+    const o = planeOf(node.plane, from).origin.toTuple();
+    const pull = [0, 1, 2].map((i) => node.plane.n[i] * sign);
+    try { return draftSides(plain(), o, pull, taper); }
+    catch (e) { return loftTaper(node, from, len, sign, taper, lean); }
   };
   if (Math.abs(d1) < 1e-6 && mode !== "two") throw new Error("Distance can't be zero");
-  if (mode === "sym") return mk(-Math.abs(d1) / 2, Math.abs(d1));
-  if (mode === "two") {
-    const a = mk(0, Math.abs(d1) || 0.001);
-    const d2 = Math.abs(node.dist2 || 0);
-    if (d2 < 1e-6) return a;
-    const b = mk(-d2, d2);
+  const angled = tilted || Math.abs(taper) > 1e-6;
+  if (mode === "sym") {
+    if (!angled) return mk(-Math.abs(d1) / 2, Math.abs(d1));
+    // both halves lean away from the sketch plane, mirror images of each other
+    const h = Math.abs(d1) / 2, a = mk(0, h, 1), b = mk(-h, h, -1);
     const u = a.fuse(b); a.delete(); b.delete();
     return u;
   }
-  return d1 > 0 ? mk(0, d1) : mk(d1, -d1);
+  if (mode === "two") {
+    const a = mk(0, Math.abs(d1) || 0.001, 1);
+    const d2 = Math.abs(node.dist2 || 0);
+    if (d2 < 1e-6) return a;
+    const b = mk(-d2, d2, -1);
+    const u = a.fuse(b); a.delete(); b.delete();
+    return u;
+  }
+  return d1 > 0 ? mk(0, d1, 1) : mk(d1, -d1, -1);
 }
 function buildRevolve(node) {
   if (!node.regions || !node.regions.length) throw new Error("Select a closed profile to revolve");
@@ -1431,6 +1528,57 @@ function filletOneByOne(shape, sets, valueOf) {
   return cur;
 }
 
+// Smart fillet / chamfer (v3.0.7): every picked edge gets the biggest size up to the one asked
+// for that it can take. The edges go one at a time on the result so far (biggest first, since
+// they clash most); an edge that can't take the full size tries 3/4, 1/2, 1/3 and 1/6 of it, and
+// one that takes none stays sharp. Notes say which edges were made smaller or left.
+function smartRound(shape, sets, valueOf, isF) {
+  const jobs = [];
+  for (const set of sets) for (const sig of set.edges || []) {
+    const h = [...matchEdges(shape, [sig])];
+    if (h.length) jobs.push({ sig, v: (k) => valueOf(h[0], k), r: set.r });
+  }
+  const size = (j) => { const v = j.v(1); return typeof v === "number" ? v : Array.isArray(v) ? Math.max(...v) : v && v.r != null ? v.r : v && v.distance != null ? v.distance : v && v.distances ? Math.max(...v.distances) : 0; };
+  jobs.sort((a, b) => size(b) - size(a));
+  const one = (cur, h, v) => {
+    if (isF && v && typeof v === "object" && !Array.isArray(v) && v.pts) return filletWith(cur, (e) => (e.hashCode === h ? v : null));
+    // (a chamfer's reference face was found on the original shape: on a changed shape, equal distances)
+    if (!isF && v && typeof v === "object" && !Array.isArray(v)) v = v.distance != null ? v.distance : v.distances ? v.distances[0] : 1;
+    return isF ? cur.fillet((e) => (e.hashCode === h ? v : null)) : cur.chamfer((e) => (e.hashCode === h ? v : null));
+  };
+  let cur = shape.clone();
+  const full = [], smaller = [], sharp = [];
+  const t0 = Date.now();
+  for (const j of jobs) {
+    if (Date.now() - t0 > 20000) { sharp.push(j); continue; }
+    const h = edgeAlong(cur, j.sig);
+    if (h == null) { full.push(j); continue; } // taken in by a neighbour's rounding
+    let done = false;
+    for (const k of [1, 0.75, 0.5, 1 / 3, 1 / 6]) {
+      try {
+        const out = one(cur, h, j.v(k));
+        if (!roundingSane(out, cur)) { out.delete(); continue; }
+        cur.delete(); cur = out; done = true;
+        (k === 1 ? full : smaller).push({ ...j, k });
+        break;
+      } catch (e) { /* smaller next */ }
+    }
+    if (!done) sharp.push(j);
+  }
+  if (!full.length && !smaller.length) { cur.delete(); return null; }
+  const what = isF ? "Smart fillet" : "Smart chamfer", unit = (v) => `${+v.toFixed(2)} mm`;
+  if (smaller.length || sharp.length) {
+    const parts = [`${full.length} edge${full.length === 1 ? "" : "s"} at full size`];
+    if (smaller.length) {
+      const sizes = [...new Set(smaller.map((j) => unit(size(j) * j.k)))].join(", ");
+      parts.push(`${smaller.length} made smaller to fit (${sizes})`);
+    }
+    if (sharp.length) parts.push(`${sharp.length} left sharp (no room for even a small ${isF ? "rounding" : "bevel"})`);
+    note(`${what}: ${parts.join("; ")}.`);
+  }
+  return cur;
+}
+
 // ---------------------------------------------------------------- Puzzlefier (v2.9.9.9.15)
 // Any solid cut into a 3D puzzle. The solid is turned by the chosen angle about Z, cut on a grid
 // of planes (layers along X, Y or Z, columns, blocks) or into wedges round its middle, and each
@@ -1969,7 +2117,9 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
         // that works, and say which ones stayed sharp (a fillet that only partly fits is far more
         // useful than none). Only when not one edge works does the size message below appear.
         let part = null;
-        try { part = isF && radius.size > 1 ? filletOneByOne(shape, sets, valueOf) : null; } catch (err) { part = null; }
+        // Smart: each edge gets the biggest size that fits (or is left sharp), fillet or chamfer
+        if (mod.smart) { try { part = smartRound(shape, sets, valueOf, isF); } catch (err) { part = null; } }
+        else try { part = isF && radius.size > 1 ? filletOneByOne(shape, sets, valueOf) : null; } catch (err) { part = null; }
         if (part) { shape.delete(); return part; }
         // find roughly the largest size that does fit, so the message can say what to use
         let lo = 0, hi = 1;
@@ -4598,14 +4748,59 @@ function helixWireTaper(pitch, height, radius, center, dir, left, angleDeg) {
   return w;
 }
 // cross-section drawings for pipes and coils, centred on the origin; x points "outward"
-function sectionDrawing(kind, size) {
-  const s = size;
-  if (kind === "square") return polyDrawing([[-s / 2, -s / 2], [s / 2, -s / 2], [s / 2, s / 2], [-s / 2, s / 2]]);
-  if (kind === "triangle" || kind === "triangle-in") {
+// A pipe's (or coil's) cross-section, centred on the path. size is the width (a circle's
+// diameter; a regular shape's distance across its flats; a star's tips). Pipe shapes (v3.0.7):
+// rectangle and oval (size2 is the height), rounded square (corner radius cr), half round,
+// pentagon, hexagon, octagon, star (points, inner ratio), cross. rot turns the section about the
+// path, in degrees.
+const SECTION_SIDES = { pentagon: 5, hexagon: 6, octagon: 8 };
+function sectionDrawing(kind, size, o = {}) {
+  const s = size, h2 = o.size2 > 0 ? o.size2 : size;
+  let dr;
+  if (kind === "square") dr = polyDrawing([[-s / 2, -s / 2], [s / 2, -s / 2], [s / 2, s / 2], [-s / 2, s / 2]]);
+  else if (kind === "triangle" || kind === "triangle-in") {
     const h = (s * Math.sqrt(3)) / 2, f = kind === "triangle-in" ? -1 : 1;
-    return polyDrawing([[f * (2 * h) / 3, 0], [-f * h / 3, s / 2], [-f * h / 3, -s / 2]].map(([x, y]) => [x, f * y]));
+    dr = polyDrawing([[f * (2 * h) / 3, 0], [-f * h / 3, s / 2], [-f * h / 3, -s / 2]].map(([x, y]) => [x, f * y]));
+  } else if (kind === "rect") dr = polyDrawing([[-s / 2, -h2 / 2], [s / 2, -h2 / 2], [s / 2, h2 / 2], [-s / 2, h2 / 2]]);
+  else if (kind === "rounded") {
+    const r = Math.max(0, Math.min(s / 2 - 1e-3, o.cr != null ? o.cr : s * 0.2)), a = s / 2;
+    dr = r < 1e-3 ? polyDrawing([[-a, -a], [a, -a], [a, a], [-a, a]]) : R.draw([-a + r, -a]).lineTo([a - r, -a]).threePointsArcTo([a, -a + r], [a - r + r * Math.SQRT1_2, -a + r - r * Math.SQRT1_2])
+      .lineTo([a, a - r]).threePointsArcTo([a - r, a], [a - r + r * Math.SQRT1_2, a - r + r * Math.SQRT1_2])
+      .lineTo([-a + r, a]).threePointsArcTo([-a, a - r], [-a + r - r * Math.SQRT1_2, a - r + r * Math.SQRT1_2])
+      .lineTo([-a, -a + r]).threePointsArcTo([-a + r, -a], [-a + r - r * Math.SQRT1_2, -a + r - r * Math.SQRT1_2]).close();
+  } else if (kind === "oval") dr = ellipseDrawing(s / 2, h2 / 2);
+  else if (kind === "half") {
+    // half round: flat side down, its middle (the bounding box's) on the path
+    const r = s / 2;
+    dr = R.draw([-r, -r / 2]).lineTo([r, -r / 2]).threePointsArcTo([-r, -r / 2], [0, r / 2]).close();
+  } else if (SECTION_SIDES[kind]) {
+    const n = SECTION_SIDES[kind], R0 = (s / 2) / Math.cos(Math.PI / n);
+    // flats top and bottom where the shape allows (a hexagon lies flat like a nut)
+    const off = n % 2 ? Math.PI / 2 : Math.PI / n;
+    const pts = []; for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; pts.push([R0 * Math.cos(a), R0 * Math.sin(a)]); }
+    if (n % 2) { const lo = Math.min(...pts.map((q) => q[1])), hi = Math.max(...pts.map((q) => q[1])); pts.forEach((q) => (q[1] -= (lo + hi) / 2)); }
+    dr = polyDrawing(pts);
+  } else if (kind === "star") {
+    const n = Math.max(3, Math.min(24, Math.round(o.points || 5))), ro = s / 2, ri = ro * Math.max(0.15, Math.min(0.95, o.inner || 0.5));
+    const pts = []; for (let i = 0; i < n * 2; i++) { const a = Math.PI / 2 + (i / (n * 2)) * Math.PI * 2, r = i % 2 ? ri : ro; pts.push([r * Math.cos(a), r * Math.sin(a)]); }
+    dr = polyDrawing(pts);
+  } else if (kind === "cross") {
+    const a = s / 2, t = Math.max(s * 0.1, Math.min(s * 0.9, o.arm || s * 0.36)) / 2;
+    dr = polyDrawing([[-t, -a], [t, -a], [t, -t], [a, -t], [a, t], [t, t], [t, a], [-t, a], [-t, t], [-a, t], [-a, -t], [-t, -t]]);
+  } else dr = R.drawCircle(s / 2);
+  if (o.rot) dr = dr.rotate(o.rot, [0, 0]);
+  return dr;
+}
+// the same section shrunk by a wall all round (a hollow pipe's inside)
+function sectionInset(kind, size, o, wall) {
+  if (!kind || kind === "circle") return R.drawCircle(size / 2 - wall);
+  try { const d = sectionDrawing(kind, size, o).offset(-wall, { lineJoinType: "intersection" }); return d; }
+  catch (e) {
+    // too thin to offset cleanly: scaled down instead
+    const h2 = o.size2 > 0 ? o.size2 : size, k = Math.min((size - 2 * wall) / size, (h2 - 2 * wall) / h2);
+    if (!(k > 0.01)) throw new Error("The wall is too thick for this pipe size");
+    return sectionDrawing(kind, size, o).scale(k, [0, 0]);
   }
-  return R.drawCircle(s / 2);
 }
 const Vec = {
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
@@ -4639,7 +4834,7 @@ function buildPipe(node) {
     node = { ...node, pathSegs: sg, flip: false, dist: 1 };
   }
   const segs = node.pathSegs || [];
-  if (segs.length === 1 && segs[0].t === "bsp" && !node.hollow && !node._try) {
+  if (segs.length === 1 && segs[0].t === "bsp" && !node.hollow && !node._try && (!node.section || node.section === "circle")) {
     const size = clampPos(node.size ?? 5), P0 = segs[0].pts;
     // a bend much tighter than the tube can't sweep (and finding that out is slow): smooth first
     // the engine's sweep can come out wrong without failing on a long hand-drawn line (flattened
@@ -4809,22 +5004,24 @@ function buildPipeShell(node) {
   // a full circle: the section turned round the circle's axis (an exact ring; a sweep round a
   // closed circle leaves seams the cuts for a hollow or a channel can't handle)
   const ring = segs.length === 1 && segs[0].t === "circle" ? segs[0] : null;
-  const solidOf = (sz) => {
-    const sk = sectionDrawing(node.section || "circle", sz).sketchOnPlane(plane);
+  const secO = { size2: node.size2, cr: node.cr, points: node.points, inner: node.inner, arm: node.arm, rot: node.rot };
+  const solidOf = (wall) => {
+    const sk = (wall ? sectionInset(node.section || "circle", size, secO, wall) : sectionDrawing(node.section || "circle", size, secO)).sketchOnPlane(plane);
     try {
       if (ring) { const f = R.makeFace(sk.wire); try { return R.revolution(f, ring.c, ring.n, 360); } finally { f.delete(); } }
       return pipe(sk.wire, spine, "perp");
     } finally { sk.delete(); }
   };
   try {
-    let out = solidOf(size);
+    let out = solidOf(0);
     if (node.hollow) {
-      const inner = size - 2 * clampPos(node.wall ?? 1);
-      if (inner <= 0.01) throw new Error("The wall is too thick for this pipe size");
+      const wall = clampPos(node.wall ?? 1), narrow = node.section === "rect" || node.section === "oval" ? Math.min(size, node.size2 > 0 ? node.size2 : size) : node.section === "half" ? size / 2 : node.section === "cross" ? Math.max(size * 0.1, Math.min(size * 0.9, node.arm || size * 0.36)) : node.section === "star" ? size * Math.max(0.15, Math.min(0.95, node.inner || 0.5)) : size;
+      if (narrow - 2 * wall <= 0.01) throw new Error("The wall is too thick for this pipe size");
       // a channel: the solid pipe is halved first, then hollowed (halving the hollow tube itself
       // trips the engine up on closed loops)
-      if (node.channel) { const ch = channelCut(out, spine, size, node.open || "top"); out.delete(); out = ch; }
-      const h = solidOf(inner); const c = out.cut(h); out.delete(); h.delete(); out = c;
+      const reach = node.section === "rect" || node.section === "oval" ? Math.max(size, node.size2 > 0 ? node.size2 : size) : node.section && SECTION_SIDES[node.section] ? size / Math.cos(Math.PI / SECTION_SIDES[node.section]) : size;
+      if (node.channel) { const ch = channelCut(out, spine, reach, node.open || "top"); out.delete(); out = ch; }
+      const h = solidOf(wall); const c = out.cut(h); out.delete(); h.delete(); out = c;
       if (node.channel && !(safeVolume(out) > 1e-9)) throw new Error("The channel came out empty: try the other open side.");
     }
     return out;

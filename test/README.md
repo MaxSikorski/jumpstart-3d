@@ -33,6 +33,8 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 | `meshrepair.test.mjs` | Open-box repair dimensions, surface area, triangle count and import confirmation versus a closed box |
 | `gptreview40.spec.mjs` | Open-top STL asks first with a sized repair note, closed box imports at once, Simple Find a tool ranking, OBJ export and re-import keep 20 mm |
 | `lsguard-kit.test.mjs` | Layerscape review fixtures covering crafted piece IDs, external addresses and oversized projects |
+| `marbleguard.test.mjs` | Saved Marble Run layout, trace and settings validation |
+| `upstream3082.spec.mjs` | Both builds: parameter-bound angled extrusion, smart fillet, hexagon pipe, and Marble Run Maker from More through Send to design |
 | `mediasrc.spec.mjs` | Both builds: no project URL requests through load or direct use; embedded pictures still display |
 
 ## How CI runs it

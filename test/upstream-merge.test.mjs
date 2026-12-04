@@ -91,9 +91,8 @@ test("a made-up port sorts every kind of change", withTmp((w) => {
   assert.match(readFileSync(join(r.treeDir, "src/clash.js"), "utf8").split("\n")[4], /^<<<<<<< ours/);
   assert.ok(!existsSync(join(r.treeDir, "src/ours-only.js")), "files upstream did not touch are not written");
   for (const s of ["src/clash.js:5", "src/pic.bin", "src/gone2.js", "src/skipped.js", "tests/b.cjs", "build.sh", "src/brand-new.js"]) assert.ok(r.report.includes(s), "report mentions " + s);
-  // the credit: exactly this warning, nothing else (the report text always says "Created by J.Siwek" in its Next steps)
-  assert.deepEqual(r.warnings, ['HIGH: src/credit.js lost "Created by J.Siwek" in the merge. The credit must stay.']);
-  assert.ok(r.report.includes("lost \"Created by J.Siwek\""));
+  assert.deepEqual(r.warnings, ["HIGH: src/credit.js lost the JumpStart original credit in the merge. The credit must stay."]);
+  assert.match(r.report, /keep the JumpStart original credit as it is/);
   assert.equal(git(ours, "rev-parse", "HEAD").trim(), head);
   assert.equal(git(ours, "branch", "--list", "upstream-*").trim(), "");
   assert.equal(git(ours, "status", "--porcelain").trim(), "");
@@ -106,7 +105,8 @@ test("a made-up port sorts every kind of change", withTmp((w) => {
   assert.ok(!existsSync(join(real.worktree, "src/gone.js")), "a file upstream deleted and we never changed is removed");
   assert.match(readFileSync(join(real.worktree, "src/clash.js"), "utf8"), /^<<<<<<< ours$/m);
   assert.match(git(real.worktree, "status", "--porcelain"), /src\/touched\.js/);
-  assert.equal(git(ours, "status", "--porcelain").trim(), "", "the original checkout is untouched");
+  assert.equal(git(ours, "status", "--porcelain", "--untracked-files=no").trim(), "", "tracked files in the original checkout are untouched");
+  assert.equal(real.reportFile, join(ours, ".claude", "notes", "upstream", "upstream-1.1-report.md"));
   assert.ok(existsSync(real.reportFile));
 }));
 
@@ -132,6 +132,7 @@ test("a conflict with no parsed hunks is still listed for a person", () => {
     entries: [{ path: "app/src/x.js", dest: "src/x.js", area: "src", upstream: "changed", status: "conflict", hunks: [] }] };
   const text = renderReport(r);
   assert.match(text, /## Needs a human\n\n- \*\*Conflict\*\* src\/x\.js: git reported a conflict but no marker lines were found/);
+  assert.match(text, /keep the JumpStart original credit as it is/);
   assert.doesNotMatch(text, /Nothing: every change/);
 });
 

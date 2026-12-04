@@ -256,6 +256,10 @@ export function initBeginner(app) {
       btn("puzzle", "Puzzlefier", "Puzzlefier: turn the selected object into a 3D puzzle with locking pieces, then export it as 3MF or STL", () => app.advanced.puzzle(), "bb-puzzle", true);
       btn("box", "Shape Storage", "Storage from Shape: turn the selected shape into stacked bins that lock together, or a case with drawers", () => app.advanced.openStorage(), "bb-storage", true);
     });
+    // jumpstart-3d: keep Marble Run Maker behind More.
+    dd("marble", "More", "bb-dd-more", "More maker tools", () => {
+      btn("marble", "Marble Run Maker", "Marble Run Maker: snap together a marble run with curves, hills, jumps, spirals and gates, race up to six marbles down it, then print it (opens in its own window)", () => app.openMarble(), "bb-marble", true);
+    });
     bar.append(el("button", { class: "ibtn panel-toggle", onclick: () => $("shapes-tab").click() }, el("span", { class: "lbl" }, "Objects")));
     ribbon.append(bar);
     updateRibbon();
