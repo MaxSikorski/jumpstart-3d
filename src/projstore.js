@@ -40,7 +40,7 @@ const preserved = new Set(); // ids whose fallback version a merge kept as a cop
 const seen = new Map(); // id -> the `_updated` of the copy this page last read or wrote (0 = none): the base of a write that names none
 
 // ---------------------------------------------------------------- IndexedDB driver
-function openDB(target, onLegacyClose) {
+function openDB(target, onLegacyClose, onLateSuccess) {
   return new Promise((res) => {
     function open(version) {
       let fresh = false;
@@ -64,13 +64,13 @@ function openDB(target, onLegacyClose) {
         let blocked = false;
         r.onblocked = () => { blocked = true; res(null); };
         r.onsuccess = () => {
-          if (blocked) { r.result.close(); return; }
           const db = r.result;
           db.onversionchange = () => {
             db.close();
             if (db.version === 1) onLegacyClose?.(db);
           };
-          res(db);
+          if (blocked) { if (onLateSuccess) onLateSuccess(db); else db.close(); }
+          else res(db);
         };
         r.onerror = () => { if (fresh) open(2); else res(null); };
       } catch (e) { res(null); }
@@ -156,6 +156,10 @@ async function sweepMeshes(db) {
     let pending = 3;
     const complete = () => {
       if (--pending) return;
+      for (const key of rescueKeysHere()) {
+        const raw = readJSON(key, null)?.doc;
+        if (typeof raw === "string") for (const id of refsOf(raw)) garbage.delete(id);
+      }
       for (const id of garbage) meshes.delete(id);
     };
     markMeshRefs(tx.objectStore("docs"), garbage, (raw) => raw, complete);
@@ -529,9 +533,9 @@ function idbDriver(db, guard) {
     },
     // Queue the rescue record and any mesh writes before the unload handler returns.
     putNow(id, source, entry, base, edited) {
-      const { raw, refs, bytes, hasInlineMesh } = storedSource(source, docOf(source), split);
+      const { raw, refs, bytes } = storedSource(source, docOf(source), split);
       if (refs.size !== bytes.size) { rescueWrite(id, typeof source === "string" ? source : JSON.stringify(source), entry, base, edited); return; }
-      if (!refs.size && !hasInlineMesh) rescueWrite(id, raw, entry, base, edited);
+      if (!refs.size) rescueWrite(id, raw, entry, base, edited);
       const tx = db.transaction(refs.size ? [MESH, "meta"] : "meta", "readwrite", { durability: "strict" });
       const done = committed(tx);
       try {
@@ -677,7 +681,7 @@ export function openProjectStore({ upgradeAfter = Promise.resolve() } = {}) {
   };
   function upgrade() {
     if (!legacy || upgrading) return;
-    upgrading = openDB(2).then(async (db) => {
+    upgrading = openDB(2, undefined, takeOver).then(async (db) => {
       if (!db && !gap) return; // The original connection can still serve inline saves.
       activate(db, guard.on ? guard : undefined);
       for (const [id, { args, backup }] of closing) {
@@ -771,6 +775,8 @@ export function openProjectStore({ upgradeAfter = Promise.resolve() } = {}) {
           const rescue = { args: [id, source, entry, base, edited], backup: null };
           closing.set(id, rescue);
           const { raw, refs } = storedSource(source, docOf(source), false);
+          // The v1 connection is already closed here. If localStorage is full
+          // and the page is torn down before v2 opens, this edit cannot be saved.
           if (!refs.size) rescue.backup = rescueWrite(id, raw, entry, base, edited);
         } else (driver || localDriver).putNow(id, source, entry, base, edited);
       } catch (e) {}

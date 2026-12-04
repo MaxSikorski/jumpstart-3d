@@ -692,3 +692,44 @@ test("WebDAV open prepares mesh assets before writing the object", async () => {
   assert.match(put, /await Promise\.all\(prepareMeshAssets\(next\)\)/);
   assert.match(put, /ps\.put\(did, next,/);
 });
+
+test("sweep retains mesh bytes referenced only by a local rescue", async (t) => {
+  const storage = storageMemory(t), db = await projectDB(t);
+  await hashAssets(doc);
+  const split = splitMeshDoc(doc), key = sha(payload);
+  db.stores.meshBytes.set(key, payload);
+  storage.setItem("workplane.rescue.v1.other.design", JSON.stringify({ id: "design", doc: JSON.stringify(split.doc) }));
+  await db.ps.del("unrelated");
+  db.idle.shift()();
+  await db.flushed();
+  assert(db.stores.meshBytes.has(key));
+});
+
+test("a blocked upgrade adopts its late successful connection", async (t) => {
+  storageMemory(t);
+  const db = await projectDB(t, { legacy: true });
+  db.stores.entries.set("existing", { id: "existing", name: "Existing" });
+  await nextTask();
+  db.finishUpgrade();
+  await nextTask();
+  assert.equal(db.ps.meshEnabled, true);
+  assert((await db.ps.list()).some((entry) => entry.id === "existing"));
+});
+
+test("an inline close rescue survives an IndexedDB quota failure", async (t) => {
+  const storage = storageMemory(t), db = await projectDB(t);
+  const fresh = { ...doc, assets: { [id]: { ...asset } } };
+  db.failPut((name) => name === "meta");
+  db.ps.putNow("inline-quota", fresh, { id: "inline-quota", updated: 4 });
+  await db.flushed();
+  assert(Object.values(storage).some((value) => typeof value === "string" && value.includes("inline-quota") && value.includes(asset.data)));
+});
+
+test("gap close cannot write an oversized rescue to an already closed v1 connection", async (t) => {
+  const storage = storageMemory(t), db = await projectDB(t, { legacy: "closing" });
+  storage.setItem = () => { throw new DOMException("Quota", "QuotaExceededError"); };
+  db.ps.putNow("gap-quota", doc, { id: "gap-quota", updated: 3 });
+  await db.flushed();
+  assert.equal([...db.stores.meta.values()].some((record) => record?.id === "gap-quota"), false);
+  assert.equal(Object.values(storage).some((value) => typeof value === "string" && value.includes("gap-quota")), false);
+});
