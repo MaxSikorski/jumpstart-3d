@@ -163,7 +163,8 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-router","Freehand Router","ad-advmod",null,"Freehand Router: draw on any face, flat or curved, with a finger, pen or mouse to cut a groove"],
       ["ad-lattice","Lattice","ad-advmod",null,"Turn a solid body into a honeycomb, triangle, circle or screen-mesh lattice inside a solid frame"],
       ["ad-expandable","Expandable","ad-advmod",null,"Make a solid shape expandable: a hollow stack of rings that slide, twist or spin out (fidget toys), printed in one piece"],
-      ["ad-puzzle","Puzzlefier","ad-advmod",null,"Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL"]
+      ["ad-puzzle","Puzzlefier","ad-advmod",null,"Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL"],
+      ["ad-marble","Marble Run Maker","ad-more-makers","marble","Marble Run Maker: build, race and print a marble run"]
     ]],
     ["Inspect", [
       ["ad-section","Section Analysis",null,"section","Cut the view with a plane to look inside your design (the design doesn't change)"]
@@ -195,6 +196,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["sim-bins","Bin & Box Maker","ws-simulate","box","Make part bins and organiser boxes: open bins, drawers, tilt-out bins and door cabinets, stacked and interlocking, with compartments, scoops, label lips and lids"],
       ["sim-cosforge","CosForge","ws-simulate","cosforge","Design cosplay costumes: a mannequin from your measurements, themed parts to shape, sculpt and fit, then cut into printable pieces with joints (opens in its own window)"],
       ["sim-layerscape","Layerscape","ws-simulate","layerscape","Layerscape: turn a photo into a layered, slot-together diorama: pick the pieces, check the build in 3D, then export laser-cut sheets, printable art or a 3D print kit, or add the finished diorama to your design (opens in its own window)"],
+      ["sim-marble","Marble Run Maker","sim-more-makers","marble","Marble Run Maker: build, race and print a marble run"],
       ["sim-helmet","Helmet Maker","ws-simulate","helmet","Build a contemporary sci-fi helmet sized to the wearer's head: templates, a traced or drawn visor, details, finishes and a rendered picture, then cut it for printing (opens in its own window)"],
       ["sim-flexigen","FlexiGen","ws-simulate","flexigen","Turn one object into a print-in-place articulated flexi model (your design is not changed)"],
       ["sim-neon","Neon Sign Builder","ws-simulate","neon","Neon Sign Builder: glowing text, shapes and traced images as 3D-printed shells for LED strips, with a snap-in backing, cut into pieces for your printer, and a light show"],
