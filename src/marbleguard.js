@@ -1,5 +1,10 @@
 // jumpstart-3d: rebuild saved Marble Run data before it can drive geometry or rendering.
+import { defaultRun, dims, MARBLES, PIECES } from "./marbleconfig.js";
+import { PRINTERS } from "./printers.js";
+
 export const RUN_LIMITS = { pieces: 48, signs: 12, decor: 12 };
+const MAX_TRACK_WORK = 120000;
+const DIAMETERS = MARBLES.map((m) => m.d);
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const bounded = (value, min, max, fallback) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 const integer = (value, min, max, fallback) => Math.round(bounded(value, min, max, fallback));
@@ -40,7 +45,7 @@ function picture(value) {
   return { rings: value.rings.map((ring) => ring.map(([x, y]) => [x, y])) };
 }
 
-export function cleanMarbleRun(raw, defaults, pieces, printers, diameters) {
+export function cleanMarbleRun(raw, defaults = defaultRun(), pieces = PIECES, printers = PRINTERS, diameters = DIAMETERS) {
   if (!object(raw) || raw.v !== 1 || !Array.isArray(raw.pieces) || raw.pieces.length > RUN_LIMITS.pieces) return null;
   const ids = new Set();
   const track = [];
@@ -54,6 +59,23 @@ export function cleanMarbleRun(raw, defaults, pieces, printers, diameters) {
       h: bounded(pc.h, -2 * Math.PI, 2 * Math.PI, 0), z: bounded(pc.z, -400, 400, 0),
     });
   }
+  const marble = pick(raw.marble, diameters, defaults.marble);
+  const lanes = track.some((pc) => pieces[pc.type].one) ? 1 : integer(raw.lanes, 1, 6, defaults.lanes);
+  const printer = typeof raw.printer === "string" && Object.hasOwn(printers, raw.printer) ? raw.printer : defaults.printer;
+  const requestedLen = bounded(raw.maxLen, 0, 1000, 0);
+  const maxLen = requestedLen >= 40 ? requestedLen : 0;
+  const { C } = dims({ marble, lanes });
+  const bed = printers[printer];
+  const cutLength = Math.min(maxLen || Infinity, bed?.w || Infinity, bed?.d || Infinity);
+  // Mesh sampling grows with lane length. Short print sections also repeat geometry and fit checks.
+  let work = 0;
+  for (const pc of track) {
+    const settings = pieces[pc.type].p;
+    const cells = pc.p.len ?? settings.len ?? (pc.p.r ?? settings.r ?? 1) * 3;
+    const length = cells * C;
+    work += length * lanes * Math.min(3, Math.max(1, length / cutLength));
+    if (work > MAX_TRACK_WORK) return null;
+  }
   const ornaments = (items, limit, clean) => {
     const out = [];
     for (const item of Array.isArray(items) ? items.slice(0, limit) : []) {
@@ -64,12 +86,8 @@ export function cleanMarbleRun(raw, defaults, pieces, printers, diameters) {
     return out;
   };
   const marbles = Array.isArray(raw.marbles) ? raw.marbles.slice(0, 6).filter(object).map((m) => ({ color: color(m.color, defaults.marbles[0].color) })) : [];
-  const maxLen = bounded(raw.maxLen, 0, 1000, 0);
   return {
-    v: 1, pieces: track, marble: pick(raw.marble, diameters, defaults.marble),
-    lanes: track.some((pc) => pieces[pc.type].one) ? 1 : integer(raw.lanes, 1, 6, defaults.lanes),
-    printer: typeof raw.printer === "string" && Object.hasOwn(printers, raw.printer) ? raw.printer : defaults.printer,
-    maxLen: maxLen >= 40 ? maxLen : 0,
+    v: 1, pieces: track, marble, lanes, printer, maxLen,
     lift: bounded(raw.lift, 0, 400, 0), trackColor: color(raw.trackColor, defaults.trackColor), poleColor: color(raw.poleColor, defaults.poleColor),
     marbles: marbles.length ? marbles : defaults.marbles,
     signs: ornaments(raw.signs, RUN_LIMITS.signs, (sign) => {

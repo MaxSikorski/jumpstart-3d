@@ -254,7 +254,7 @@ export function initPipeCoil(app, X) {
     const st = { path: null, edges: [], section: "circle", size: 5, size2: 3, cr: 1, points: 5, inner: 50, arm: 2, rot: 0, hollow: false, wall: 1, channel: false, open: "top", op: "new", editing, hover: null, chain: true, dist: 1, flip: false, around: null, aroundPick: false, aroundOff: 0 };
     if (ex) {
       const n = ex.node;
-      Object.assign(st, { size2: n.size2 ?? (n.size ?? 5) * 0.6, cr: n.cr ?? (n.size ?? 5) * 0.2, points: n.points ?? 5, inner: Math.round((n.inner ?? 0.5) * 100), arm: n.arm ?? (n.size ?? 5) * 0.36, rot: n.rot || 0 });
+      Object.assign(st, { size2: n.size2 ?? (n.size ?? 5) * 0.6, cr: n.cr ?? (n.size ?? 5) * 0.2, points: n.points ?? 5, inner: Math.round((n.inner ?? 0.5) * 100), arm: Math.max(0.05, n.arm ?? (n.size ?? 5) * 0.36), rot: n.rot || 0 });
       Object.assign(st, { path: n.path || null, section: n.section || "circle", size: n.size ?? 5, hollow: !!n.hollow, wall: n.wall ?? 1, channel: !!n.channel, open: n.open || "top", op: ex.op, fixedSegs: n.edgeSegs || null, dist: n.dist ?? 1, flip: !!n.flip, aroundOff: n.aroundOff ?? 0 });
     }
     const pathSegsNow = () => (st.edges.length ? chainSegs(st.edges.map((e) => e.segs)) : st.fixedSegs || null);
@@ -301,7 +301,7 @@ export function initPipeCoil(app, X) {
             // sensible sizes for a shape's extra settings the first time it is picked
             if (k === "rect" || k === "oval") st.size2 = st.size2 > 0 && st.size2 < st.size ? st.size2 : +(st.size * 0.6).toFixed(2);
             if (k === "rounded") st.cr = Math.min(st.cr, st.size / 2 - 0.05) > 0 ? Math.min(st.cr, st.size / 2 - 0.05) : +(st.size * 0.2).toFixed(2);
-            if (k === "cross") st.arm = st.arm > 0 && st.arm < st.size ? st.arm : +(st.size * 0.36).toFixed(2);
+            if (k === "cross") st.arm = Math.max(0.05, st.arm < st.size ? st.arm : +(st.size * 0.36).toFixed(2));
             st.section = k; refresh();
           } });
           b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg><span>${name}</span>`;
@@ -317,7 +317,7 @@ export function initPipeCoil(app, X) {
           body.append(row("Points", app.numField({ value: st.points, id: "pp-points", min: 3, max: 24, step: 1, unit: "", live: true, onCommit: (v) => { st.points = Math.max(3, Math.min(24, Math.round(v))); refresh(false); } }), "pp-points"));
           body.append(row("Inner size", app.numField({ value: st.inner, id: "pp-inner", min: 15, max: 95, step: 5, unit: "%", live: true, onCommit: (v) => { st.inner = Math.max(15, Math.min(95, v)); refresh(false); } }), "pp-inner"));
         }
-        if (sec === "cross") body.append(row("Arm width", app.numField({ value: st.arm, id: "pp-arm", min: 0.05, step: 0.25, live: true, onCommit: (v) => { st.arm = v; refresh(false); } }), "pp-arm"));
+        if (sec === "cross") body.append(row("Arm width", app.numField({ value: st.arm, id: "pp-arm", min: 0.05, step: 0.25, live: true, onCommit: (v) => { st.arm = Math.max(0.05, v); refresh(false); } }), "pp-arm"));
         if (sec !== "circle") body.append(row("Turn", app.numField({ value: st.rot, id: "pp-rot", min: -360, max: 360, step: 15, angle: true, unit: "°", live: true, onCommit: (v) => { st.rot = v; refresh(false); } }), "pp-rot"));
         body.append(el("label", { class: "check" }, el("input", { type: "checkbox", id: "pp-hollow", checked: st.hollow, onchange: (e) => { st.hollow = e.target.checked; refresh(); } }), "Hollow"));
         if (st.hollow) body.append(row("Section thickness", app.numField({ value: st.wall, id: "pp-wall", min: 0.05, step: 0.1, live: true, onCommit: (v) => { st.wall = v; refresh(false); } }), "pp-wall"));

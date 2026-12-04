@@ -1536,14 +1536,17 @@ function smartRound(shape, sets, valueOf, isF) {
   const jobs = [];
   for (const set of sets) for (const sig of set.edges || []) {
     const h = [...matchEdges(shape, [sig])];
-    if (h.length) jobs.push({ sig, v: (k) => valueOf(h[0], k), r: set.r });
+    if (h.length) jobs.push({ sig, v: (k) => valueOf(h[0], k), set });
   }
   const size = (j) => { const v = j.v(1); return typeof v === "number" ? v : Array.isArray(v) ? Math.max(...v) : v && v.r != null ? v.r : v && v.distance != null ? v.distance : v && v.distances ? Math.max(...v.distances) : 0; };
   jobs.sort((a, b) => size(b) - size(a));
-  const one = (cur, h, v) => {
+  const one = (cur, h, v, faceHash) => {
     if (isF && v && typeof v === "object" && !Array.isArray(v) && v.pts) return filletWith(cur, (e) => (e.hashCode === h ? v : null));
-    // (a chamfer's reference face was found on the original shape: on a changed shape, equal distances)
-    if (!isF && v && typeof v === "object" && !Array.isArray(v)) v = v.distance != null ? v.distance : v.distances ? v.distances[0] : 1;
+    if (!isF && v && typeof v === "object" && !Array.isArray(v)) {
+      // The original face hash may have changed after chamfering an adjacent edge.
+      if (v.distances) v = { distances: v.distances, selectedFace: (f) => f.when(({ element }) => element.hashCode === faceHash) };
+      else v = v.distance ?? 1;
+    }
     return isF ? cur.fillet((e) => (e.hashCode === h ? v : null)) : cur.chamfer((e) => (e.hashCode === h ? v : null));
   };
   let cur = shape.clone();
@@ -1553,10 +1556,13 @@ function smartRound(shape, sets, valueOf, isF) {
     if (Date.now() - t0 > 20000) { sharp.push(j); continue; }
     const h = edgeAlong(cur, j.sig);
     if (h == null) { full.push(j); continue; } // taken in by a neighbour's rounding
+    const twoDistances = !isF && j.set.ct === "two";
+    const faceHash = twoDistances ? chamferFaces(cur, new Map([[h, j.set]])).get(h) : null;
+    if (twoDistances && faceHash == null) { sharp.push(j); continue; }
     let done = false;
     for (const k of [1, 0.75, 0.5, 1 / 3, 1 / 6]) {
       try {
-        const out = one(cur, h, j.v(k));
+        const out = one(cur, h, j.v(k), faceHash);
         if (!roundingSane(out, cur)) { out.delete(); continue; }
         cur.delete(); cur = out; done = true;
         (k === 1 ? full : smaller).push({ ...j, k });
@@ -4753,7 +4759,7 @@ function helixWireTaper(pitch, height, radius, center, dir, left, angleDeg) {
 // rectangle and oval (size2 is the height), rounded square (corner radius cr), half round,
 // pentagon, hexagon, octagon, star (points, inner ratio), cross. rot turns the section about the
 // path, in degrees.
-const SECTION_SIDES = { pentagon: 5, hexagon: 6, octagon: 8 };
+const SECTION_SIDES = new Map([["pentagon", 5], ["hexagon", 6], ["octagon", 8]]);
 function sectionDrawing(kind, size, o = {}) {
   const s = size, h2 = o.size2 > 0 ? o.size2 : size;
   let dr;
@@ -4773,8 +4779,8 @@ function sectionDrawing(kind, size, o = {}) {
     // half round: flat side down, its middle (the bounding box's) on the path
     const r = s / 2;
     dr = R.draw([-r, -r / 2]).lineTo([r, -r / 2]).threePointsArcTo([-r, -r / 2], [0, r / 2]).close();
-  } else if (SECTION_SIDES[kind]) {
-    const n = SECTION_SIDES[kind], R0 = (s / 2) / Math.cos(Math.PI / n);
+  } else if (SECTION_SIDES.has(kind)) {
+    const n = SECTION_SIDES.get(kind), R0 = (s / 2) / Math.cos(Math.PI / n);
     // flats top and bottom where the shape allows (a hexagon lies flat like a nut)
     const off = n % 2 ? Math.PI / 2 : Math.PI / n;
     const pts = []; for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; pts.push([R0 * Math.cos(a), R0 * Math.sin(a)]); }
@@ -5019,7 +5025,8 @@ function buildPipeShell(node) {
       if (narrow - 2 * wall <= 0.01) throw new Error("The wall is too thick for this pipe size");
       // a channel: the solid pipe is halved first, then hollowed (halving the hollow tube itself
       // trips the engine up on closed loops)
-      const reach = node.section === "rect" || node.section === "oval" ? Math.max(size, node.size2 > 0 ? node.size2 : size) : node.section && SECTION_SIDES[node.section] ? size / Math.cos(Math.PI / SECTION_SIDES[node.section]) : size;
+      const sides = SECTION_SIDES.get(node.section);
+      const reach = node.section === "rect" || node.section === "oval" ? Math.max(size, node.size2 > 0 ? node.size2 : size) : sides ? size / Math.cos(Math.PI / sides) : size;
       if (node.channel) { const ch = channelCut(out, spine, reach, node.open || "top"); out.delete(); out = ch; }
       const h = solidOf(wall); const c = out.cut(h); out.delete(); h.delete(); out = c;
       if (node.channel && !(safeVolume(out) > 1e-9)) throw new Error("The channel came out empty: try the other open side.");

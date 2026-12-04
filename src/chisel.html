@@ -5435,7 +5435,10 @@ const PUP = (() => {
     d.querySelector('#mcCam').onclick = () => mcCamera();
     d.querySelector('#mcFile').onclick = () => mcFile();
     d.querySelector('#mcRec').onclick = () => mcRecord();
-    d.querySelector('#mcRetake').onclick = () => { MC.frames = []; MC.state = 'live'; mcButtons(); mcMsg('Press Record when ready.'); };
+    d.querySelector('#mcRetake').onclick = () => {
+      MC.frames = []; MC.state = 'live'; d.querySelector('#mcBar').style.width = '0%';
+      mcButtons(); mcMsg('Press Record when ready.'); mcLoop();
+    };
     d.querySelector('#mcApply').onclick = () => mcApply();
     d.querySelector('#mcMirror').onchange = (e) => { MC.mirror = e.target.checked; d.querySelector('.mc-stage').classList.toggle('mir', MC.mirror && MC.src === 'camera'); };
     d.querySelector('#mcTravel').onchange = (e) => { MC.travel = e.target.checked; };

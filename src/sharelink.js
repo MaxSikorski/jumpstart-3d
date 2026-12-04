@@ -17,6 +17,7 @@ import { evalExpr } from "./params.js";
 import { MAX_SLOTS } from "./paint3mf.js";
 import { GEAR_DEFAULTS } from "./gearlib.js";
 import { JIG_DEFAULTS } from "./jigs.js";
+import { cleanMarbleRun } from "./marbleguard.js";
 
 // ---------------------------------------------------------------- limits (named, and tested at their edges)
 export const LIMITS = {
@@ -184,7 +185,8 @@ const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const IMAGE = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]*={0,2})$/; // SVG, http(s), blob:, file: and the rest are not in it
 
 // explicit tables, taken from what the app writes and the kernel reads (kernel.js evalNode and applyMod)
-const DOC_KEYS = new Set(["v", "id", "name", "mode", "created", "seq", "grid", "bodies", "sketches", "planes", "joints", "params", "assets", "media", "ver", "printPaint", "folders"]);
+const DOC_KEYS = new Set(["v", "id", "name", "mode", "created", "seq", "grid", "bodies", "sketches", "planes", "joints", "params", "assets", "media", "ver", "printPaint", "folders", "marbleRun"]);
+const PIPE_COIL_SECTIONS = new Set(["circle", "square", "triangle", "triangle-in", "rect", "rounded", "oval", "half", "pentagon", "hexagon", "octagon", "star", "cross"]);
 // the part kinds of the Fasteners dialog (FASTENER_KINDS in fasteners.js, which this module does not import; test/sharelink.test.mjs compares)
 export const FASTENER_KINDS = new Set(["hexbolt", "shcs", "button", "flat", "set", "wood", "rod", "nut", "nyloc", "sqnut", "washer", "lockw", "insert", "dowel", "cutter"]);
 const BODY_KEYS = new Set(["id", "name", "seq", "color", "hole", "hidden", "m", "node", "brick", "media", "locked", "fastener", "bin", "binLid", "binPart", "hinge", "hingePart", "gear", "gearPart", "folder", "jig", "jigPart"]); // fastener: the Fasteners dialog's settings (J.Siwek 2.7.8, with our thread fit)
@@ -405,6 +407,11 @@ export function validateEnvelope(env) {
   if (doc.v !== 1) throw damaged("unknown design version");
   if (JSON.stringify(doc).length > LIMITS.JSON_BYTES) throw tooBig();
   allow(doc, DOC_KEYS, "the design");
+  if (Object.hasOwn(doc, "marbleRun")) {
+    const run = cleanMarbleRun(doc.marbleRun);
+    if (!run) throw damaged("marble run");
+    doc.marbleRun = run;
+  }
   id(doc.id, "the design id");
   text(doc.name, "the name");
   if (doc.mode !== "beginner" && doc.mode !== "advanced") throw unsupported("the " + (typeof doc.mode === "string" ? doc.mode.slice(0, 16).replace(/[^\w ]/g, "?") : "unknown") + " workspace");
@@ -823,6 +830,7 @@ function node(n, ctx, what) {
     if (typeof n.asset !== "string" || !Object.hasOwn(ctx.assets, n.asset) || ctx.assets[n.asset] !== (t === "mesh" ? "mesh" : "step")) throw damaged("a model asset is missing");
   }
   // jumpstart-3d: angles and pipe sections from the JumpStart original 3.0.7.
+  if (n.section !== undefined && (t === "pipe" || t === "coil") && !PIPE_COIL_SECTIONS.has(n.section)) throw damaged("section");
   for (const [key, max] of [["tilt", 75], ["tiltDir", 360]]) {
     if (n[key] !== undefined && (t !== "extrude" || Math.abs(num(n[key], key)) > max)) throw damaged(key);
   }

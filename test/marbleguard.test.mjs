@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cleanMarbleRun, RUN_LIMITS } from "../src/marbleguard.js";
+import { defaultRun } from "../src/marbleconfig.js";
 
 const defaults = {
   marble: 16, lanes: 2, printer: "a1", trackColor: "#112233", poleColor: "#445566",
@@ -42,4 +43,16 @@ test("saved runs reject oversized lists and discard invalid traced points", () =
     ],
   });
   assert.ok(run.signs.every((sign) => !Object.hasOwn(sign, "pic")));
+});
+
+test("saved runs reject excessive lane length before laying out sections", () => {
+  const pieces = Array.from({ length: 48 }, (_, i) => ({
+    id: `long-${i}`, type: "straight", p: { len: 8, drop: i % 2 ? 7 : 4 },
+  }));
+  const run = { pieces, lanes: 6, marble: 25, printer: "a1mini", maxLen: 40 };
+  const saved = { v: 1, ...run };
+  assert.equal(cleanMarbleRun({ ...saved, pieces: pieces.slice(0, 3) })?.printer, "a1mini");
+  assert.ok(cleanMarbleRun({ ...saved, lanes: 1, maxLen: 0 }));
+  assert.equal(cleanMarbleRun(defaultRun())?.pieces.length, 7);
+  assert.ok(cleanMarbleRun(saved) === null, "the dense run exceeds the work budget");
 });

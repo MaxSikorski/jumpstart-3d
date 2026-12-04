@@ -1067,3 +1067,37 @@ test("Box Maker sets (build 31 review): all the compartments together are capped
     if (good) assert.doesNotThrow(() => validateEnvelope(env(x)), key); else throwsShare(() => validateEnvelope(env(x)), 'damaged', /past the end/);
   }
 });
+
+test("marble runs round-trip through share links and invalid runs are refused", async () => {
+  const d = fixture("beginner-box");
+  d.marbleRun = { v: 1, lanes: 3, printer: "a1mini", pieces: [{ id: "m1", type: "straight", p: { len: 5 } }] };
+  const link = await makeLink(d, BASE);
+  assert.equal(link.ok, true, link.message);
+  const { marbleRun } = await readFragment(link.url.split("#")[1]);
+  assert.equal(marbleRun.lanes, 3);
+  assert.equal(marbleRun.printer, "a1mini");
+  assert.deepEqual(marbleRun.pieces.map(({ id, type, p }) => ({ id, type, p })), d.marbleRun.pieces);
+  assert.deepEqual((await readFragment((await makeLink({ ...d, marbleRun }, BASE)).url.split("#")[1])).marbleRun, marbleRun);
+  for (const bad of [null, { ...d.marbleRun, v: 2 }, { v: 1, pieces: Array(49).fill(d.marbleRun.pieces[0]) },
+    { v: 1, lanes: 6, marble: 25, printer: "a1mini", maxLen: 40,
+      pieces: Array.from({ length: 48 }, (_, i) => ({ id: `m${i}`, type: "straight", p: { len: 8, drop: 7 } })) }]) {
+    const input = env({ ...d, marbleRun: bad });
+    assert.equal((await makeLink(input.doc, BASE)).ok, false);
+    await rejects(() => readFragment(fragOf("d", deflateRawSync(utf8(input)))), "damaged", /marble run/i);
+  }
+});
+
+test("pipe and coil links only accept named sections", () => {
+  const pipe = fixture("beginner-box");
+  pipe.bodies[0].node = { t: "pipe", size: 2, edgeSegs: [{ t: "line", a: [0, 0, 0], b: [10, 0, 0] }], mods: [] };
+  const coil = fixture("advanced-coil");
+  for (const [doc, valid] of [[pipe, "hexagon"], [coil, "triangle-in"]]) {
+    const node = doc.bodies[0].node;
+    node.section = valid;
+    validateEnvelope(env(doc));
+    for (const section of [[valid], "hexgon", "constructor", "toString"]) {
+      node.section = section;
+      throwsShare(() => validateEnvelope(env(doc)), "damaged", /section/);
+    }
+  }
+});

@@ -10,13 +10,13 @@ import { el, uid, clone, makeZip } from "./util.js";
 import { nextName } from "./ops.js";
 import { packMesh, toB64, contentId } from "./meshimport.js";
 import { PRINTERS } from "./printsim.js";
-import { MARBLES, MARBLE_COLORS, PIECES, CATS, DROPS, dims, toGeometry, transformMesh, meshBox, fitsBed, supportMeshes, joinMeshes, pieceGeom, isWatertight, meshVolume, signParts, standParts, podiumParts } from "./marbleparts.js";
+import { MARBLES, MARBLE_COLORS, PIECES, TRACK_COLORS, POLE_COLORS, defaultRun, dims } from "./marbleconfig.js";
+import { CATS, DROPS, toGeometry, transformMesh, meshBox, fitsBed, supportMeshes, joinMeshes, pieceGeom, isWatertight, meshVolume, signParts, standParts, podiumParts } from "./marbleparts.js";
 import { traceImage, simplifyRing } from "./trace.js";
 import { layout, createSim } from "./marblesim.js";
-import { cleanMarbleRun, RUN_LIMITS } from "./marbleguard.js"; // jumpstart-3d: designs are untrusted
+import { cleanMarbleRun as cleanRun, RUN_LIMITS } from "./marbleguard.js"; // jumpstart-3d: designs are untrusted
+export { defaultRun } from "./marbleconfig.js";
 
-const TRACK_COLORS = ["#2f80d1", "#e8453c", "#f2b134", "#3fae5a", "#8e5bd0", "#f5f5f5", "#37474f", "#ff7ab6"];
-const POLE_COLORS = ["#f2b134", "#f5f5f5", "#37474f", "#e8453c", "#2f80d1", "#3fae5a"];
 const MARBLE_NAMES = { "#e53935": "Red", "#1e88e5": "Blue", "#43a047": "Green", "#fdd835": "Yellow", "#8e24aa": "Purple", "#fb8c00": "Orange", "#00acc1": "Teal", "#ec407a": "Pink", "#f5f5f5": "White", "#37474f": "Black", "#c0ca33": "Lime", "#6d4c41": "Brown" };
 const SPEEDS = [[0.25, "¼×"], [0.5, "½×"], [1, "1×"], [2, "2×"]];
 const MAX_TRIS_ADD = 400000;
@@ -50,37 +50,28 @@ const PI_SVG = {
 };
 const icon = (t) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${Object.hasOwn(PI_SVG, t) ? PI_SVG[t] : ""}</svg>`;
 
-export function defaultRun() {
-  const P = (id, type, parent, p = {}, port = 0) => ({ id, type, p, parent, port, x: 0, y: 0, h: 0, z: 0 });
-  return {
-    v: 1, marble: 16, lanes: 2, printer: "a1", maxLen: 0, lift: 0, trackColor: TRACK_COLORS[0], poleColor: POLE_COLORS[0],
-    marbles: MARBLE_COLORS.slice(0, 4).map((color) => ({ color })),
-    signs: [{ id: "g1", piece: "m1", side: 1, at: 0.5, text: "Marble Race!", size: 2, postH: 70, font: "sans" }],
-    decor: [{ id: "d1", kind: "stand", piece: "m6", side: -1, at: 0.5, rows: 2, seats: 5, crowd: 2 }, { id: "d2", kind: "podium", piece: "m7", side: 1, at: 0.5 }],
-    pieces: [P("m1", "start", null), P("m2", "straight", "m1", { len: 2, drop: 2 }), P("m3", "curveR", "m2", { r: 1, drop: 2 }), P("m4", "wave", "m3"), P("m5", "uturnR", "m4", { drop: 1, bank: 1 }), P("m6", "straight", "m5", { len: 3, drop: 2 }), P("m7", "finish", "m6")],
-  };
-}
-
 export function initMarble(app) {
   let ui = null;
-  const diameters = MARBLES.map((m) => m.d);
-  const cleanRun = (data) => cleanMarbleRun(data, defaultRun(), PIECES, PRINTERS, diameters);
 
   // ------------------------------------------------------------------ opening
   function open() {
     if (ui) return;
     if (app.command && app.advanced && app.advanced.cancel) { try { app.advanced.cancel(); } catch (e) {} }
-    const run = cleanRun(store.doc.marbleRun);
+    const hasSavedRun = Object.hasOwn(store.doc, "marbleRun");
+    const run = hasSavedRun ? cleanRun(store.doc.marbleRun) : null;
     // jumpstart-3d: initialise the renderer before mounting the studio, and clean up on a layout failure.
     try {
-      buildUI(run || cleanRun(defaultRun()));
+      buildUI(run || defaultRun());
       relayout(true);
     } catch (error) {
       close();
       throw error;
     }
-    if (!store.doc.marbleRun) app.toast("Here is a marble run to start with. Pick a piece to change it, or add pieces from the list on the right.");
-    else if (!run) app.toast("The saved marble run could not be opened. The example run is shown.", "err");
+    if (!hasSavedRun) app.toast("Here is a marble run to start with. Pick a piece to change it, or add pieces from the list on the right.");
+    else if (!run) {
+      store.update((d) => { delete d.marbleRun; }, "Remove invalid marble run");
+      app.toast("The saved marble run could not be opened. The example run is shown.", "err");
+    }
   }
   const bedOf = (run) => { const P = PRINTERS[run.printer] || PRINTERS.a1; return { w: P.w, d: P.d, h: P.h, name: P.name }; };
 
@@ -91,15 +82,23 @@ export function initMarble(app) {
     for (const [key, limit] of Object.entries(RUN_LIMITS)) {
       if (r[key].length > limit) { app.toast(`A run can have up to ${limit} ${key === "decor" ? "grandstands and podiums" : key}.`, "err"); return; }
     }
-    ui.run = cleanRun(r);
+    const run = cleanRun(r);
+    if (!run) {
+      app.toast("This run is too large to lay out. Try shorter pieces or fewer lanes.", "err");
+      renderBar();
+      renderSide();
+      return;
+    }
+    ui.run = run;
     ui.selfEdit = true;
     try { store.update((d) => { d.marbleRun = clone(ui.run); }, "Marble run: " + label); }
     finally { ui.selfEdit = false; }
     relayout();
+    return true;
   }
   function onStore(kind) {
     if (!ui || ui.selfEdit || (kind !== "change" && kind !== "load")) return;
-    const r = cleanRun(store.doc.marbleRun) || cleanRun(defaultRun());
+    const r = cleanRun(store.doc.marbleRun) || defaultRun();
     if (JSON.stringify(r) === JSON.stringify(ui.run)) return;
     ui.run = r;
     if (ui.sel && !r.pieces.some((p) => p.id === ui.sel)) ui.sel = null;
@@ -418,16 +417,16 @@ export function initMarble(app) {
     const id = uid("mr");
     if (!ui.run.pieces.length || !t) {
       if (ui.run.pieces.length && !t) { app.toast("Pick the end of the track (the green arrow) where the new piece goes.", "err"); return; }
-      edit((r) => { r.pieces.push({ id, type, p: {}, parent: null, port: 0, x: 0, y: 0, h: 0, z: 0 }); }, "add " + def.name);
+      if (!edit((r) => { r.pieces.push({ id, type, p: {}, parent: null, port: 0, x: 0, y: 0, h: 0, z: 0 }); }, "add " + def.name)) return;
     } else {
       const parentIt = ui.lay.byId.get(t.id);
       if (parentIt && parentIt.pc.type === "finish") { app.toast("The finish is the end of the run: pick another piece to add after.", "err"); return; }
-      edit((r) => {
+      if (!edit((r) => {
         // in between: whatever was on that end now follows the new piece
         const was = r.pieces.find((p) => p.parent === t.id && (p.port || 0) === t.port);
         r.pieces.push({ id, type, p: {}, parent: t.id, port: t.port, x: 0, y: 0, h: 0, z: 0 });
         if (was) { if (PIECES[type].root || type === "finish" || !pieceHasOut(type)) { was.parent = null; Object.assign(was, worldPlace(was.id)); } else { was.parent = id; was.port = 0; } }
-      }, "add " + def.name);
+      }, "add " + def.name)) return;
     }
     ui.sel = id; ui.target = null;
     relayout();
