@@ -133,8 +133,8 @@ async function projectDB(t, { legacy = false, fresh = false, openStore = true } 
       if (legacy && version === 2) {
         upgradeRequest = request;
         if (legacy === "unblocked") { db.onversionchange({ newVersion: 2 }); finishUpgrade(); }
-        else if (legacy === "closing") { db.onversionchange({ newVersion: 2 }); request.onblocked?.(); }
-        else request.onblocked?.();
+        else if (legacy === "closing") { db.onversionchange({ newVersion: 2 }); }
+        else { db.onversionchange({ newVersion: 2 }); request.onblocked?.(); }
       }
       else if (fresh) {
         let aborted = false;
@@ -273,16 +273,15 @@ test("a broken local copy is distinguishable from a missing one", async (t) => {
   await assert.rejects(db.ps.getDoc("corrupt"), SyntaxError);
 });
 
-test("an older tab holding v1 still allows inline mesh saves and rescue in IndexedDB", async (t) => {
+test("an older tab holding v1 allows inline mesh saves and rescue locally", async (t) => {
+  const storage = storageMemory(t);
   const db = await projectDB(t, { legacy: true });
   await hashAssets(doc);
   const entry = { id: "legacy-mesh", updated: 1 };
   assert.equal(await db.ps.put(entry.id, doc, entry), true);
-  assert.deepEqual(JSON.parse(db.stores.docs.get(entry.id)), doc);
   assert.deepEqual(await db.ps.getDoc(entry.id), doc);
   db.ps.putNow(entry.id, doc, entry);
-  await db.flushed();
-  assert.deepEqual(JSON.parse([...db.stores.meta.values()].find((r) => r.id === entry.id).doc), doc);
+  assert(Object.values(storage).some((value) => typeof value === "string" && value.includes("legacy-mesh") && value.includes(asset.data)));
   assert.equal(db.transactions.some(({ scope }) => scope.includes("meshBytes")), false);
   assert.deepEqual(db.opens, [undefined, 2]);
 });
@@ -597,4 +596,99 @@ test("share links reject the combined asset budget before cloning or encoding", 
   const exact = { ...design, sketches: [], toJSON: () => { cloned = true; return {}; } };
   await makeLink(exact, "https://example.test/");
   assert.equal(cloned, true, "the exact byte allowance reaches the normal validation");
+});
+
+test("blocked upgrade releases queued saves to local storage", async (t) => {
+  storageMemory(t);
+  const db = await projectDB(t, { legacy: true });
+  const result = await Promise.race([db.ps.put("blocked", doc, { id: "blocked", updated: 1 }), new Promise((resolve) => setTimeoutOriginal(() => resolve("hung"), 30))]);
+  assert.equal(result, true);
+  assert.deepEqual(await db.ps.getDoc("blocked"), doc);
+});
+
+
+test("Recover reports missing mesh bytes when embed throws", async (t) => {
+  const storage = storageMemory(t);
+  storage.setItem("jumpstart3d.autosave", "on");
+  const dom = recoveryDOM(t);
+  await projectDB(t, { openStore: false });
+  const { projects, recovery, toasts } = startProjects();
+  await projects.start();
+  await projects._store.ready;
+  recovery.setEnabled(true);
+  const source = { ...doc, id: "throw-recover", name: "Recover mesh", sketches: [] };
+  await hashAssets(source);
+  const split = splitMeshDoc(source), time = Date.now();
+  await projects._store.saveMeshSnapshots([{ key: "throw-recover|latest", docId: source.id, name: source.name, kind: "latest", time, data: JSON.stringify(split.doc) }], meshRefs(split.doc), split.bytes);
+  await recovery.check();
+  const button = dom.find((node) => node.id === "rec-open-throw-recover");
+  assert(button);
+  projects._store.embed = async () => { throw new Error("Missing mesh bytes: test"); };
+  await button.events.click();
+  assert(toasts.some(([msg]) => /mesh.*missing/i.test(msg)));
+});
+
+test("explicit save repeats the mesh failure toast after an autosave failure", async (t) => {
+  storageMemory(t);
+  recoveryDOM(t);
+  const db = await projectDB(t, { openStore: false });
+  const { projects, store, toasts } = startProjects();
+  await projects.start();
+  store.load({ ...doc, id: "loud-failure", sketches: [] });
+  db.failPut((name) => name === "docs");
+  assert.equal(await projects.saveNow(), false);
+  assert.equal(await projects.saveVersion(), false);
+  assert.equal(toasts.filter(([message]) => /Couldn't save the full mesh/.test(message)).length, 2);
+});
+
+test("gap close immediately backs up an inline mesh rescue", async (t) => {
+  const storage = storageMemory(t), db = await projectDB(t, { legacy: "closing" });
+  await hashAssets(doc);
+  db.ps.putNow("gap-durable", doc, { id: "gap-durable", updated: 3 }, null, 3);
+  assert(Object.values(storage).some((value) => typeof value === "string" && value.includes("gap-durable") && value.includes(asset.data)));
+});
+
+test("close with missing split bytes retains a rescue record", async (t) => {
+  const storage = storageMemory(t), db = await projectDB(t);
+  await hashAssets(doc);
+  const refDoc = splitMeshDoc(doc).doc;
+  db.ps.putNow("missing-split", refDoc, { id: "missing-split", updated: 1 });
+  assert(Object.values(storage).some((value) => typeof value === "string" && value.includes("missing-split")));
+});
+
+test("inline mesh save failure gives generic storage feedback", async (t) => {
+  storageMemory(t); recoveryDOM(t);
+  await projectDB(t, { openStore: false });
+  const { projects, store, toasts } = startProjects();
+  await projects.start();
+  const fresh = { ...doc, id: "inline-failure", sketches: [], assets: { [id]: { ...asset } } };
+  store.load(fresh);
+  projects._store.put = async () => false;
+  assert.equal(await projects.saveNow(), false);
+  assert(toasts.some(([message]) => /Couldn't save in this browser/.test(message)));
+});
+
+test("failed recovery identifies the loaded unsaved design", async (t) => {
+  const storage = storageMemory(t), dom = recoveryDOM(t);
+  const db = await projectDB(t, { openStore: false });
+  const { projects, recovery, toasts } = startProjects();
+  await projects.start();
+  await projects._store.ready;
+  storage.setItem("jumpstart3d.autosave", "on"); recovery.setEnabled(true);
+  const source = { ...doc, id: "partial-recover", name: "Partial", sketches: [] };
+  await hashAssets(source);
+  const split = splitMeshDoc(source), time = Date.now();
+  await projects._store.saveMeshSnapshots([{ key: "partial-recover|latest", docId: source.id, name: source.name + " autosave v1", kind: "latest", time, data: JSON.stringify(split.doc) }], meshRefs(split.doc), split.bytes);
+  await recovery.check();
+  db.failPut((name) => name === "docs");
+  await dom.find((node) => node.id === "rec-open-partial-recover").events.click();
+  assert(toasts.some(([message]) => /opened.*not saved/i.test(message)));
+});
+
+test("WebDAV open prepares mesh assets before writing the object", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../src/remote.js", import.meta.url), "utf8");
+  const put = source.slice(source.indexOf("    const put = async (did, d)"), source.indexOf("    let go = id"));
+  assert.match(put, /await Promise\.all\(prepareMeshAssets\(next\)\)/);
+  assert.match(put, /ps\.put\(did, next,/);
 });

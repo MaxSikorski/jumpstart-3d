@@ -123,8 +123,8 @@ export function initProjects(app) {
   let failToasted = false; // jumpstart-3d: one error toast for a run of failed autosaves; a Save click (loud) always gets its own
   // jumpstart-3d: offer the failed design's self-contained file even if the user has since switched designs.
   const failedMeshDocs = new Set();
-  function meshSaveFailed(doc) {
-    if (failedMeshDocs.has(doc.id)) return;
+  function meshSaveFailed(doc, loud = false) {
+    if (!loud && failedMeshDocs.has(doc.id)) return;
     failedMeshDocs.add(doc.id);
     app.toast("Couldn't save the full mesh in this browser. Download the project file to keep it.", "err",
       { label: "Download", run: () => downloadProject(store.doc.id === doc.id ? store.doc : doc) });
@@ -146,7 +146,7 @@ export function initProjects(app) {
     } finally { saving--; }
     // jumpstart-3d: account storage cannot stand in for a failed browser mesh save.
     const meshFailed = !updated && Object.values(pruneAssets(doc).assets || {}).some((a) => a?.kind === "mesh");
-    if (meshFailed) meshSaveFailed(doc);
+    if (meshFailed) meshSaveFailed(doc, loud);
     if (updated) failedMeshDocs.delete(doc.id);
     let any = !!updated;
     if (remoteOk) {
@@ -157,7 +157,7 @@ export function initProjects(app) {
     } else setState(updated ? "Saved in this browser" : "Couldn't save: browser storage is full or blocked. Export a project file instead.");
     // jumpstart-3d: the status label is hidden on narrower windows, so a failed save also gets a toast
     if (any) failToasted = false;
-    else if (!meshFailed && (loud || !failToasted)) { app.toast("Couldn't save in this browser. Export a project file now.", "err"); failToasted = true; }
+    else if (loud || !failToasted) { app.toast("Couldn't save in this browser. Export a project file now.", "err"); failToasted = true; }
     return { local: !!updated, any }; // jumpstart-3d: backup (local: did the write fit?)
   }
   const saveSoon = debounce(saveNow, 1200);

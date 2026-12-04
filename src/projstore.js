@@ -61,7 +61,10 @@ function openDB(target, onLegacyClose) {
           r.result.createObjectStore(MESH);
           r.result.createObjectStore(SNAPSHOTS, { keyPath: "key" });
         };
+        let blocked = false;
+        r.onblocked = () => { blocked = true; res(null); };
         r.onsuccess = () => {
+          if (blocked) { r.result.close(); return; }
           const db = r.result;
           db.onversionchange = () => {
             db.close();
@@ -527,7 +530,7 @@ function idbDriver(db, guard) {
     // Queue the rescue record and any mesh writes before the unload handler returns.
     putNow(id, source, entry, base, edited) {
       const { raw, refs, bytes, hasInlineMesh } = storedSource(source, docOf(source), split);
-      if (refs.size !== bytes.size) return;
+      if (refs.size !== bytes.size) { rescueWrite(id, typeof source === "string" ? source : JSON.stringify(source), entry, base, edited); return; }
       if (!refs.size && !hasInlineMesh) rescueWrite(id, raw, entry, base, edited);
       const tx = db.transaction(refs.size ? [MESH, "meta"] : "meta", "readwrite", { durability: "strict" });
       const done = committed(tx);
@@ -676,7 +679,6 @@ export function openProjectStore({ upgradeAfter = Promise.resolve() } = {}) {
     if (!legacy || upgrading) return;
     upgrading = openDB(2).then(async (db) => {
       if (!db && !gap) return; // The original connection can still serve inline saves.
-      if (!db) db = await openDB(undefined, onLegacyClose); // The failed upgrade is no longer blocking opens.
       activate(db, guard.on ? guard : undefined);
       for (const [id, { args, backup }] of closing) {
         try {

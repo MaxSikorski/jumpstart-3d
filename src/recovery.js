@@ -247,10 +247,10 @@ export function initRecovery({ getDoc, toast, restore, savedCopy, meshStore, mes
       try { doc = JSON.parse(r.data); } catch (e) { /* Show the unreadable autosave message below. */ }
       if (!doc) { toast?.("That autosave couldn't be read.", "err"); return false; }
       if (meshRefs(doc).size) {
-        doc = await meshStore.embed(doc);
+        try { doc = await meshStore.embed(doc); } catch (e) { doc = null; }
         if (!doc) { toast?.("The mesh data for this autosave is missing.", "err"); return false; }
       }
-      if (!await restore(doc, asCopy, r.name)) return false;
+      if (!await restore(doc, asCopy, r.name)) { toast?.("The autosave was opened but not saved. Export a project file to keep it.", "err"); return false; }
       if (!asCopy) {
         await del(r.key, r.time, true);
         await del(r.key, r.time);

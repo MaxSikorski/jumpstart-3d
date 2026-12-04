@@ -10,7 +10,7 @@
 import { isSafeThumb } from "./safeurl.js"; // jumpstart-3d: guard cached thumbnail sources
 import { el, uid } from "./util.js";
 import { store } from "./store.js";
-import { meshRefs, pruneAssets } from "./meshstore.js";
+import { meshRefs, prepareMeshAssets, pruneAssets } from "./meshstore.js";
 
 const KEY = "jumpstart.remote", WAIT = 30_000, DAV = "DAV:";
 const plural = (n) => `${n} design${n === 1 ? "" : "s"}`;
@@ -272,7 +272,7 @@ export function initRemote({ ps, toast, fileSafe, open, thumbnail }) {
     let local = null, odd = false;
     try { local = await ps.getDoc(id); } catch (e) { odd = true; }
     if (odd || (!local && (await ps.list()).some((e) => e.id === id)) || (local && typeof local !== "object")) odd = true;
-    const put = async (did, d) => { if (!await ps.put(did, JSON.stringify({ ...d, id: did, _updated: t }), { id: did, name: d.name || "Untitled", ver: d.ver || 0, mode: d.mode, updated: t, thumb: item.thumb || null }, did === id && local ? +local._updated || 0 : 0)) throw new Err(T.full); };
+    const put = async (did, d) => { const next = { ...d, id: did, _updated: t }; if (ps.meshEnabled) await Promise.all(prepareMeshAssets(next)); if (!await ps.put(did, next, { id: did, name: d.name || "Untitled", ver: d.ver || 0, mode: d.mode, updated: t, thumb: item.thumb || null }, did === id && local ? +local._updated || 0 : 0)) throw new Err(T.full); };
     let go = id, mark = true, msg = `Opened “${nm}” from the server.`;
     if (!odd && !local) await put(id, doc);
     else if (!odd && sum(local) === ssum) { /* already the same */ }
