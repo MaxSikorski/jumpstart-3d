@@ -11,6 +11,7 @@ import { fillOpenings, analyseOpenings, chooseOpenings } from "./fillopen.js"; /
 import { shellField, isoSurface } from "./sdfshell.js";
 import { initMeshBool, meshBody, meshBrep, engineOf, qualityKey, setMeshQuality, meshQuality, clearMeshCache, setMeshBoolEnabled, meshBoolReason } from "./meshbool.js"; // jumpstart-3d: joins and cuts with an imported mesh run on Manifold
 import { projectViews, countFaces, FACE_LIMIT } from "./drawingprojection.js"; // jumpstart-3d: body drawing
+import { bottomCentreOffset } from "./bodyplacement.js"; // jumpstart-3d: Replace
 
 let OC = null;
 let featClock = null; // jumpstart-3d: perf panel feature timings for the current body
@@ -36,12 +37,13 @@ function cacheGet(key) {
 function cachePut(key, shape) {
   if (cache.has(key)) return;
   cache.set(key, shape.clone());
-  while (cache.size > CACHE_MAX) {
-    const [k, s] = cache.entries().next().value;
-    cache.delete(k);
-    cacheNotes.delete(k);
-    try { s.delete(); } catch (e) {}
-  }
+  while (cache.size > CACHE_MAX) cacheDrop(cache.keys().next().value);
+}
+function cacheDrop(key) {
+  const shape = cache.get(key);
+  cache.delete(key);
+  cacheNotes.delete(key);
+  try { shape?.delete(); } catch (e) {}
 }
 export function clearCache() {
   for (const s of cache.values()) try { s.delete(); } catch (e) {}
@@ -5595,6 +5597,7 @@ export function setAsset(id, kind, bytes) {
   }
   assets.set(id, { kind, bytes });
 }
+export function dropAsset(id) { assets.delete(id); }
 const KNOWN_FONTS = new Set(["sans", "serif", "mono"]);
 let fontWait = Promise.resolve();
 export const fontsReady = () => fontWait;
@@ -5726,7 +5729,7 @@ function fuseSolids(solids) {
 // import, so the Import code knows to split a file with several parts into one body per part. Both this and stepPartOrder live as long as the worker (clearCache() does not clear them).
 const stepSolids = new Map();
 const stepPartOrder = new Map(); // asset id + ":" + k -> the permutation (sorted index -> explorer index) of that file's solids
-function buildStepAsset(node) {
+function buildStepAsset(node, probeKey) {
   const bytes = assetBytes(node);
   // jumpstart-3d: the reader owns validation and healing; extraction order stays here.
   let shape = readStepShape(OC, R, bytes);
@@ -5737,27 +5740,32 @@ function buildStepAsset(node) {
   try {
     for (; ex.More(); ex.Next()) { const current = ex.Current(); try { solids.push(R.cast(OC.TopoDS.Solid(current))); } finally { current.delete(); } }
   } finally { ex.delete(); }
-  stepSolids.set(node.asset, solids.length); // jumpstart-3d: STEP parts (#173)
+  stepSolids.set(probeKey ?? node.asset, solids.length); // jumpstart-3d: STEP parts (#173)
   if (solids.length === 1) { shape.delete(); shape = solids[0]; }
-  else if (solids.length > 1 && node.parts) { shape.delete(); { const parts = R.makeCompound(solids); solids.forEach((x) => x.delete()); shape = parts; } } // jumpstart-3d: STEP parts (#173). one body per part: the solids stay apart in a compound
+  else if (solids.length > 1 && (node.parts || node.firstPart)) {
+    shape.delete();
+    shape = R.makeCompound(solids); // STEP parts (#173): the solids stay apart in a compound
+    solids.forEach(solid => solid.delete());
+  }
   else if (solids.length > 1) { shape.delete(); shape = fuseSolids(solids); } // jumpstart-3d: was the one-after-another fuse loop, now the fallback in fuseSolids
   if ((node.k || 1) !== 1) shape = scaleShape(shape, [node.k, node.k, node.k], [0, 0, 0]);
+  // Insert orders the scaled, centered assembly. Replace then places the chosen solid at its own anchor.
+  if (node.firstPart && solids.length > 1) shape = importPart(placeImported(shape, {}), { piece: 0, count: solids.length }, node, probeKey);
   return shape;
 }
 // imported models sit centered on the origin, resting on the workplane
 function placeImported(shape, node) {
   if (node.keepPos) return shape;
-  const bb = bboxOf(shape);
-  const dx = -(bb.min[0] + bb.max[0]) / 2, dy = -(bb.min[1] + bb.max[1]) / 2, dz = -bb.min[2];
+  const [dx, dy, dz] = bottomCentreOffset(bboxOf(shape), node.bottom); // jumpstart-3d: Replace keeps the old bottom-centre in local coordinates
   if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-9) return shape;
   const out = shape.translate(dx, dy, dz);
   return out;
 }
-function evalBase(node) {
+function evalBase(node, probeKey) {
   switch (node.t) {
     case "prim": return buildPrim(node.kind, node.p || {});
     case "mesh": return placeImported(buildMeshAsset(node), node);
-    case "step": return placeImported(buildStepAsset(node), node);
+    case "step": return placeImported(buildStepAsset(node, probeKey), node);
     case "extrude": return buildExtrude(node);
     case "revolve": return buildRevolve(node);
     case "sweep": return buildSweep(node);
@@ -5779,13 +5787,13 @@ function stepName(m) {
   if (m.t === "bool") return "A" + ({ cut: " cut", intersect: "n intersect", join: " join" }[m.op] || " join") + " (" + ((m.tool && m.tool.t) || "shape") + ")";
   return T[m.t] || "A step";
 }
-export function evalNode(node) {
+export function evalNode(node, probeKey) {
   EVAL_DEPTH++;
-  try { return evalNodeIn(node); } finally { EVAL_DEPTH--; }
+  try { return evalNodeIn(node, probeKey); } finally { EVAL_DEPTH--; }
 }
-function evalNodeIn(node) {
+function evalNodeIn(node, probeKey) {
   { const viaManifold = meshBrep(node); if (viaManifold) return viaManifold; } // jumpstart-3d: a join or cut with an imported mesh was done by Manifold; this is its B-rep (STEP export, a fillet or shell on top, Code CAD)
-  const key = stableKey(node) + qualityKey(node); // jumpstart-3d: a node with a Manifold result in it depends on the mesh detail
+  const key = probeKey ?? (stableKey(node) + qualityKey(node)); // jumpstart-3d: a node with a Manifold result in it depends on the mesh detail
 
   const hit = cacheGet(key);
   if (hit) { const n = cacheNotes.get(key); if (n) n.forEach(note); return hit; }
@@ -5842,7 +5850,7 @@ function evalNodeIn(node) {
     }
   } else {
     const featBase = featClock && Object.keys(node).length === Object.keys(featClock.base).length && Object.keys(node).every((k) => k === "mods" || node[k] === featClock.base[k]), featStart = featBase && performance.now(); // jumpstart-3d: perf panel
-    shape = solidsOnly(evalBase(node));
+    shape = solidsOnly(evalBase(node, probeKey));
     if (featBase) featClock.out.push({ t: "base", ms: performance.now() - featStart }); // jumpstart-3d: perf panel
   }
   } finally {
@@ -6314,7 +6322,7 @@ function compareKeys(ka, kb) {
 // jumpstart-3d: STEP parts (#173). The part a body of an imported STEP file keeps, in the same order as solidPieces. Sorting the pieces is slow (about 4 s for
 // 200 filleted cylinders), and every part of the file asks for its own piece, so the order is worked out once per file and remembered (stepPartOrder);
 // later calls only walk the compound.
-function importPart(shape, mod, node) {
+function importPart(shape, mod, node, probeKey) {
   const pieces = [];
   let keep = null;
   try {
@@ -6326,7 +6334,7 @@ function importPart(shape, mod, node) {
         try { current = ex.Current(); solid = OC.TopoDS.Solid(current); pieces.push(R.cast(solid)); } finally { if (solid) solid.delete(); if (current) current.delete(); }
       }
     } finally { ex.delete(); }
-    const key = node.asset + ":" + (node.k || 1);
+    const key = (probeKey ?? node.asset) + ":" + (node.k || 1);
     let perm = stepPartOrder.get(key);
     if (!perm || perm.length !== pieces.length) {
       const keys = pieces.map(pieceKey);
@@ -6349,25 +6357,29 @@ export function buildBodies(bodies, quality = 1, options = {}) {
   const out = [];
   for (const b of bodies) {
     NOTES = [];
+    // Replacement probes build bare imports. Keep their temporary shapes and STEP metadata under the probe key.
+    const probeKey = typeof b.rev === "string" && b.rev.startsWith("inspect:replace:") ? b.rev : undefined;
     // jumpstart-3d: synchronous context is always removed, even on engine failure.
     const endProgress = beginStepBuild(b, options.onProgress);
+    let shape;
     try {
       const t0 = Date.now();
       // jumpstart-3d: a join or cut with an imported mesh is done by Manifold and drawn from it, with no OpenCascade work; null means Manifold refused it and the code below runs as before
       const viaManifold = meshBody(b.node, quality);
       if (viaManifold) { attachFillReports(b.node, viaManifold); out.push({ id: b.id, rev: b.rev, ok: true, mesh: viaManifold, ms: Date.now() - t0, notes: NOTES.length ? NOTES : undefined }); continue; } // jumpstart-3d: fill openings keep their reports on this route too
       featClock = options.perf ? { base: b.node, mods: new Set(b.node.mods || []), out: [] } : null; // jumpstart-3d: perf panel
-      let shape = evalNode(b.node);
+      shape = evalNode(b.node, probeKey);
       { const c = dropSheets(shape); if (c) { shape.delete(); shape = c; } }
       // jumpstart-3d: a boolean can leave nothing (two boxes that do not meet, a hole that cuts all of a shape); meshing it would throw a bare engine exception
-      if (isEmptyShape(shape)) { shape.delete(); throw new Error(NOTHING_LEFT); }
+      if (isEmptyShape(shape)) throw new Error(NOTHING_LEFT);
       // jumpstart-3d: cached STEP evaluations still have a real meshing boundary.
       stepStage("meshing");
       const meshStart = featClock && performance.now(); // jumpstart-3d: perf panel
       const mesh = meshShape(shape, quality, { node: b.node });
       if (featClock) featClock.out.push({ t: "mesh", ms: performance.now() - meshStart }); // jumpstart-3d: perf panel
       { const engine = engineOf(b.node); if (engine) mesh.meshEngine = engine; } // jumpstart-3d: which engine built it (tests read this)
-      if (b.node.t === "step" && !b.node.parts && stepSolids.has(b.node.asset)) mesh.stepParts = stepSolids.get(b.node.asset); // jumpstart-3d: STEP parts (#173). how many parts the file holds
+      const stepKey = probeKey ?? b.node.asset;
+      if (b.node.t === "step" && !b.node.parts && stepSolids.has(stepKey)) mesh.stepParts = stepSolids.get(stepKey); // jumpstart-3d: STEP parts (#173). how many parts the file holds
       // jumpstart-3d: fill openings
       attachFillReports(b.node, mesh);
       // jumpstart-3d: only new Combine/Group actions use the count to create bodies.
@@ -6385,13 +6397,20 @@ export function buildBodies(bodies, quality = 1, options = {}) {
       const faces = new OC.TopExp_Explorer(shape.wrapped, OC.TopAbs_ShapeEnum.TopAbs_FACE, OC.TopAbs_ShapeEnum.TopAbs_SOLID);
       try { mesh.hasNonSolidFaces = faces.More(); }
       finally { faces.delete(); }
-      shape.delete();
       out.push({ id: b.id, rev: b.rev, ok: true, mesh, ms: Date.now() - t0, notes: NOTES.length ? NOTES : undefined, feats: featClock ? featClock.out : [] }); // jumpstart-3d: perf panel
       // jumpstart-3d: result construction is complete.
       stepStage("sending");
     } catch (e) {
       out.push({ id: b.id, rev: b.rev, ok: false, error: friendly(e) });
-    } finally { endProgress(); featClock = null; NOTES = null; } // jumpstart-3d: perf panel
+    } finally {
+      try { shape?.delete(); } catch (e) {}
+      if (probeKey) {
+        cacheDrop(probeKey);
+        stepSolids.delete(probeKey);
+        stepPartOrder.delete(probeKey + ":" + (b.node.k || 1));
+      }
+      endProgress(); featClock = null; NOTES = null;
+    }
   }
   return out;
 }
