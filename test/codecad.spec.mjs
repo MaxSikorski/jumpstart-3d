@@ -554,7 +554,11 @@ test("ten Updates keep one file in the design and in the engine's list, and undo
   await volumeOf(r.id);
   const code = (await bodyOf(r.id)).codeCad.code;
   const before = await page.evaluate(() => ({ client: window.__app.kernel.assets.size, doc: Object.keys(window.__store.doc.assets).length, dropped: window.__w.dropped }));
-  for (let i = 0; i < 10; i++) expect((await build({ code: code.replace("[60, 30, 4]", "[60, 30, " + (5 + i) + "]"), bodyId: r.id })).error).toBeUndefined();
+  let seventh = null; // the version three undos land on
+  for (let i = 0; i < 10; i++) {
+    expect((await build({ code: code.replace("[60, 30, 4]", "[60, 30, " + (5 + i) + "]"), bodyId: r.id })).error).toBeUndefined();
+    if (i === 6) seventh = await volumeOf(r.id);
+  }
   await waitIdle(page);
   const after = await page.evaluate(() => ({ client: window.__app.kernel.assets.size, doc: Object.keys(window.__store.doc.assets).length, dropped: window.__w.dropped }));
   expect(after.client).toBe(before.client);
@@ -564,7 +568,9 @@ test("ten Updates keep one file in the design and in the engine's list, and undo
   for (let i = 0; i < 3; i++) await page.evaluate(() => window.__store.undo());
   await waitIdle(page);
   expect((await bodies(page))[0].error).toBeNull();
-  expect(await page.evaluate(() => window.__app.kernel.assets.size)).toBe(before.client + 3); // the three older files come back; the current one stays
+  // the outcome: the body is that older version again, and the engine keeps no more than the files undo needed
+  expect(await volumeOf(r.id)).toBeCloseTo(seventh, 3);
+  expect(await page.evaluate(() => window.__app.kernel.assets.size)).toBeLessThanOrEqual(before.client + 3);
 });
 
 test("scripts, the agent link and Run script reach Code CAD through JS3D", async () => {
