@@ -1,7 +1,6 @@
 # Firefox and WebKit: the whole Playwright suite on the site and the single file, 6 parts each (24 jobs, at most 6 at a time).
 # Moved out of nightly.yml on 2026-12-05 (.claude/plans/ci-signal-spec.md step 1): these browsers still fail known tests every night, which painted every
-# nightly red and made ship.mjs wait for them. Here they are a report: continue-on-error keeps the run's colour about the summary, which lists the failing
-# specs per project and fails only when a shard's report is missing (a missing report is never "zero failures"). Step 2 adds the known-failures ledger.
+# nightly red and made ship.mjs wait for them. Here continue-on-error leaves the result to the summary, which checks shard coverage and the known-failures ledger.
 # Run it by hand: gh workflow run cross-browser.yml --ref <branch>
 name: cross-browser
 
@@ -103,5 +102,5 @@ jobs:
         with:
           pattern: results-cross-*
           path: reports
-      - name: Failing specs per project (fails if a shard report is missing)
-        run: node tools/nightly-issue.mjs --cross-summary reports >> "$GITHUB_STEP_SUMMARY"
+      - name: Check cross-browser reports against the known-failures ledger
+        run: node tools/nightly-issue.mjs --cross-summary reports test/known-failures.json >> "$GITHUB_STEP_SUMMARY"

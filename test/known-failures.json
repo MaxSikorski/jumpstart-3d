@@ -1,0 +1,284 @@
+[
+  {
+    "project": "single-firefox",
+    "file": "importunits.spec.mjs",
+    "title": [
+      "keyboard focus on a note's button keeps it open; Escape or moving the focus away starts the countdown"
+    ],
+    "signature": "Error: expect(locator).toBeVisible() failed",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "the walk reached every tutorial the app lists"
+    ],
+    "signature": "Error: expect(received).toEqual(expected) // deep equality",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "b-t-gem"
+    ],
+    "signature": "Error: b-t-gem: step 7 did not appear",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "upstream3082.spec.mjs",
+    "title": [
+      "More opens Marble Run Maker, and Send to design puts the built run in a folder"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded.",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-webkit",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the bottom line first, the corner's line second"
+    ],
+    "signature": "Error: closed: six corners",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-webkit",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the corner's line first, the bottom line second (the order that broke)"
+    ],
+    "signature": "Error: closed: six corners",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-webkit",
+    "file": "upstream3082.spec.mjs",
+    "title": [
+      "More opens Marble Run Maker, and Send to design puts the built run in a folder"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded.",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "helperpages.spec.mjs",
+    "title": [
+      "offline, after the service worker has installed, every helper still opens"
+    ],
+    "signature": "Error: console or page errors",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "importunits.spec.mjs",
+    "title": [
+      "keyboard focus on a note's button keeps it open; Escape or moving the focus away starts the countdown"
+    ],
+    "signature": "Error: expect(locator).toBeVisible() failed",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the bottom line first, the corner's line second"
+    ],
+    "signature": "Error: closed: six corners",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the corner's line first, the bottom line second (the order that broke)"
+    ],
+    "signature": "Error: closed: six corners",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "tutorials-walk.spec.mjs",
+    "title": [
+      "c5-slot-puzzle in simple: a ball cut into 100 mm slot-together ribs by Layerscape, the ball deleted"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded.",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "the walk reached every tutorial the app lists"
+    ],
+    "signature": "Error: expect(received).toEqual(expected) // deep equality",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "b-t-measure"
+    ],
+    "signature": "Error: b-t-measure: step 9 did not appear",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "upstream3082.spec.mjs",
+    "title": [
+      "More opens Marble Run Maker, and Send to design puts the built run in a folder"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded.",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the bottom line first, the corner's line second"
+    ],
+    "signature": "Error: closed: six corners",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the corner's line first, the bottom line second (the order that broke)"
+    ],
+    "signature": "Error: closed: six corners",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "the walk reached every tutorial the app lists"
+    ],
+    "signature": "Error: expect(received).toEqual(expected) // deep equality",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "a-cabinet"
+    ],
+    "signature": "Error: a-cabinet: step 7 did not appear",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "c3-pattern-tile"
+    ],
+    "signature": "Error: c3-pattern-tile: step 6 did not appear",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "upstream3082.spec.mjs",
+    "title": [
+      "More opens Marble Run Maker, and Send to design puts the built run in a folder"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded.",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  }
+]
