@@ -72,7 +72,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: results-cross-${{ matrix.browser }}-${{ matrix.build }}-${{ matrix.shard }}
+          name: results-cross-${{ matrix.browser }}-${{ matrix.build }}-${{ matrix.shard }}-a${{ github.run_attempt }}
           path: pw-report.json
           retention-days: 3
           overwrite: true
@@ -103,4 +103,4 @@ jobs:
           pattern: results-cross-*
           path: reports
       - name: Check cross-browser reports against the known-failures ledger
-        run: node tools/nightly-issue.mjs --cross-summary reports test/known-failures.json >> "$GITHUB_STEP_SUMMARY"
+        run: node tools/nightly-issue.mjs --cross-summary reports test/known-failures.json ${{ github.run_attempt }} >> "$GITHUB_STEP_SUMMARY"

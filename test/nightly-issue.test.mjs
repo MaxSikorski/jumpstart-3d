@@ -34,7 +34,17 @@ test("advisory jobs (export judge, chat judge, fuzz) run with continue-on-error:
 
 const pass = { suites: [{ specs: [{ file: "a.spec.mjs", title: "ok", tests: [{ projectName: "site-firefox", status: "expected", results: [{ status: "passed" }] }] }] }] };
 const failure = (message) => ({ suites: [{ specs: [{ file: "b.spec.mjs", title: "t", tests: [{ projectName: "site-firefox", status: "unexpected", results: [{ status: "failed", error: { message } }] }] }] }] });
-const put = (dir, name, body) => { mkdirSync(join(dir, name), { recursive: true }); writeFileSync(join(dir, name, "pw-report.json"), typeof body === "string" ? body : JSON.stringify(body)); };
+const putRaw = (dir, name, body) => { mkdirSync(join(dir, name), { recursive: true }); writeFileSync(join(dir, name, "pw-report.json"), typeof body === "string" ? body : JSON.stringify(body)); };
+// a fixture as the named shard would write it: config.shard from the name, every test in that shard's project
+const asShard = (name, body) => {
+  const m = /^results-cross-(firefox|webkit)-(site|single)-(\d+)/.exec(name);
+  if (!m || typeof body === "string" || !body || !Array.isArray(body.suites)) return body;
+  const copy = JSON.parse(JSON.stringify(body));
+  const walk = (suite) => { for (const sp of suite.specs ?? []) for (const t of sp.tests ?? []) t.projectName = `${m[2]}-${m[1]}`; for (const c of suite.suites ?? []) walk(c); };
+  for (const suite of copy.suites) walk(suite);
+  return { config: { shard: { current: Number(m[3]), total: 6 } }, ...copy };
+};
+const put = (dir, name, body) => putRaw(dir, name, asShard(name, body));
 const fresh = (t) => {
   const dir = mkdtempSync(fileURLToPath(new URL("../.cross-summary-", import.meta.url)));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -67,10 +77,11 @@ test("crossSummary: known failures and clean passes stay green, changed and new 
   assert.equal(r.ok, true, r.text);
   assert.match(r.text, /FIXED.*remove from the ledger[\s\S]*b\.spec\.mjs › t/);
   r = summarize(pass);
-  assert.equal(r.ok, true, r.text);
+  assert.equal(r.ok, false, "a known failure that no longer runs is red: take it out of the ledger (review, Composer)");
   assert.match(r.text, /DID NOT RUN[\s\S]*b\.spec\.mjs › t/);
   const skipped = failure("unused");
   skipped.suites[0].specs[0].tests[0] = { projectName: "site-firefox", status: "skipped", expectedStatus: "skipped", results: [{ status: "skipped" }] };
+  skipped.suites[0].specs.push(pass.suites[0].specs[0]); // a real shard has other tests that run
   r = summarize(skipped, [{ ...ledger[0], mode: "skip", expires: "2026-12-05" }]);
   assert.equal(r.ok, true, r.text);
   assert.match(r.text, /skip expired on 2026-12-05/);
@@ -90,8 +101,8 @@ test("crossSummary: all 24 named shards must report real results; a missing, emp
     ["missing JSON", undefined, /results-cross-webkit-single-6: unreadable/],
     ["unreadable", "<html>", /results-cross-webkit-single-6: unreadable/],
     ["malformed", { suites: {} }, /results-cross-webkit-single-6: invalid report/],
-    ["no attempts", { suites: [{ specs: [{ file: "a.spec.mjs", title: "ok", tests: [{ projectName: "site-firefox", status: "expected", results: [] }] }] }] }, /results-cross-webkit-single-6: no tests ran/],
-    ["empty", {}, /results-cross-webkit-single-6: no tests ran/],
+    ["no attempts", { suites: [{ specs: [{ file: "a.spec.mjs", title: "ok", tests: [{ projectName: "site-firefox", status: "expected", results: [] }] }] }] }, /results-cross-webkit-single-6: no test ran/],
+    ["empty", {}, /results-cross-webkit-single-6: no test ran/],
     ["setup error", { errors: [{ message: "webServer failed" }], suites: [] }, /results-cross-webkit-single-6: setup error: webServer failed/],
     ["interrupted", { suites: [{ specs: [{ file: "c.spec.mjs", title: "x", tests: [{ projectName: "single-webkit", status: "skipped", results: [{ status: "interrupted" }] }] }] }] }, /results-cross-webkit-single-6: interrupted/],
   ]) {
@@ -147,4 +158,33 @@ test("a failing lighthouse job does not open the issue while the check only repo
   const r = buildReport({ needs: { lighthouse: { result: "failure" }, playwright: { result: "success" } }, reports: {}, runUrl: "U", ref: "main" });
   assert.equal(r.open, false);
   assert.equal(buildReport({ needs: { lighthouse: { result: "failure" }, playwright: { result: "failure" } }, reports: {}, runUrl: "U", ref: "main" }).open, true);
+});
+
+test("review (Sol): a report only covers its own shard: the wrong project, the wrong shard number, no shard info or only skipped tests are not coverage", (t) => {
+  const full = () => { const d = fresh(t); for (const n of CROSS_SHARDS) put(d, n, pass); return d; };
+  const slot = "results-cross-webkit-single-5";
+  for (const [why, body, expect] of [
+    ["another project's report", asShard("results-cross-webkit-site-5", pass), /results-cross-webkit-single-5: holds site-webkit results, not single-webkit/],
+    ["the next shard's report", asShard("results-cross-webkit-single-6", pass), /results-cross-webkit-single-5: not shard 5\/6 \(the report says 6\/6\)/],
+    ["no shard info", { ...pass }, /results-cross-webkit-single-5: not shard 5\/6 \(the report says no shard\)/],
+    ["only skipped tests", asShard(slot, { suites: [{ specs: [{ file: "a.spec.mjs", title: "s", tests: [{ projectName: "x", status: "skipped", expectedStatus: "skipped", results: [{ status: "skipped" }] }] }] }] }), /results-cross-webkit-single-5: no test ran/],
+  ]) {
+    const d = full(); putRaw(d, slot, body);
+    const r = crossSummary(d);
+    assert.equal(r.ok, false, why);
+    assert.match(r.text, expect, why);
+  }
+});
+
+test("review (Sol): artifact names carry the run attempt, so a partial rerun cannot reuse an older attempt's report", (t) => {
+  const d = fresh(t);
+  for (const n of CROSS_SHARDS) put(d, n + "-a1", pass); // every shard from attempt 1
+  const second = CROSS_SHARDS.map((n) => n + "-a2");
+  put(d, second[0], pass); // only one shard was rerun in attempt 2
+  let r = crossSummary(d, [], "2026-12-05", second);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /results-cross-firefox-site-2-a2: missing/);
+  for (const n of second) put(d, n, pass);
+  r = crossSummary(d, [], "2026-12-05", second);
+  assert.equal(r.ok, true, r.text);
 });

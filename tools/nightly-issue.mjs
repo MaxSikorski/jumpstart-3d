@@ -125,7 +125,15 @@ export function crossSummary(dir, ledger = [], today = new Date().toISOString().
       problems.push(`${name}: interrupted (not every test ran)`);
       continue;
     }
-    if (!tests.some((t) => t.results.length)) { problems.push(`${name}: no tests ran`); continue; }
+    if (!tests.some((t) => t.results.some((r) => r.status !== "skipped"))) { problems.push(`${name}: no test ran`); continue; }
+    // the report must be this shard's: its config says the shard, and every test is in this browser and build (an artifact can be misnamed)
+    const slot = /^results-cross-(firefox|webkit)-(site|single)-(\d+)(?:-a\d+)?$/.exec(name);
+    if (slot) {
+      const sh = report.config?.shard, project = `${slot[2]}-${slot[1]}`;
+      if (!sh || sh.current !== Number(slot[3]) || sh.total !== 6) { problems.push(`${name}: not shard ${slot[3]}/6 (the report says ${sh ? `${sh.current}/${sh.total}` : "no shard"})`); continue; }
+      const other = tests.find((t) => t.project !== project);
+      if (other) { problems.push(`${name}: holds ${other.project} results, not ${project}`); continue; }
+    }
     if (tests.some((t) => (!t.results.length && t.status !== "skipped") ||
         (t.status === "skipped" && t.expectedStatus && t.expectedStatus !== "skipped"))) {
       problems.push(`${name}: incomplete (not every scheduled test ran)`);
@@ -162,13 +170,14 @@ export function crossSummary(dir, ledger = [], today = new Date().toISOString().
   if (changed.length) lines.push("### CHANGED", ...list(changed.map((entry) => `${label(entry)} — ${issue(entry.reason, entry.observedSignature)} (ledger: ${entry.signature})`)), "");
   if (classified.fixed.length) lines.push("### FIXED (remove from the ledger)", ...list(classified.fixed.map(label)), "");
   if (notRun.length) lines.push("### Ledger tests that DID NOT RUN", ...list(notRun.map(label)), "");
-  const ok = !problems.length && !errors.length && !classified.new.length && !changed.length;
+  // a known failure that no longer runs (renamed, removed, newly skipped) is red until its entry is taken out; a skip entry is expected not to run
+  const ok = !problems.length && !errors.length && !classified.new.length && !changed.length && !notRun.some((e) => e.mode !== "skip");
   return { ok, text: lines.join("\n") };
 }
 
 function main() {
   if (process.argv[2] === "--cross-summary") {
-    const [, , , dir = "reports", ledgerFile = "test/known-failures.json"] = process.argv;
+    const [, , , dir = "reports", ledgerFile = "test/known-failures.json", attempt] = process.argv;
     let ledger;
     try { ledger = JSON.parse(readFileSync(ledgerFile, "utf8")); }
     catch (error) {
@@ -176,7 +185,9 @@ function main() {
       process.exitCode = 1;
       return;
     }
-    const { ok, text } = crossSummary(dir, ledger);
+    // with the run attempt, only this attempt's reports count (a partial rerun cannot reuse an older attempt's report: rerun the whole workflow)
+    const expected = /^\d+$/.test(attempt ?? "") ? CROSS_SHARDS.map((n) => `${n}-a${attempt}`) : CROSS_SHARDS;
+    const { ok, text } = crossSummary(dir, ledger, undefined, expected);
     console.log(text);
     if (!ok) process.exitCode = 1;
     return;

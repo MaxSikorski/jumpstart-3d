@@ -120,3 +120,35 @@ test("the seeded ledger replays today's real results with no NEW or CHANGED fail
   assert.ok(ledger.every((e) => !e.reason || e.reason === "failure" || e.reason === "timeout"));
   assert.ok(ledger.some((e) => e.reason === "timeout"), "the nightly timeouts are recorded as timeouts");
 });
+
+const at = (code) => `\x1b[90m 1 |\x1b[39m before\n\x1b[31m>\x1b[39m\x1b[90m 2 |\x1b[39m     ${code}\n \x1b[90m 3 |\x1b[39m after`;
+test("review (Sol): the same first error line from a different assertion is CHANGED (the failing line of test code is part of the signature)", () => {
+  const here = { ...failed("Error: expect(locator).toBeVisible() failed"), error: { message: "Error: expect(locator).toBeVisible() failed", snippet: at("await expect(page.locator('#toast')).toBeVisible();") } };
+  const there = { ...here, error: { ...here.error, snippet: at("await expect(page.locator('#toast-2')).toBeVisible();") } };
+  const seeded = { ...entry, signature: "Error: expect(locator).toBeVisible() failed @ await expect(page.locator('#toast')).toBeVisible();" };
+  assert.deepEqual(classify([report([here])], [seeded], today).known, [seeded]);
+  assert.equal(classify([report([there])], [seeded], today).changed.length, 1);
+});
+
+test("review (Sol): a crash after a known timeout is a crash, never the known timeout", () => {
+  const result = { status: "failed", errors: [{ message: "TimeoutError: page.waitForFunction: Timeout 90000ms exceeded." }, { message: "Error: page crashed" }] };
+  const known = { ...entry, reason: "timeout", signature: "TimeoutError: page.waitForFunction: Timeout exceeded." };
+  const observed = classify([report([result])], [known], today);
+  assert.deepEqual(observed.known, []);
+  assert.equal(observed.changed[0].reason, "crash");
+});
+
+test("review (Composer): an entry whose signature is a timeout must say reason: timeout", () => {
+  const bad = { ...entry, signature: "TimeoutError: page.waitForFunction: Timeout exceeded." };
+  assert.ok(validate([bad], today).errors.some((e) => /reason: timeout/.test(e)));
+  assert.deepEqual(validate([{ ...bad, reason: "timeout" }], today).errors, []);
+});
+
+test("review (Sol, Composer): today's real failures replay against the checked-in ledger as 21 KNOWN, 0 NEW, 0 CHANGED; one changed signature shows", () => {
+  const ledger = JSON.parse(readFileSync(new URL("./known-failures.json", import.meta.url), "utf8"));
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/cross-seed-failures.json", import.meta.url), "utf8"));
+  const r = classify(fixture, ledger, today);
+  assert.deepEqual([r.new.length, r.changed.filter((e) => e.reason !== "not-run").length, r.known.length], [0, 0, 21]);
+  const mutated = ledger.map((e, i) => (i === 0 ? { ...e, signature: e.signature + " (edited)" } : e));
+  assert.equal(classify(fixture, mutated, today).changed.filter((e) => e.reason !== "not-run").length, 1);
+});

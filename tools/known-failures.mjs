@@ -33,6 +33,7 @@ export function validate(ledger, today) {
     const { project, file, title, signature, mode, why, track, since, reviewed, expires, reason } = entry;
     // reason: what kind of known failure it is. "timeout" for a test that times out every night; a crash is never known (it says the machine, not the test)
     if (reason !== undefined && reason !== "failure" && reason !== "timeout") errors.push(`${label}: reason must be failure or timeout`);
+    if (reason !== "timeout" && looksLikeTimeout(signature)) errors.push(`${label}: a timeout signature needs reason: timeout`);
     if (!nonempty(project)) errors.push(`${label}: project is required`);
     if (!nonempty(file) || !/\.spec\.mjs$/.test(file)) errors.push(`${label}: file must name a .spec.mjs file`);
     if (!Array.isArray(title) || !title.length || !title.every(nonempty)) errors.push(`${label}: title must be a nonempty array of titles`);
@@ -99,11 +100,25 @@ function firstLine(message) {
   return typeof message === "string" ? message.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim().split(/\r?\n/, 1)[0].trim() : "";
 }
 
+// The line of test code that failed: the snippet's line marked ">" (no line number), so two assertions with the same message stay apart.
+function failingCode(snippet) {
+  if (typeof snippet !== "string") return "";
+  const line = snippet.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/).find((l) => /^\s*>/.test(l));
+  return line ? line.replace(/^\s*>\s*\d*\s*\|/, "").trim().replace(/\s+/g, " ").slice(0, 160) : "";
+}
+const TIMEOUT_TEXT = /\bTimeoutError\b|^\s*(?:Error: )?(?:Test|Fixture|Hook) timeout\b|\bTimeout\s+[\d,_]+\s*ms\s+exceeded\b|\bTimeout exceeded\b/i;
+export const looksLikeTimeout = (signature) => TIMEOUT_TEXT.test(String(signature ?? ""));
+
 function failureOf(result) {
   const errors = result.errors?.length ? result.errors : [result.error];
   const messages = errors.map((error) => firstLine(error?.message ?? error?.value));
-  const signature = (messages[0] ?? "")
-    .replace(/\b(timeout)\s+[\d,_]+\s*ms\s+exceeded\b/gi, "$1 exceeded");
+  const first = (messages[0] ?? "").replace(/\b(timeout)\s+[\d,_]+\s*ms\s+exceeded\b/gi, "$1 exceeded");
+  const code = failingCode(errors[0]?.snippet ?? result.error?.snippet);
+  const signature = code ? `${first} @ ${code}` : first;
+  // a crash anywhere in the attempt wins: a known timeout must never hide one
+  if (messages.some((line) => /\bcrash(?:ed|es)?\b|\bworker process exited\b|\btarget page, context or browser has been closed\b|\bSIG(?:KILL|SEGV|ABRT|BUS)\b/i.test(line))) {
+    return { reason: "crash", signature };
+  }
   if (result.status === "timedOut" || errors.some((error) => error?.name === "TimeoutError") ||
       messages.some((line) => /\bTimeoutError\b|^\s*(?:Error: )?(?:Test|Fixture|Hook) timeout\b|\bTimeout\s+[\d,_]+\s*ms\s+exceeded\b/i.test(line))) {
     return { reason: "timeout", signature };
