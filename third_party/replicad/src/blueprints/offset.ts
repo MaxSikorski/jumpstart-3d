@@ -440,7 +440,8 @@ export default function offset(
     );
   } else if (bp instanceof CompoundBlueprint) {
     const innerShape = fuseAll(
-      bp.blueprints.slice(1).map((b) => offset(b, offsetDistance, offsetConfig))
+      // jumpstart-3d: an inward material offset expands the holes.
+      bp.blueprints.slice(1).map((b) => offset(b, -offsetDistance, offsetConfig))
     );
     return cut2D(
       offset(bp.blueprints[0], offsetDistance, offsetConfig),
