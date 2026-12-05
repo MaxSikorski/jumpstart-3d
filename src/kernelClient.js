@@ -1,7 +1,7 @@
 // Talks to the geometry worker; caches meshes by body key.
 import { diskGet, diskPut, looseKey } from "./meshcache.js";
 import { VERSION as UP_VERSION, BUILD } from "./version.js";
-import { fullMeshAssets } from "./fullmesh.js"; // jumpstart-3d: full meshes already have a reloadable source
+import { fullMeshAssets, MISSING_IMPORTED_ASSET } from "./fullmesh.js"; // jumpstart-3d: full meshes already have a reloadable source
 import { hasPendingAssetKey, isPlainMesh, nodeAssets } from "./meshstore.js"; // jumpstart-3d: plain imports already have a stored asset
 // jumpstart-3d: saved meshes belong to one community build (his VERSION stays the same across our builds, while our kernel changes)
 const VERSION = UP_VERSION + "+" + BUILD;
@@ -72,6 +72,9 @@ export class KernelClient {
     if (kind === "font") {
       if (this.ready) this.sendAsset(id);
       if (this.slow.ready) this.sendAsset(id, this.slow.worker);
+    } else {
+      for (const [key, result] of this.meshes) if (result.missingAssets?.has(id)) this.meshes.delete(key);
+      this.markAssetChanges(new Set([id]));
     }
   }
   // jumpstart-3d: Code CAD. forget a file nothing in the open design uses any more (the worker keeps an empty stand-in; an undo that needs it sends it again)
@@ -83,11 +86,20 @@ export class KernelClient {
   }
   // jumpstart-3d: a replaced id must not reuse shapes built from its earlier bytes.
   clearAssetCaches(replaced) {
+    this.markAssetChanges(replaced);
+    if (this.ready) this.worker.postMessage({ type: "clear" });
+    if (this.slow.worker && this.slow.ready) this.slow.worker.postMessage({ type: "clear" });
+  }
+  markAssetChanges(replaced) {
     for (const it of [...(this.inflight || []), ...(this.slow.inflight || [])]) {
       if ([...nodeAssets(it.node)].some((id) => replaced.has(id))) it.assetChanged = true;
     }
-    if (this.ready) this.worker.postMessage({ type: "clear" });
-    if (this.slow.worker && this.slow.ready) this.slow.worker.postMessage({ type: "clear" });
+  }
+  cacheResult(result, items) {
+    if (!result.ok && result.error?.includes(MISSING_IMPORTED_ASSET)) {
+      result.missingAssets = nodeAssets(items?.find(it => it.key === result.key)?.node);
+    }
+    this.meshes.set(result.key, result);
   }
   // jumpstart-3d: Code CAD. builds one node in the design's own worker, outside the scene, and answers with its result (or a failure after ms)
   // jumpstart-3d: inspect probes are keyed "inspect:..."; a late answer after a timeout is dropped too (settleProbes)
@@ -164,11 +176,11 @@ export class KernelClient {
         const one = this.isProbeKey(r.key); // jumpstart-3d: a one-off probe is not a body of the design: no build time, no disk cache
         if (r.ok && r.ms && !one) this.buildMs.set(r.key, r.ms);
         if (r.ok && this.disk && !one && cacheBuilt(items.find((it) => it.key === r.key)) && r.ms >= DISK_MS && diskSize(r.mesh) <= DISK_MAX && !this.fontless(r.key)) diskPut(VERSION, r.key, r.mesh, r.ms); // jumpstart-3d: skip redundant built mesh copies
-        this.meshes.set(r.key, r);
+        this.cacheResult(r, items);
       }
       this.perf && this.perf.done(res, "slow"); // jumpstart-3d: perf panel
       this.trimMeshes(); // jumpstart-3d: STEP parts (#173)
-      this.settleProbes(res); // jumpstart-3d: Code CAD
+      this.settleProbes(res.filter(r => this.meshes.get(r.key) === r)); // jumpstart-3d: Code CAD
       this.onResults && this.onResults(res);
       this.pump(); // jumpstart-3d: extra fonts (a body put back in the main queue)
       this.pumpSlow();
@@ -262,12 +274,12 @@ export class KernelClient {
         const one = this.isProbeKey(r.key); // jumpstart-3d: a one-off probe is not a body of the design: no build time, no disk cache
         if (r.ok && r.ms && !one) this.buildMs.set(r.key, r.ms);
         if (r.ok && this.disk && !one && cacheBuilt(this.inflight?.find((it) => it.key === r.key)) && r.ms >= DISK_MS && diskSize(r.mesh) <= DISK_MAX && !this.fontless(r.key)) diskPut(VERSION, r.key, r.mesh, r.ms); // jumpstart-3d: skip redundant built mesh copies
-        this.meshes.set(r.key, r);
+        this.cacheResult(r, this.inflight);
         this.trimMeshes(); // jumpstart-3d: STEP parts (#173)
       }
       this.inflight = null;
       this.perf && this.perf.done(msg.results); // jumpstart-3d: perf panel
-      this.settleProbes(msg.results); // jumpstart-3d: Code CAD
+      this.settleProbes(msg.results.filter(r => this.meshes.get(r.key) === r)); // jumpstart-3d: Code CAD
       this.onResults && this.onResults(msg.results);
       this.pump();
     } else if (msg.type === "step" || msg.type === "exportMesh" || msg.type === "contacts" || msg.type === "puzzleInfo") {
@@ -286,9 +298,9 @@ export class KernelClient {
       this.inflight = null;
       items.forEach((b) => this.solo.delete(b.key)); // jumpstart-3d
       const res = items.map((b) => ({ id: b.id, key: b.key, ok: false, error: msg.error }));
-      res.forEach((r) => { if (!this.dropStale(r.key, items)) this.meshes.set(r.key, r); }); // jumpstart-3d: extra fonts
+      res.forEach((r) => { if (!this.dropStale(r.key, items)) this.cacheResult(r, items); }); // jumpstart-3d: extra fonts
       this.perf && this.perf.done(res); // jumpstart-3d: perf panel
-      this.settleProbes(res); // jumpstart-3d: Code CAD
+      this.settleProbes(res.filter(r => this.meshes.get(r.key) === r)); // jumpstart-3d: Code CAD
       this.onResults && this.onResults(res);
       this.pump();
     }
@@ -298,7 +310,7 @@ export class KernelClient {
     const it = items.find((b) => b.key === key);
     const stale = this.stale.delete(key);
     if (!stale && !it?.assetChanged) return false;
-    if (it && (!it.assetChanged || this.needed?.has(key))) {
+    if (it && (!it.assetChanged || it.pinned || this.needed?.has(key))) {
       delete it.assetChanged;
       this.queue.set(key, it);
     }

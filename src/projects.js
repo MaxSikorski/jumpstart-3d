@@ -1,6 +1,8 @@
 // Saving designs (account storage when available, plus this browser), export and import.
 import { isSafeThumb } from "./safeurl.js"; // jumpstart-3d: thumbnails must be embedded images
-import { store, newDoc, IDENTITY } from "./store.js";
+import { store, newDoc, IDENTITY, resolveNode } from "./store.js";
+import { fullMeshAssets } from "./fullmesh.js";
+import { translateMeshMatrix } from "./fullmeshview.js";
 import { el, uid, debounce, makeZip, fmt } from "./util.js";
 import { handOff } from "./sendslicer.js"; // jumpstart-3d: send to slicer
 import { ICON } from "./icons.js";
@@ -529,7 +531,6 @@ export function initProjects(app) {
     }
     if (!items.length || !app.kernel || !app.kernel.exportMesh) return items;
     const level = exportQ();
-    const { resolveNode } = await import("./store.js");
     let res = null, timer = null;
     const busy = setTimeout(() => app.toast("Making a smooth mesh for printing…"), 400);
     try {
@@ -549,6 +550,10 @@ export function initProjects(app) {
       // same shape, same faces in the same order: the view's face facts (for textures) still fit
       mesh.faceInfo = it.data.faceInfo; mesh.bbox = it.data.bbox; mesh.volume = it.data.volume;
       if (textureSig(it.b)) { try { mesh = texturedMesh((it.b._key || it.b.id) + "|export|" + level, mesh, it.b.textures); } catch (e) {} }
+      if (it.data.origin || mesh.origin) {
+        it.m = translateMeshMatrix(it.m.clone(), it.data.origin, -1);
+        translateMeshMatrix(it.m, mesh.origin);
+      }
       it.data = mesh;
     }
     if (kept) app.toast(kept + (kept === 1 ? " body uses" : " bodies use") + " the view's mesh in this file.");
@@ -742,15 +747,20 @@ export function initProjects(app) {
   }
   // jumpstart-3d: scripting bridge. the STEP bytes of a list of bodies, split out of exportSTEP
   async function stepBytes(bodies) {
-    const { resolveNode } = await import("./store.js");
     return new Uint8Array(await app.kernel.step(bodies.map((b) => ({ node: resolveNode(b.node, store.doc), m: b.m }))));
   }
   async function exportSTEP() {
     const bodies = exportBodies();
     if (!bodies.length) { app.toast("Nothing to export yet."); return; }
-    app.toast("Preparing STEP file…");
     try {
-      await offerModel(exportName() + ".step", await stepBytes(bodies));
+      const cad = bodies.filter(b => !fullMeshAssets(resolveNode(b.node, store.doc)).size);
+      const omitted = bodies.length - cad.length;
+      const warning = omitted === 1 ? "One body containing a full-detail mesh was omitted from the STEP export."
+        : `${omitted} bodies containing full-detail meshes were omitted from the STEP export.`;
+      if (!cad.length) { app.toast(warning + " Create a CAD copy to export as STEP.", "err"); return; }
+      app.toast("Preparing STEP file…");
+      const saved = await offerModel(exportName() + ".step", await stepBytes(cad));
+      if (saved && omitted) app.toast(warning);
     } catch (e) { app.toast("STEP export failed: " + e.message, "err"); }
   }
   async function exportJSON() {

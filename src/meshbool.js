@@ -12,7 +12,7 @@
 // design has an imported mesh: worker.js calls startManifold() on a mesh "asset" message and waits for manifoldReady() before a build.
 // A failed start leaves the legacy path available and full-detail booleans report the startup error.
 import loadManifold from "../third_party/manifold-3d/index.js";
-import { boundsOf, determinant, fullMeshAssets, indexedAsset, indexedDisplay, isDirectMeshNode, isFullMesh, mirrorMatrix, reverseWinding, scaleMatrix, unpackIndexed } from "./fullmesh.js";
+import { boundsOf, determinant, fullMeshAssets, indexedAsset, indexedDisplay, isDirectMeshNode, isFullMesh, mirrorMatrix, MISSING_IMPORTED_ASSET, reverseWinding, scaleMatrix, unpackIndexed } from "./fullmesh.js";
 
 let M = null, loading = null, loadError = null;
 export const MANIFOLD_START_LIMIT_MS = 15000;
@@ -98,6 +98,15 @@ const isBareMesh = (node) => node.t === "mesh" && !(node.mods || []).length;
 // entry: { mf, meta? } or { fail: true } (a node Manifold refused: not asked again until the cache is cleared)
 const cache = new Map();
 const CACHE_MAX = 40, CACHE_BYTES = 256 * 1024 ** 2;
+// At the cache's 128 bytes per triangle, this leaves room for the source, copies and
+// union scratch space on phones as well as desktops.
+const JOINED_PATTERN_TRIANGLE_LIMIT = 300_000;
+function checkJoinedPatternSize(sourceTriangles, copies) {
+  const triangles = sourceTriangles * copies;
+  if (triangles > JOINED_PATTERN_TRIANGLE_LIMIT) {
+    throw new Error(`The joined pattern could produce ${triangles.toLocaleString("en-US")} triangles. The limit is ${JOINED_PATTERN_TRIANGLE_LIMIT.toLocaleString("en-US")}. Reduce the copy count or leave the copies separate.`);
+  }
+}
 let cacheBytes = 0;
 let depth = 0, scope = [], lastQuality = 1;
 const tmp = (mf) => { scope.push(mf); return mf; }; // temporary Manifolds: freed when the outermost call ends
@@ -119,6 +128,9 @@ export function clearMeshCache() {
   cache.clear();
   cacheBytes = 0;
   served.clear(); // the engine tag follows the cache: a B-rep rebuilt after this was not necessarily made by Manifold
+}
+export function retryMissingMeshOperands() {
+  for (const [key, entry] of cache) if (entry.fail?.includes(MISSING_IMPORTED_ASSET)) cache.delete(key);
 }
 // every public entry point runs inside this: temporaries are freed and the LRU trimmed when the outermost one ends (never in the middle
 // of a build, which still holds entries it got from the cache)
@@ -230,10 +242,29 @@ export function directMeshBody(node) {
   const offset = placement.node.keepPos ? [0, 0, 0] : [-k * (min[0] + max[0]) / 2, -k * (min[1] + max[1]) / 2, -k * min[2]];
   const matrix = D.m4Mul(placement.matrix, scaleMatrix([k, k, k], offset));
   const det = determinant(matrix);
+  // Keep the large translation outside the Float32 vertex buffer when it would eat
+  // significant bits of the mesh's local extent. Subtract in double precision first.
+  const origin = [0, 1, 2].map(c => {
+    let center = matrix[12 + c], extent = 0;
+    for (let j = 0; j < 3; j++) {
+      const m = matrix[c + 4 * j];
+      center += m * (min[j] + max[j]) / 2;
+      extent += Math.abs(m) * (max[j] - min[j]);
+    }
+    return extent > 0 && Math.abs(center) * 2 ** -23 > extent / 1024 ? center : 0;
+  });
+  for (let c = 0; c < 3; c++) matrix[12 + c] -= origin[c];
   const vertices = place(asset.vertices, matrix, asset.vertices.length / 3, false);
   const triangles = asset.triangles.slice();
   if (asset.reversed !== (det < 0)) reverseWinding(triangles);
   const mesh = indexedDisplay(vertices, triangles, boundsOf(vertices), asset.volume * Math.abs(det), det ? asset.solidCount : 0);
+  if (origin.some(Boolean)) {
+    mesh.origin = origin;
+    mesh.kbbox = {
+      min: mesh.bbox.min.map((v, c) => v + origin[c]),
+      max: mesh.bbox.max.map((v, c) => v + origin[c]),
+    };
+  }
   mesh.meshEngine = "indexed";
   return mesh;
 }
@@ -299,6 +330,8 @@ function compute(node, q) {
   const mods = node.mods || [];
   if (mods.length) {
     const last = mods[mods.length - 1], prefix = { ...node, mods: mods.slice(0, -1) };
+    const transforms = last.t === "pattern" ? D.patternTransforms(last) : null;
+    if (transforms) checkDirectPatternSize(prefix, transforms.length + 1);
     const P = operand(prefix, null, q);
     if (!P) return null;
     if (last.t === "bool") {
@@ -311,9 +344,10 @@ function compute(node, q) {
       const k = last.k, o = last.o, s = tmp(P.mf.scale({ x: k[0], y: k[1], z: k[2] }));
       return { mf: s.translate({ x: o[0], y: o[1], z: o[2] }) };
     }
-    if (last.t === "pattern") {
+    if (transforms) {
+      checkJoinedPatternSize(P.mf.numTri(), transforms.length + 1);
       let result = P.mf;
-      for (const matrix of D.patternTransforms(last)) {
+      for (const matrix of transforms) {
         const copy = P.mf.transform(matrix);
         let next;
         try { next = result.add(copy); } finally { copy.delete(); }
@@ -336,10 +370,23 @@ function compute(node, q) {
   return groupOp(node, q);
 }
 
+function checkDirectPatternSize(source, copies) {
+  if (!isDirectMeshNode(source)) return false;
+  const { node } = assetPlacement(source);
+  const { triangles } = unpackIndexed(D.assetBytes(node));
+  checkJoinedPatternSize(triangles.length / 3, copies);
+  return true;
+}
+
 // buildGroup's rules: solids fused one by one, then the holes cut (an intersect group needs two solids)
 function groupOp(node, q) {
   const kids = node.children || [];
   if (node.t !== "group" || !kids.length) return null;
+  if (node.joinedPattern && fullMeshAssets(kids[0].node).size && !checkDirectPatternSize(kids[0].node, kids.length)) {
+    const source = operand(kids[0].node, null, q);
+    if (!source) return null;
+    checkJoinedPatternSize(source.mf.numTri(), kids.length);
+  }
   const solids = [], holes = [];
   for (const k of kids) {
     const e = operand(k.node, k.m, q);

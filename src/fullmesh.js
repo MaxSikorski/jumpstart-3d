@@ -1,5 +1,6 @@
 // Full-detail nodes opt in explicitly, so saved mesh faces keep their legacy numbering.
 export const isFullMesh = (node) => node?.t === "mesh" && node.fullDetail === true;
+export const MISSING_IMPORTED_ASSET = "This imported model's data is missing. Import the file again.";
 
 export function isDirectMeshNode(node) {
   if (!node || node.mods?.some(mod => mod.t !== "scale")) return false;

@@ -26,7 +26,7 @@
 //              move(ids, [dx,dy,dz]), moveTo(id, [x,y,z]), rotate(ids, axis, degrees, {about})
 //              resize(id, {w,d,h,...}) plain shapes only, scale(ids, k, {about}) any shape
 //              setHole(ids, bool), setColor(ids, "#rrggbb"), rename(id, name), setHidden(ids, bool)
-//              group(ids, {name, op}) -> id, ungroup(id) -> new ids
+//              group(ids, {name, op}) -> id (Promise<id> for full-detail inputs), ungroup(id) -> new ids
 //   Parameters setParam(name, expr, {unit}) -> value, removeParam(name) -> count, bind(id, key, expr|null)
 //   History    undo(), redo() -> label or null
 //   View       select(ids), fit(), setMode("beginner"|"advanced"|"arch"), screenshot({fit, width}), screenshotDataURL({fit, width})
@@ -43,8 +43,10 @@ import { initBridgeGen } from "./bridgegen.js"; // jumpstart-3d: generator calls
 import { specCalls } from "./bridgespec.js"; // jumpstart-3d: part spec checks
 import { inspectCalls } from "./bridgeinspect.js"; // 9.2 inspect calls
 import { VERSION } from "./version.js";
-import { store, findBody, nextSeq, primName } from "./store.js";
-import { makePrimBody, PRIM_DEFAULTS, groupBodies, ungroupBody, deleteBodies, duplicateBodies, transformBodies, setBodyProps, M4, arr } from "./ops.js";
+import { store, findBody, nextSeq, primName, resolveNode } from "./store.js";
+import { makePrimBody, PRIM_DEFAULTS, groupBodies, groupBodiesInDoc, ungroupBody, deleteBodies, duplicateBodies, transformBodies, setBodyProps, M4, arr } from "./ops.js";
+import { commitMeshCopies } from "./combinesplit.js";
+import { fullMeshAssets } from "./fullmesh.js";
 import { paramNameOk, removeParam, setExpr, evalExpr, exprScope, applyParams } from "./params.js";
 import { historyCalls } from "./bridgehistory.js";
 import { cloneDoc, uid } from "./util.js"; // jumpstart-3d: checkpoint snapshots
@@ -336,7 +338,12 @@ export function initBridge(app) {
       ids = idList(ids);
       if (ids.length < 2) throw new Error(`group needs at least two bodies, got ids ${show(ids)}. Call JS3D.list() to see the body ids.`);
       if (opts.op !== undefined && opts.op !== "intersect" && opts.op !== "cut") throw new Error(`op must be "intersect" or "cut" (leave it out to join), got ${show(opts.op)}. Remove op to join.`);
-      const id = groupBodies(ids, { name: opts.name, op: opts.op, target: opts.op === "cut" ? ids[0] : undefined });
+      const groupOpts = { name: opts.name, op: opts.op, target: opts.op === "cut" ? ids[0] : undefined };
+      if (ids.some(id => fullMeshAssets(resolveNode(need(id).node, store.doc)).size)) {
+        let id;
+        return commitMeshCopies(app, doc => { id = groupBodiesInDoc(doc, ids, groupOpts); }, "Group").then(() => id);
+      }
+      const id = groupBodies(ids, groupOpts);
       if (!id) throw new Error(`could not group those bodies: fewer than two ids in ${show(ids)} were found in the design. Call JS3D.list() and retry with two existing ids.`);
       return id;
     },

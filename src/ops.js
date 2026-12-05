@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { store, IDENTITY, nextSeq, findBody, primName } from "./store.js";
 import { uid, clone, nextColor } from "./util.js";
 import { setExpr } from "./params.js"; // jumpstart-3d: parameters
+import { fullMeshAssets } from "./fullmesh.js";
+import { nodeAssets } from "./meshstore.js";
 
 export const M4 = (arr) => new THREE.Matrix4().fromArray(arr);
 export const arr = (m) => m.toArray();
@@ -76,6 +78,12 @@ export function deleteBodies(ids, label = "Delete") {
   store.update((doc) => {
     const gone = doc.bodies.filter((b) => ids.includes(b.id));
     doc.bodies = doc.bodies.filter((b) => !ids.includes(b.id));
+    const removedMeshes = new Set();
+    for (const b of gone) fullMeshAssets(b.node, removedMeshes);
+    if (removedMeshes.size && doc.assets) {
+      const remainingAssets = nodeAssets(doc.bodies);
+      for (const id of removedMeshes) if (!remainingAssets.has(id)) delete doc.assets[id];
+    }
     const usedByGone = new Set(), usedByKept = new Set();
     for (const b of gone) for (const id of sketchesUsed(b)) usedByGone.add(id);
     for (const b of doc.bodies) for (const id of sketchesUsed(b)) usedByKept.add(id);

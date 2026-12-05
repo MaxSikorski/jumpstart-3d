@@ -9,7 +9,7 @@ import { textContours } from "./textgeo.js";
 import { resolveSketch, sampleCurve } from "./regions.js";
 import { applyTextures, matchTextureFaces } from "./texture.js";
 import { lookOf, heightColors } from "./appearance.js";
-import { retainIndexedGeometry, releaseIndexedGeometry, indexedFace } from "./fullmeshview.js"; // jumpstart-3d: reuse full-detail display and picking buffers
+import { retainIndexedGeometry, releaseIndexedGeometry, indexedFace, translateMeshMatrix } from "./fullmeshview.js"; // jumpstart-3d: reuse full-detail display and picking buffers
 import { syncMeshPreview, disposePreview, meshStretch } from "./meshpreview.js"; // jumpstart-3d: import preview
 
 // textured meshes are expensive to make: keep the last few
@@ -402,6 +402,7 @@ export class SceneSync {
       // joint simulations move bodies without changing the design
       const pose = this.state.pose.get(b.id);
       if (pose) v.group.matrix.premultiply(pose);
+      translateMeshMatrix(v.group.matrix, v.data?.origin);
       v.group.matrixWorldNeedsUpdate = true;
       v.group.visible = !b.hidden && !this.state.simHide.has(b.id) && (!this.state.iso || this.state.iso.has(b.id));
       if (v.mesh) {
@@ -421,8 +422,10 @@ export class SceneSync {
         }
         v.mesh.scale.set(...k);
         v.edges.scale.set(...k);
-        v.mesh.position.set(...off);
-        v.edges.position.set(...off);
+        const origin = v.data.origin;
+        const relativeOff = origin ? off.map((x, i) => x + (k[i] - 1) * origin[i]) : off;
+        v.mesh.position.set(...relativeOff);
+        v.edges.position.set(...relativeOff);
       }
       v.applyStyle(b, v.standIn ? { ...this.styleFor(b), standIn: true } : this.styleFor(b));
       v.setFaceStates(this.state.faces.get(b.id) || new Map());
@@ -586,6 +589,7 @@ export class SceneSync {
   boxWithMatrix(id, matrix) {
     const v = this.views.get(id);
     if (!v || !v.data) return null;
+    if (v.data.origin && matrix !== v.group.matrix) matrix = translateMeshMatrix(matrix.clone(), v.data.origin);
     // cached per mesh + matrix: textured meshes can have a million vertices
     const mk = matrix.elements.join(",");
     if (v._box && v._box.data === v.data && v._box.mk === mk) return v._box.box.clone();

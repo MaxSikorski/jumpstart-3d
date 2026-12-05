@@ -24,7 +24,7 @@ export const CALLS = Object.freeze([
   call("spring", "Shapes", "1.8", false, "spring({wire, outside, freeLength, turns, hand, ends, color, at, name}) -> id"),
   call("delete", "Editing", "1.0", false, "delete(ids) -> number"),
   call("duplicate", "Editing", "1.0", false, "duplicate(ids, [offset]) -> string[]"),
-  call("group", "Editing", "1.0", false, "group(ids, [opts]) -> string"),
+  call("group", "Editing", "1.0", false, "group(ids, [opts]) -> string | Promise<string>"),
   call("move", "Editing", "1.0", false, "move(ids, [dx, dy, dz]) -> undefined"),
   call("moveTo", "Editing", "1.0", false, "moveTo(id, pos) -> undefined"),
   call("remove", "Editing", "1.0", false, "remove(ids) -> number"),

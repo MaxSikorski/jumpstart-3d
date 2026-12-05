@@ -733,3 +733,53 @@ test("gap close cannot write an oversized rescue to an already closed v1 connect
   assert.equal([...db.stores.meta.values()].some((record) => record?.id === "gap-quota"), false);
   assert.equal(Object.values(storage).some((value) => typeof value === "string" && value.includes("gap-quota")), false);
 });
+
+test("reopening a full-detail group after an asset drop resends the mesh despite a cached build error", (t) => {
+  const kernel = new KernelClient({});
+  const messages = [];
+  kernel.worker = { postMessage: msg => messages.push(msg) };
+  kernel.ready = true;
+  t.after(() => { clearTimeout(kernel.watchdog); clearTimeout(kernel.noteTimer); });
+  const node = { t: "group", children: [{ node: { ...mesh(), fullDetail: true } }] };
+  const body = { id: "b1", key: "reopened", node };
+  kernel.addAsset(id, "mesh", payload);
+  kernel.request([body]);
+  const first = messages.find(msg => msg.type === "build");
+  kernel.prune(new Set());
+  kernel.dropAsset(id);
+  kernel.handle({ type: "built", req: first.req, results: [{
+    id: body.id, rev: body.key, ok: false,
+    error: "Full-detail mesh: Manifold refused this operation (This imported model's data is missing. Import the file again.).",
+  }] });
+  messages.length = 0;
+  kernel.addAsset(id, "mesh", payload);
+  kernel.prune(new Set([body.key]));
+  kernel.request([body]);
+  assert.deepEqual(messages.filter(msg => ["asset", "build"].includes(msg.type)).map(msg => msg.type), ["asset", "build"]);
+  const sent = messages.find(msg => msg.type === "build");
+  kernel.handle({ type: "built", req: sent.req, results: [{ id: body.id, rev: body.key, ok: true }] });
+  assert.equal(kernel.get(body.key).ok, true);
+});
+
+test("exporting All bodies to STEP tells the user a full-detail mesh was omitted", async (t) => {
+  recoveryDOM(t);
+  const { app, store, toasts } = bridge();
+  const calls = [];
+  app.scene.busy = () => false;
+  app.kernel = { queue: new Map(), step: async bodies => { calls.push(bodies); return new ArrayBuffer(8); } };
+  const create = document.createElement;
+  t.mock.method(document, "createElement", (tag) => Object.assign(create(tag), { click() {} }));
+  const timeout = setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, delay) => timeout(fn, delay).unref());
+  initProjects(app);
+  store.update(doc => {
+    doc.bodies.push({ id: "cad", name: "CAD box", node: { t: "prim", kind: "box", p: {}, mods: [] } },
+      { id: "mesh", name: "Imported mesh", node: { ...mesh(), fullDetail: true } });
+    doc.assets = { [id]: asset };
+  });
+  const click = document.getElementById("menu-export").events.click;
+  await click({ target: { closest: () => ({ dataset: { act: "step" } }) } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(toasts.map(([message]) => message).join("\n"), /full.detail.*(?:omitted|not included).*STEP/i);
+  assert.deepEqual(calls.flat().map(b => b.node.t), ["prim"]);
+});

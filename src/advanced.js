@@ -36,7 +36,7 @@ import { readLayerscape, addMeshBodies } from "./lsimport.js";
 import { objParts, objZipParts, glbParts, repairedMeshStl, MAX_PARTS } from "./partsimport.js"; // jumpstart-3d: parts import
 import { addPartBodies } from "./partsbodies.js"; // jumpstart-3d: parts import
 import { initMeasure } from "./measure.js";
-import { indexedGeometry, indexedFace, ensureMeshCreases } from "./fullmeshview.js"; // jumpstart-3d: indexed picking
+import { indexedGeometry, indexedFace, canPickMeshCreases, ensureMeshCreases, translateMeshMatrix } from "./fullmeshview.js"; // jumpstart-3d: indexed picking
 import { fullMeshSummary } from "./fullmeshdialog.js"; // jumpstart-3d: show the input detail before applying
 import { commitCombine, commitMeshCopies, hasLaterKeepPiece } from "./combinesplit.js"; // jumpstart-3d: separate Combine pieces
 import { textBounds } from "./textgeo.js";
@@ -107,7 +107,7 @@ export function initAdvanced(app) {
       // clicked, so its faces are never out of reach; it is looked up again once the body is built
       else if (v && v.standIn && v.data) { r = { ok: true, mesh: v.data }; shown = true; }
     }
-    const out = r && r.ok ? { body: b, data: r.mesh, m: M4(b.m), standIn: shown } : null;
+    const out = r && r.ok ? { body: b, data: r.mesh, m: translateMeshMatrix(M4(b.m), r.mesh.origin), standIn: shown } : null;
     if (out && !shown) baseCache.set(bodyId, out);
     return out;
   }
@@ -285,7 +285,7 @@ export function initAdvanced(app) {
     const meshes = list.map(pickMesh);
     // jumpstart-3d: ask for creases only during edge picking and only on the mesh under the pointer.
     vp.ray(e);
-    const meshHit = vp.raycaster.intersectObjects(meshes.filter(m => m.userData.base.data.indexed), false)[0];
+    const meshHit = vp.raycaster.intersectObjects(meshes.filter(m => canPickMeshCreases(m.userData.base.data)), false)[0];
     if (meshHit) ensureMeshCreases(meshHit.object.userData.base.data);
     const cam = vp.camera;
     const cands = [];
@@ -7954,7 +7954,7 @@ export function initAdvanced(app) {
               id: st.idmap["join" + first.id] || (st.idmap["join" + first.id] = uid("b")),
               name: first.name + " pattern", seq: nextSeq(doc), color: first.color, hole: !!first.hole, hidden: false,
               m: IDENTITY.slice(),
-              node: { t: "group", children: group.map((b) => ({ node: b.node, m: b.m, hole: false, name: b.name, color: b.color })), mods: [] },
+              node: { t: "group", joinedPattern: true, children: group.map((b) => ({ node: b.node, m: b.m, hole: false, name: b.name, color: b.color })), mods: [] },
             };
             const ids = new Set(group.map((b) => b.id));
             const at = doc.bodies.findIndex((b) => b.id === first.id);

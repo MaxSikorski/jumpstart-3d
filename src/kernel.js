@@ -9,8 +9,8 @@ import { facePatCells } from "./facepat.js";
 import { isNearEmpty } from "./pieces.js"; // jumpstart-3d: films left by a cut
 import { fillOpenings, analyseOpenings, chooseOpenings } from "./fillopen.js"; // jumpstart-3d: fill openings
 import { shellField, isoSurface } from "./sdfshell.js";
-import { initMeshBool, directMeshBody, meshBody, meshBrep, engineOf, qualityKey, setMeshQuality, meshQuality, clearMeshCache, setMeshBoolEnabled, meshBoolReason } from "./meshbool.js"; // jumpstart-3d: joins and cuts with an imported mesh run on Manifold
-import { fullMeshAssets } from "./fullmesh.js"; // jumpstart-3d: full-detail geometry stays indexed
+import { initMeshBool, directMeshBody, meshBody, meshBrep, engineOf, qualityKey, setMeshQuality, meshQuality, clearMeshCache, setMeshBoolEnabled, meshBoolReason, retryMissingMeshOperands } from "./meshbool.js"; // jumpstart-3d: joins and cuts with an imported mesh run on Manifold
+import { fullMeshAssets, MISSING_IMPORTED_ASSET } from "./fullmesh.js"; // jumpstart-3d: full-detail geometry stays indexed
 import { projectViews, countFaces, FACE_LIMIT } from "./drawingprojection.js"; // jumpstart-3d: body drawing
 
 let OC = null;
@@ -5391,6 +5391,7 @@ export function setAsset(id, kind, bytes) {
     return;
   }
   assets.set(id, { kind, bytes });
+  retryMissingMeshOperands();
 }
 export function dropAsset(id) { assets.delete(id); clearCache(); } // jumpstart-3d: release cached geometry for dropped assets
 const KNOWN_FONTS = new Set(["sans", "serif", "mono"]);
@@ -5399,7 +5400,7 @@ export const fontsReady = () => fontWait;
 export function hasAsset(id) { return assets.has(id); }
 function assetBytes(node) {
   const a = assets.get(node.asset);
-  if (!a) throw new Error("This imported model's data is missing. Import the file again.");
+  if (!a) throw new Error(MISSING_IMPORTED_ASSET);
   return a.bytes;
 }
 // STL (indexed: [nv, nt] header, float32 positions, uint32 triangle indices) -> a solid
@@ -6375,8 +6376,8 @@ export function exportMeshes(bodies, level = "fine", quality = meshQuality()) {
       // jumpstart-3d: export full-detail assets and Manifold results from their indexed triangles.
       const viaManifold = directMeshBody(b.node) || meshBody(b.node, quality);
       if (viaManifold) {
-        const { vertices, normals, triangles, faceGroups } = viaManifold;
-        out.push({ id: b.id, ok: true, mesh: { vertices, normals, triangles, faceGroups: viaManifold.indexed ? [[0, triangles.length]] : faceGroups, ...(viaManifold.indexed ? { indexed: true } : {}) } });
+        const { vertices, normals, triangles, faceGroups, origin } = viaManifold;
+        out.push({ id: b.id, ok: true, mesh: { vertices, normals, triangles, faceGroups: viaManifold.indexed ? [[0, triangles.length]] : faceGroups, ...(viaManifold.indexed ? { indexed: true } : {}), ...(origin ? { origin } : {}) } });
         continue;
       }
       let shape = evalNode(b.node);

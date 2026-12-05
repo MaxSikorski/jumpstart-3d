@@ -2,6 +2,12 @@
 import * as THREE from "three";
 
 const geometries = new WeakMap(), views = new WeakMap();
+export function translateMeshMatrix(matrix, origin, sign = 1) {
+  if (!origin) return matrix;
+  const e = matrix.elements;
+  for (let c = 0; c < 3; c++) e[12 + c] += sign * (e[c] * origin[0] + e[c + 4] * origin[1] + e[c + 8] * origin[2]);
+  return matrix;
+}
 export function indexedGeometry(data) {
   let geometry = geometries.get(data);
   if (!geometry) {
@@ -41,8 +47,11 @@ export function indexedFace(data, face) {
 }
 
 const creases = new WeakSet();
+// EdgesGeometry builds a synchronous table of every edge. Leave dense meshes face-pickable.
+const CREASE_TRIANGLE_LIMIT = 20_000;
+export const canPickMeshCreases = (data) => data.indexed && data.triangles.length <= 3 * CREASE_TRIANGLE_LIMIT;
 export function ensureMeshCreases(data) {
-  if (!data.indexed || creases.has(data)) return;
+  if (!canPickMeshCreases(data) || creases.has(data)) return;
   const geometry = new THREE.EdgesGeometry(indexedGeometry(data), 25);
   const lines = geometry.getAttribute("position").array;
   geometry.dispose();
