@@ -22,6 +22,8 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 | `shapefit.test.mjs` | Primitive fitting and transforms, shell rejection and dense-mesh timing checks |
 | `shapefit.spec.mjs` | Kernel-to-STL round trips, Make editable and Undo in Beginner and Advanced, and rejection of a box with a through hole |
 | `replace.spec.mjs` | Replace through the real picker in Beginner, Advanced and Simple on site and single-file builds. Covers identity, placement, Undo, tilted bodies, hole and folder preservation, refusal checks and multipart STEP |
+| `backupnudge.test.mjs` | When the single file offers a backup (online, at most once a day, only after a change, Don't ask again) |
+| `backup-share.spec.mjs` | Back up opens the share sheet with every design in one file (stubbed share), and the single-file reminder shows once and stays off after Don't ask again |
 | `replace.test.mjs` | Local bottom-centre placement, multipart mesh readers, 3MF units, and kernel placement of STEP and scaled meshes |
 | `api-docs.test.mjs` | API manifest, documentation and discovery checks |
 | `api.spec.mjs` | Browser API discovery and state checks |
