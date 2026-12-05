@@ -1,4 +1,4 @@
-// J.Siwek 2.7.3 repairs round faces the mesher triangulated wrongly (long triangles cutting across the part: stray flat "planes").
+// The JumpStart original 2.7.3 repairs round faces the mesher triangulated wrongly (long triangles cutting across the part: stray flat "planes").
 // No design we could build makes the mesher fail that way, so this feeds the real repair a real mesh whose cylinder wall has been
 // spoiled on purpose, with the real OpenCascade engine (the same esbuild setup as assolid.test.mjs). It checks what the app relies on:
 //  - the wall is redrawn on the true surface, the mesh stays closed and keeps its volume;

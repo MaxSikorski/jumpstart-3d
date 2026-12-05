@@ -98,7 +98,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-loft","Loft","ad-features","loft","Blend between profiles on different planes (square to circle, to a point, along a centerline…)"],
       ["ad-rib","Rib","ad-features","rib","Reinforce: straight ribs or corner gussets standing on a flat face"],
       ["ad-keyhole","Keyhole slot","ad-features","keyhole","Cut keyhole slots in a face so the part hangs on screws"],
-      // J.Siwek 3.0.6 Create and Insert additions
+      // The JumpStart original 3.0.6 Create and Insert additions
       ["ad-views3d","Views to 3D","ad-features",null,"Views to 3D: up to six pictures or drawings (front, back, sides, top, bottom) become editable sketches and a 3D object, sized to the dimensions you type"],
       ["ad-ins-wrap","Wrap SVG / DXF","ad-insert",null,"Wrap an SVG or DXF drawing round a curved face (a cylinder, cone, sphere or fillet), raised from it or cut in, like a label round a can"],
       ["ad-mirror","Mirror","ad-features","mirror","Mirror bodies across a plane or flat face"],
@@ -159,11 +159,12 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-knurl","Knurled knob","ad-features","knurl","A knob or grip with straight V grooves all round and an optional round, hex or D bore"],
       ["ad-spring","Spring","ad-features","spring","A compression spring of round wire, with open ends or ends cut flat"]
     ]],
-    ["Modify", [ // J.Siwek 3.0.6 Advanced Modify menu
+    ["Modify", [ // the JumpStart original 3.0.6 Advanced Modify menu
       ["ad-router","Freehand Router","ad-advmod",null,"Freehand Router: draw on any face, flat or curved, with a finger, pen or mouse to cut a groove"],
       ["ad-lattice","Lattice","ad-advmod",null,"Turn a solid body into a honeycomb, triangle, circle or screen-mesh lattice inside a solid frame"],
       ["ad-expandable","Expandable","ad-advmod",null,"Make a solid shape expandable: a hollow stack of rings that slide, twist or spin out (fidget toys), printed in one piece"],
-      ["ad-puzzle","Puzzlefier","ad-advmod",null,"Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL"]
+      ["ad-puzzle","Puzzlefier","ad-advmod",null,"Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL"],
+      ["ad-marble","Marble Run Maker","ad-more-makers","marble","Marble Run Maker: build, race and print a marble run"]
     ]],
     ["Inspect", [
       ["ad-section","Section Analysis",null,"section","Cut the view with a plane to look inside your design (the design doesn't change)"]
@@ -195,6 +196,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["sim-bins","Bin & Box Maker","ws-simulate","box","Make part bins and organiser boxes: open bins, drawers, tilt-out bins and door cabinets, stacked and interlocking, with compartments, scoops, label lips and lids"],
       ["sim-cosforge","CosForge","ws-simulate","cosforge","Design cosplay costumes: a mannequin from your measurements, themed parts to shape, sculpt and fit, then cut into printable pieces with joints (opens in its own window)"],
       ["sim-layerscape","Layerscape","ws-simulate","layerscape","Layerscape: turn a photo into a layered, slot-together diorama: pick the pieces, check the build in 3D, then export laser-cut sheets, printable art or a 3D print kit, or add the finished diorama to your design (opens in its own window)"],
+      ["sim-marble","Marble Run Maker","sim-more-makers","marble","Marble Run Maker: build, race and print a marble run"],
       ["sim-helmet","Helmet Maker","ws-simulate","helmet","Build a contemporary sci-fi helmet sized to the wearer's head: templates, a traced or drawn visor, details, finishes and a rendered picture, then cut it for printing (opens in its own window)"],
       ["sim-flexigen","FlexiGen","ws-simulate","flexigen","Turn one object into a print-in-place articulated flexi model (your design is not changed)"],
       ["sim-neon","Neon Sign Builder","ws-simulate","neon","Neon Sign Builder: glowing text, shapes and traced images as 3D-printed shells for LED strips, with a snap-in backing, cut into pieces for your printer, and a light show"],
@@ -372,7 +374,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
   document.addEventListener('click', e => { if (active() && e.target.closest('#ribbon .panel-toggle')) { e.preventDefault(); e.stopPropagation(); const hidden = root.dataset.simpleHide?.split(/\s+/).includes('panel'), phone = matchMedia('(max-width: 640px)').matches, collapsed = phone && !panel.classList.contains('expanded'); if (hidden) handle.click(); setSection('browser', hidden || collapsed || !sections.browser); if (phone) setSheet(true); } }, true);
   // Print Sim also closes through its own callback, without calling the public workspace setter.
   new MutationObserver(update).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  // A studio window (J.Siwek's .s3d: the Lathe, Chip Carving, CAM Studio, Voxel Studio…) covers the whole window, with its toolbar on top in two rows.
+  // A studio window (the JumpStart original's .s3d: the Lathe, Chip Carving, CAM Studio, Voxel Studio…) covers the whole window, with its toolbar on top in two rows.
   // In Simple nothing sits above the view, so a lesson's panel (placed at the view's top left, and above a studio) lands on that toolbar, over the Lathe's Done.
   // When a studio opens, or a lesson starts while one is open, the panel moves just below the toolbar; it goes back when the studio closes, unless it was dragged meanwhile.
   let studio = false, lesson = null, placed = null, before = '';
@@ -476,7 +478,7 @@ html[data-face="simple"][data-simple-hide~="rail"] #app[data-mode="advanced"] .w
  html[data-face="simple"] #simple-rail #sar button[data-short-label]::after { content:attr(data-short-label); font-size:10px; }
  html[data-face="simple"] #app[data-mode="advanced"] .work:has(#simple-adv-panel.expanded) #simple-rail { display:flex; }
 }
-/* A lesson's panel (J.Siwek's .tut-panel, z-index 48) opens at the view's left, where Simple's Shapes and More open: while open they sit above it, so a step that says "open More, then pick it" can be done (Beginner too) */
+/* A lesson's panel (the JumpStart original's .tut-panel, z-index 48) opens at the view's left, where Simple's Shapes and More open: while open they sit above it, so a step that says "open More, then pick it" can be done (Beginner too) */
 html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) :is(#simple-more, #simple-shapes):not([hidden]) { z-index: 49; }
 `; document.head.append(style);
   update();

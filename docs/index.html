@@ -4,7 +4,7 @@
   community contributors (the community additions). Full text: LICENSE at
   https://github.com/MaxSikorski/jumpstart-3d (builds up to 23 were released under the earlier terms).
 
-  Based on JumpStart 3D by J.Siwek, whose code stays under the MIT License:
+  This app builds on the JumpStart original (JumpStart 3D), whose code stays under the MIT License:
   Copyright (c) JumpStart 3D contributors
   Copyright (c) 2026 classyapps2026
   The author's source: https://github.com/classyapps2026/jumpstart3d
@@ -65,7 +65,12 @@
 @font-face{font-family:"IBM Plex Sans";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/ibm-plex-sans-600.woff2) format("woff2")}
 @font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/ibm-plex-sans-condensed-500.woff2) format("woff2")}
 @font-face{font-family:"IBM Plex Sans Condensed";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/ibm-plex-sans-condensed-600.woff2) format("woff2")}
-</style><!-- jumpstart-3d: build.mjs puts src/webfonts.css here -->
+</style>
+<link rel="modulepreload" href="chunk-UFSIBJCY.js">
+<link rel="modulepreload" href="chunk-F4VVIVFM.js">
+<link rel="modulepreload" href="chunk-GJ7YHC4N.js">
+<link rel="modulepreload" href="chunk-E76GR73W.js">
+<!-- jumpstart-3d: build.mjs puts src/webfonts.css here -->
 <style>
 /* Layout: a drafting-table workspace. Dark title-block bar on top, white panels, a light viewport.
    Deliberately a single light theme, like a drawing sheet. */
@@ -1250,6 +1255,8 @@ body.ls-on .toasts { position: fixed; z-index: 175 !important; } /* jumpstart-3d
 /* jumpstart-3d: iPad width (issue #87). The top bar's controls sum to more than the screen in some window widths (899 px of controls at 801-898, 1029 at 961-1028, 1196 at 1101-1195 ...), which widened the whole page and scrolled it sideways. Tighter gaps keep a landscape iPad on one row; below that the bar wraps onto a second row instead of overflowing, and nothing is hidden */
 .topbar { flex-wrap: wrap; height: auto; min-height: 46px; row-gap: 4px; }
 .topbar .docname { flex: 4 1 60px; max-width: 220px; } /* a wrapping bar breaks lines by each item's basis: the name box starts small and takes what is left, as it did when it shrank */
+/* jumpstart-3d: show the design name on phones while a lesson points at it */
+@media (max-width: 800px) { body.tut-docname .topbar .docname { display: block; } }
 /* the two things below the bar (Chisel's host, the Lathe message) read its real height, --topbar-h, which app.js keeps; 46px is one row */
 @media (min-width: 561px) and (max-width: 1180px) { .topbar { gap: 4px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
@@ -1273,6 +1280,13 @@ body.ls-on .toasts { position: fixed; z-index: 175 !important; } /* jumpstart-3d
 .platenode { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .platenode .sw { width: 11px; height: 11px; border-radius: 3px; flex: none; }
 .psbtns { display: flex; flex-wrap: wrap; gap: 5px; }
+/* Pipe: the section shapes (v3.0.7) */
+.pp-shapes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 2px 0 6px; }
+.pp-shape { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px 3px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; font-size: 10.5px; line-height: 1.15; min-height: 46px; }
+.pp-shape svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.pp-shape:hover { border-color: var(--accent); }
+.pp-shape.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); font-weight: 600; }
+.pp-shape.on svg { fill: color-mix(in srgb, var(--accent) 25%, transparent); }
 .psbtns .btn { padding: 4px 8px; font-size: 12px; }
 .psnotes { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 6px; }
 .psn { font-size: 12px; line-height: 1.35; padding: 5px 8px; border-radius: 5px; border-left: 3px solid var(--line); background: var(--panel-2); }
@@ -1897,6 +1911,31 @@ html[data-ui="contrast"] .fl-tag { background: #000; color: #ff0; border: 2px so
 #cam-sendprog { width: 100%; }
 @media (max-width: 800px) { .cam .bk-panes { flex-direction: column-reverse; } .cam-side { width: auto; max-height: 45vh; border-right: 0; border-top: 1px solid var(--line); } }
 .bk-panes { display: flex; }
+.mr-side { gap: 7px; }
+.mr-pal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.mr-pc { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 3px 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font-size: 11px; line-height: 1.15; cursor: pointer; text-align: center; }
+.mr-pc:hover { border-color: var(--accent, #2d63c8); background: rgba(45,99,200,.06); }
+.mr-pc.off { opacity: .45; }
+.mr-ic svg { width: 28px; height: 28px; display: block; }
+.mr-box { border: 1px solid var(--line); border-radius: 10px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; }
+.mr-row { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; justify-content: space-between; }
+.mr-row > span:first-child { font-size: 12px; color: var(--muted); }
+.mr-row select.num { width: auto; max-width: 200px; }
+.mr-step { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.mr-step .btn { padding: 2px 10px; }
+.mr-move { display: flex; flex-wrap: wrap; gap: 4px; }
+.mr-move .btn { padding: 4px 8px; }
+.mr-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset -2px -2px 3px rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.2); vertical-align: middle; flex-shrink: 0; }
+.mr-mb { display: flex; align-items: center; gap: 6px; }
+.mr-cols { flex-wrap: wrap; gap: 3px; }
+.mr-cols .s3d-col { width: 18px; height: 18px; }
+.mr-hud { position: absolute; right: 10px; top: 8px; padding: 4px 10px; border-radius: 8px; background: rgba(255,255,255,.88); color: #1b1f24; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.marble .s3d-seg button { white-space: nowrap; }
+.marble .s3d-grp select.num { width: auto; }
+.mr-race { display: flex; flex-direction: column; gap: 6px; }
+.mr-signtext { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid var(--line-2, #ccd); border-radius: 8px; background: var(--panel); color: var(--ink); resize: vertical; }
+#mr-sign .s3d-seg button { padding: 4px 7px; font-size: 11px; }
+.marble .mr-box .s3d-seg button { padding: 4px 7px; font-size: 11px; }
 .bk-view { position: relative; flex: 1; min-width: 0; }
 .bk-side { width: 300px; max-width: 42vw; overflow: auto; border-left: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); font-size: 13px; }
 .bk-side h3 { margin: 0; font-size: 17px; }
@@ -2356,7 +2395,7 @@ details.chat-msg.hint > summary { cursor: pointer; color: var(--ink-2); }
     <h1 class="sp-title">JumpStart <b>3D</b></h1>
     <p class="sp-tag">Design it · Build it · Print it</p>
     <!-- jumpstart-3d: match version.js before the app loads. -->
-    <p class="sp-ver" id="sp-ver">Version 3.0.6.13 · community build 41</p>
+    <p class="sp-ver" id="sp-ver">Version 3.0.8.2 · community build 42</p>
     <div class="sp-bar"><i id="loading-bar"></i></div>
     <p class="sp-msg" id="loading-msg">Starting the geometry engine…</p>
   </div>

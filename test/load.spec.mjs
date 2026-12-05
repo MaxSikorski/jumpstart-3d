@@ -14,6 +14,7 @@ import { watchErrors, buildOf, quarantine } from "./helpers.mjs";
 test.beforeEach(async ({ page }) => { await page.addInitScript(() => { try { if (localStorage.getItem("jumpstart.face") === null) localStorage.setItem("jumpstart.face", "original"); } catch {} }); });
 
 const HELPER_COUNT = helperLists().precache.length; // the helper files the service worker saves at install (tools/helper-files.mjs "precache"); "on-use" ones (the Floor Planner) are kept only once fetched
+const CHUNK_COUNT = readdirSync("docs").filter((f) => /-[A-Z0-9]{8}\.js$/.test(f) && !f.startsWith("marble-")).length; // the site build's split chunks the service worker saves at install; Marble Run Maker is cached on first open
 const NOT_SINGLE = "the single file embeds the engine";
 const SITE_ONLY = "the install manifest is part of the site build";
 const meshes = (page) => page.evaluate(() => window.__app.scene.meshes().length);
@@ -143,7 +144,7 @@ test("a second visit loads from the service worker and works offline", async ({ 
       const names = (await caches.keys()).filter((k) => k.startsWith("jumpstart-3d-"));
       return { names, entries: names.length ? (await (await caches.open(names[0])).keys()).length : 0 };
     });
-    expect(cached).toEqual({ names: ["jumpstart-3d-" + version], entries: 4 + HELPER_COUNT + readdirSync("docs/fonts").filter((f) => f.endsWith(".woff2")).length }); // the page, app, worker, engine, the helper pages and the fonts
+    expect(cached).toEqual({ names: ["jumpstart-3d-" + version], entries: 4 + CHUNK_COUNT + HELPER_COUNT + readdirSync("docs/fonts").filter((f) => f.endsWith(".woff2")).length }); // the page, app, worker, engine, the helper pages and the fonts
 
     await server.close();
     await context.setOffline(true);
@@ -162,9 +163,10 @@ test("a second visit loads from the service worker and works offline", async ({ 
   }
 });
 
-// Upgrades. The previous build's service worker kept four files, no fonts and no helper pages; its cache name came from a hash we do not have, so a copy of docs/
+// Upgrades. The previous build's service worker kept four files (plus the split chunks), no fonts and no helper pages; its cache name came from a hash we do not have, so a copy of docs/
 // with the worker written back to that shape stands in for it ("oldbuild00"). The same server and browser then switch to the real docs/.
 const OLD = "jumpstart-3d-oldbuild00";
+const OLD_COUNT = 4 + CHUNK_COUNT; // the page, app, worker, engine and the split chunks
 const FONT_COUNT = readdirSync("docs/fonts").filter((f) => f.endsWith(".woff2")).length;
 const siteInto = (live, { old, without } = {}) => {
   rmSync(live, { recursive: true, force: true });
@@ -172,7 +174,7 @@ const siteInto = (live, { old, without } = {}) => {
   cpSync("docs", live, { recursive: true });
   if (old) {
     rmSync(join(live, "fonts"), { recursive: true, force: true });
-    const sw = readFileSync(join(live, "sw.js"), "utf8").replace(/const VERSION = "[0-9a-f]{10}";/, 'const VERSION = "oldbuild00";').replace(/const FONTS = \[.*\];/, "const FONTS = [];").replace(/const HELPERS = \[.*\];/, "const HELPERS = [];");
+    const sw = readFileSync(join(live, "sw.js"), "utf8").replace(/const VERSION = "[0-9a-f]{10}";/, 'const VERSION = "oldbuild00";').replace(/const FONTS = \[.*\];/, "const FONTS = [];").replace(/const HELPERS = \[(.*)\];/, (m, list) => "const HELPERS = [" + list.split(",").filter((s) => !s.includes("helpers/")).join(",") + "];"); // the split chunks stay: the app cannot start without them
     writeFileSync(join(live, "sw.js"), sw);
   }
   if (without) rmSync(join(live, "fonts", without));
@@ -189,7 +191,7 @@ const installOldSite = async (live, browser, server) => {
   await page.goto(server.url);
   await page.waitForFunction(() => window.__app && window.__app.kernel && window.__app.kernel.ready, null, { timeout: 90_000 });
   await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.state), { timeout: 30_000 }).toBe("activated");
-  expect(await cacheState(page)).toEqual({ [OLD]: 4 });
+  expect(await cacheState(page)).toEqual({ [OLD]: OLD_COUNT });
   return { context, page };
 };
 const offlineStillWorks = async (context, page, server) => {
@@ -221,7 +223,7 @@ test("an upgrade from the previous service worker installs the fonts and works o
     // the new worker takes over and the old cache goes
     await expect.poll(async () => Object.keys(await cacheState(page)).filter((k) => k !== OLD).length === 1 && !(OLD in await cacheState(page)), { timeout: 60_000 }).toBe(true);
     const state = await cacheState(page);
-    expect(Object.values(state)).toEqual([4 + HELPER_COUNT + FONT_COUNT]);
+    expect(Object.values(state)).toEqual([4 + CHUNK_COUNT + HELPER_COUNT + FONT_COUNT]);
     await offlineStillWorks(context, page, server);
     expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
     // the fonts come from the new cache: the face loads with the network gone
@@ -253,9 +255,9 @@ test("one font failing to download keeps the previous install working offline", 
     await expect.poll(() => cacheState(page).then((s) => Object.keys(s).length), { timeout: 60_000 }).toBe(2);
     await expect.poll(() => page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); return [!!r.installing, !!r.waiting, r.active.state]; }), { timeout: 60_000 }).toEqual([false, false, "activated"]);
     const state = await cacheState(page);
-    expect(state[OLD], "the previous cache is untouched").toBe(4);
+    expect(state[OLD], "the previous cache is untouched").toBe(OLD_COUNT);
     await offlineStillWorks(context, page, server);
-    expect(await cacheState(page)).toMatchObject({ [OLD]: 4 });
+    expect(await cacheState(page)).toMatchObject({ [OLD]: OLD_COUNT });
   } finally {
     await context?.close();
     await server.close();

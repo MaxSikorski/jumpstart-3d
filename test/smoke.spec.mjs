@@ -49,7 +49,7 @@ test("About keeps the author's credit and matches the source splash version", as
   const splashVersion = await page.evaluate((html) => new DOMParser().parseFromString(html, "text/html").querySelector("#sp-ver")?.textContent, source);
   expect(splashVersion).toBe(expected);
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   await expect(about).toBeVisible();
   await expect(about).toContainText(expected);
   await page.keyboard.press("Escape");
@@ -209,7 +209,7 @@ test("an imported SVG cannot run code (CodeQL alert #2)", async () => {
   await loadDoc(page, newDoc("Trap", "beginner"));
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.evaluate(() => { window.__app.insertFile("svg"); })]); // no return value: the call only resolves once a file is picked
   await chooser.setFiles({ name: "trap.svg", mimeType: "image/svg+xml", buffer: Buffer.from(trap) });
-  // since J.Siwek's 3.0 an SVG with no face selected first asks for a face (or the workplane)
+  // since the JumpStart original's 3.0 an SVG with no face selected first asks for a face (or the workplane)
   await expect(page.locator("#cmd")).toContainText("SVG on a face");
   await expect(page.locator("#cmd")).toContainText("5 curves"); // the square's four sides and the path inside the link
   await page.click("#imf-xy");
@@ -1396,14 +1396,14 @@ test("Tutorials: the Parameters tutorial exists and ticks its steps off for a ma
 
 test("About keeps the author's tutorial count (fifty-one); the app lists 182; About lists what the community build adds", async () => {
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
-  // J.Siwek's text counts his own tutorials and is not ours to change; the community lessons are on top of it
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
+  // The JumpStart original's text counts its own tutorials and is not ours to change; the community lessons are on top of it
   await expect(about).toContainText("fifty-one step-by-step projects (nineteen in Beginner, twenty in Advanced, twelve in Architect");
   expect(await page.evaluate(() => {
     const list = window.__app.tutorials.list;
     return [list.length, ...["beginner", "advanced", "arch", "chisel"].map((mode) => list.filter((t) => t.mode === mode).length)];
   })).toEqual([182, 62, 75, 23, 22]); // 3.0.x: his 51 new lessons (Beginner 21, Advanced 10, Architect 10, Chisel 10).  tutorials batch 5: two Beginner and three Advanced lessons. c-first-print (our first Beginner lesson). 2.9.8.9.x added six Beginner and seven Advanced lamp and workshop lessons. // 2.9.6 moved the Lathe off the Beginner ribbon: our Turned bead lesson went to Advanced;
-  for (const t of ["New in version 3.0.6.13", "Feature labels are the same every time:", "New in version 3.0.6.12", "New in version 3.0.1", "Browser panel:"]) await expect(about).toContainText(t); // his newest notes (3.0.6.13) are listed
+  for (const t of ["New in version 3.0.8.2", "New in version 3.0.8.1", "New in version 3.0.8", "New in version 3.0.7", "New in version 3.0.6.13", "Feature labels are the same every time:", "New in version 3.0.6.12", "New in version 3.0.1", "Browser panel:"]) await expect(about).toContainText(t);
   await expect(about).toContainText("Community build adds: named parameters across sketches, features and Beginner shapes, an editable Pattern, CSV parameters, OBJ export, Mesh detail.");
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();

@@ -48,7 +48,7 @@ const visible = (sel) => page.evaluate((sel) => { const e = document.querySelect
 
 // ---------------------------------------------------------------- 1. the data
 test("tutorial data: counts, ids, levels, icons and well-formed steps", async () => {
-  // quarantined: J.Siwek 3.0.6.13's new lessons: our walker does not handle them yet (Show me into his dropdowns, Architect openers, steps without a target); backlog, PR #337
+  // quarantined: the JumpStart original 3.0.6.13's new lessons: our walker does not handle them yet (Show me into its dropdowns, Architect openers, steps without a target); backlog, PR #337
   quarantine(test.info(), [test.info().project.name], "his 3.0.6.13 lesson data (steps without a show target) needs the checks updated");
   // the number of tutorials is smoke.spec.mjs's job (it checks the About text); here: every one is in a mode the chooser has tabs for, and the walk below declares a test for each
   expect(tutorials.length).toBeGreaterThan(0);
@@ -56,7 +56,7 @@ test("tutorial data: counts, ids, levels, icons and well-formed steps", async ()
   expect(new Set(tutorials.map((t) => t.id)).size).toBe(tutorials.length);
   expect(tutorials.map((t) => t.id).sort(), "the ids the walk declares tests for (read from src/tutorial_data*.js) and the ids the app lists").toEqual([...BEGINNER_IDS(), ...ADVANCED_IDS(), ...ARCH_IDS(), ...CHISEL_IDS()].sort());
   const problems = [];
-  // J.Siwek's twelve Chisel tutorials (2.8.2.5) run inside Chisel's own window: they point into its frame and read its state
+  // The JumpStart original's twelve Chisel tutorials (2.8.2.5) run inside Chisel's own window: they point into its frame and read its state
   // (__chisel.tut()), so they are not walked or checked here; his own tests (tchtut.cjs) drive them. Here: only that they are well formed.
   for (const t of tutorials.filter((t) => t.mode === "chisel")) if (!t.title || !t.item || t.steps.length < 5 || t.steps.some((st) => !st.title || !st.how || !st.how.length)) problems.push(`${t.id}: a Chisel tutorial without a title, item or full steps`);
   for (const t of tutorials.filter((t) => t.mode !== "chisel")) {
@@ -95,7 +95,7 @@ const runChecks = () => page.evaluate(() => {
 });
 
 test("tutorial checks: none throws, on an empty design or on real designs with groups, sketches and features", async () => {
-  // quarantined: J.Siwek 3.0.6.13's new lessons: our walker does not handle them yet (Show me into his dropdowns, Architect openers, steps without a target); backlog, PR #337
+  // quarantined: the JumpStart original 3.0.6.13's new lessons: our walker does not handle them yet (Show me into its dropdowns, Architect openers, steps without a target); backlog, PR #337
   quarantine(test.info(), [test.info().project.name], "his b-printprep and b-fitgauge checks pass on an empty design (Print Sim state exists from the start)");
   for (const mode of ["beginner", "advanced", "arch"]) {
     await loadDoc(page, newDoc("Untitled", mode));
@@ -196,7 +196,7 @@ async function prepareFor(sel, mode) {
   }
   if (/param-expr/.test(sel)) { await page.click("#browser .param-add"); return "one parameter added"; }
   if (/#ps-r-/.test(sel)) { await tool("ws-print"); await page.waitForSelector("#ps-r-arrange", { state: "attached" }); return "3D Print Sim open"; } // the Print Sim's own toolbar shows once its tab is open (c5-print-plate, c5-print-watch)
-  if (/#bn-/.test(sel)) { // J.Siwek 2.9.8.9.x Box Maker lessons: the step before opens the Box Maker; its joins and plates show for a dovetailed set of drawers two wide and two high
+  if (/#bn-/.test(sel)) { // the JumpStart original 2.9.8.9.x Box Maker lessons: the step before opens the Box Maker; its joins and plates show for a dovetailed set of drawers two wide and two high
     await page.evaluate((plates) => { try { if (plates) localStorage.setItem("jumpstart3d.bins", JSON.stringify({ style: "drawer", units: 2, across: 2, lock: "dovetail", sideLock: "dovetail" })); } catch {} window.__app.advanced.openBins(); try { localStorage.removeItem("jumpstart3d.bins"); } catch {} }, /bn-(lock|plates)/.test(sel));
     await page.waitForSelector(sel.split(",")[0].trim(), { state: "attached" });
     return "Box Maker open";
@@ -205,7 +205,7 @@ async function prepareFor(sel, mode) {
 }
 
 // What "Show me" does for this step, checked from the outside. It must highlight an element that is the one the data asks for.
-// J.Siwek's buttons that run the same command as another one: Simple shows one button for both (the canonical list in src/simpleadvanced.js), so Show me may point at that one
+// The JumpStart original's buttons that run the same command as another one: Simple shows one button for both (the canonical list in src/simpleadvanced.js), so Show me may point at that one
 const SIMPLE_SAME = { "ad-hole-m": "ad-hole", "ad-fastbtn": "ad-fasteners", "ad-ins-fast": "ad-fasteners", "ad-ins-hinge": "ad-hinge", "ad-ins-gear": "ad-gears", "ps-r-litho": "simple-run-litho" };
 async function checkShowMe(tutId, i, show, mode) {
   const at = `${tutId} step ${i + 1}`;
@@ -237,7 +237,7 @@ async function checkShowMe(tutId, i, show, mode) {
   }
   if (show.via && spot.isVia && !spot.isSel) { // the menu is closed: Show me points at its button; open it, and Show me must now point at the item
     await page.click(show.via);
-    await expect(page.locator(`#ribbon-menu, #menu-export:not([hidden]), #menu-theme:not([hidden]), ${show.via}-menu.bb-menu:not([hidden])`).first(), `${at}: ${show.via} opens no menu`).toBeVisible(); // J.Siwek 3.0.6: or a Beginner drop-down (bb-dd-*) menu
+    await expect(page.locator(`#ribbon-menu, #menu-export:not([hidden]), #menu-theme:not([hidden]), ${show.via}-menu.bb-menu:not([hidden])`).first(), `${at}: ${show.via} opens no menu`).toBeVisible(); // the JumpStart original 3.0.6: or a Beginner drop-down (bb-dd-*) menu
     const inside = await showMe();
     expect(inside && inside.isSel, `${at}: with ${show.via} open, Show me does not highlight ${show.sel}`).toBe(true);
     await page.keyboard.press("Escape");
@@ -245,7 +245,7 @@ async function checkShowMe(tutId, i, show, mode) {
     stats.menuItems++;
     return;
   }
-  // J.Siwek 3.0.6: Beginner tools live in his drop-down menus (bb-dd-*): with the menu closed Show me points at its button; open it, and Show me must now point at the item
+  // The JumpStart original 3.0.6: Beginner tools live in its drop-down menus (bb-dd-*): with the menu closed Show me points at its button; open it, and Show me must now point at the item
   const opener = !spot.isSel && show.sel ? await page.evaluate((sel) => { const b = document.querySelector(sel), m = b && b.closest(".bb-menu"); return m && m.hidden && m.id.endsWith("-menu") ? m.id.slice(0, -5) : null; }, show.sel.split(",")[0].trim()) : null;
   if (opener && spot.id === opener) {
     await page.click("#" + opener);
@@ -274,6 +274,7 @@ async function walk(tut) {
   stats.tutorials++;
   for (let i = 0; i < tut.steps.length; i++) {
     const s = tut.steps[i];
+    await expect(page.locator("#tut-panel h3"), `${tut.id}: step ${i + 1} did not appear`).toHaveText(s.title);
     const head = await page.evaluate(() => ({ no: document.querySelector("#tut-panel .tut-stepno")?.firstChild?.textContent, h3: document.querySelector("#tut-panel h3")?.textContent, how: document.querySelectorAll("#tut-panel .tut-how li").length, icon: !!document.querySelector("#tut-panel .tut-tool-ic svg"), tool: document.querySelector("#tut-panel .tut-tool b")?.textContent }));
     expect(head, `${tut.id}: the panel does not show step ${i + 1} as the data says`).toEqual({ no: `Step ${i + 1} of ${tut.steps.length}`, h3: s.title, how: s.how.length, icon: true, tool: s.tool });
     // what a student does at the standard steps; the data says what they are (the selectors they point at)
@@ -290,7 +291,7 @@ async function walk(tut) {
       await page.click("#btn-save");
       // the app looks at the design every 0.7 s to tick steps off; the check it runs is T.saved(), so ask it directly (waiting for the real tick only in the first tutorial of each mode keeps the run short)
       if (!savedIn.has(once(tut))) { savedIn.add(once(tut)); await expect(page.locator("#tut-panel .tut-step.done"), `${tut.id}: Save did not tick its step`).toBeVisible({ timeout: 5000 }); }
-      else expect(await page.evaluate(() => window.__app.tutorials.T.saved()), `${tut.id}: Save did not make a new version`).toBe(true);
+      else await expect.poll(() => page.evaluate(() => window.__app.tutorials.T.saved()), { message: `${tut.id}: Save did not make a new version`, timeout: 5000 }).toBe(true);
       stats.saved++;
     }
     if (s.show.sel === "#btn-export" && !exportedIn.has(once(tut))) {
@@ -338,8 +339,8 @@ test.describe("walk every tutorial", () => {
       test(`${id}`, async ({}, info) => {
         // quarantined: in Firefox the a-spring panel stays on step 6 after Next (the Save step); not looked into yet
         if (id === "a-spring" && info.project.name.endsWith("-firefox")) { quarantined.add(id); quarantine(info, [info.project.name], "a-spring stalls on step 6 in Firefox"); }
-        // quarantined: J.Siwek 3.0.6.13's new lessons: our walker does not handle them yet (Show me into his dropdowns, Architect openers, steps without a target); backlog, PR #337
-        if (QUARANTINE_30613.has(id)) { quarantined.add(id); quarantine(info, [info.project.name], "J.Siwek 3.0.6.13 lesson the walker does not handle yet"); }
+        // quarantined: the JumpStart original 3.0.6.13's new lessons: our walker does not handle them yet (Show me into its dropdowns, Architect openers, steps without a target); backlog, PR #337
+        if (QUARANTINE_30613.has(id)) { quarantined.add(id); quarantine(info, [info.project.name], "the JumpStart original 3.0.6.13 lesson the walker does not handle yet"); }
         const tut = tutorials.find((t) => t.id === id);
         expect(tut, `${id} is not in the app's tutorial list`).toBeTruthy();
         await walk(tut);
@@ -351,7 +352,7 @@ test.describe("walk every tutorial", () => {
 // ids from the data files, read as text so the tests can be declared before the browser is up
 function idsOf(mode) {
   const src = ["tutorial_data.js", "tutorial_data_more.js", "tutorial_pro.js", "tutorial_lamps.js", "tutorial_arch.js", "tutorial_data_community.js", "tutorial_projects.js"].map((f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8")).join("\n");
-  // J.Siwek 3.0.6: tutorial_tools.js declares its lessons as B({ id }), A({ id }), H({ id }) (C({ id }) for Chisel)
+  // The JumpStart original 3.0.6: tutorial_tools.js declares its lessons as B({ id }), A({ id }), H({ id }) (C({ id }) for Chisel)
   const tools = readFileSync(new URL("../src/tutorial_tools.js", import.meta.url), "utf8"), W = { beginner: "B", advanced: "A", arch: "H", chisel: "C" }[mode];
   return [...[...src.matchAll(/^\s*id: "([\w-]+)", mode: "(\w+)"/gm)].filter((m) => m[2] === mode).map((m) => m[1]), ...[...tools.matchAll(/^\s*([BAHC])\(\{ id: "([\w-]+)"/gm)].filter((m) => m[1] === W).map((m) => m[2])];
 }
@@ -383,7 +384,7 @@ async function ribbonButtons(group, containerSel, { menus = true } = {}) {
   const found = {};
   for (const b of await page.evaluate(scanIn, { container: containerSel, prefix: group })) {
     found[b.key] = group;
-    if (menus && b.popup && (await page.locator(`#${b.popup}-menu.bb-menu`).count())) { // J.Siwek 3.0.6: a Beginner drop-down (bb-dd-*) has its own menu: open it, read the items, close it
+    if (menus && b.popup && (await page.locator(`#${b.popup}-menu.bb-menu`).count())) { // the JumpStart original 3.0.6: a Beginner drop-down (bb-dd-*) has its own menu: open it, read the items, close it
       await page.click("#" + b.popup);
       await expect(page.locator(`#${b.popup}-menu`)).toBeVisible();
       for (const item of await page.evaluate(scanIn, { container: `#${b.popup}-menu`, prefix: group })) found[item.key] = group;
@@ -456,7 +457,7 @@ function referenced() {
 }
 
 test("every toolbar and menu button is used by a tutorial, or is a known gap in test/tutorial-gaps.json", async () => {
-  // quarantined: J.Siwek 3.0.6.13's new lessons: our walker does not handle them yet (Show me into his dropdowns, Architect openers, steps without a target); backlog, PR #337
+  // quarantined: the JumpStart original 3.0.6.13's new lessons: our walker does not handle them yet (Show me into its dropdowns, Architect openers, steps without a target); backlog, PR #337
   quarantine(test.info(), [test.info().project.name], "coverage of his 3.0.6.13 toolbar menus not mapped yet");
   test.skip(SIMPLE, "Button coverage runs in Original");
   const universe = await collectUniverse();

@@ -231,7 +231,7 @@ test("real kernel: Ungroup after a film was dropped works, and editing the cutte
   const h = await mk();
   try {
     await h.commitCombine(h.app, doc => h.groupBodiesInDoc(doc, doc.bodies.map(b => b.id)), "Group");
-    // since 3.0.6.13 J.Siwek's kernel drops a paper-thin film itself (sheet removal), so the group may need no "keep one piece" step at all
+    // since 3.0.6.13 the JumpStart original's kernel drops a paper-thin film itself (sheet removal), so the group may need no "keep one piece" step at all
     const mod = h.store.doc.bodies[0].node.mods[0];
     if (mod) { assert.equal(mod.t, "keeppiece"); assert.equal(mod.sole, true); }
     assert.equal(h.results()[0].solidCount, 1);

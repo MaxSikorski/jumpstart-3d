@@ -1,6 +1,6 @@
 # Everything too slow to hold up a pull request, on main pushes, every night at 07:00 UTC and on demand (see test/README.md):
 # the full Playwright suite on both builds, the golden exports with the export judge, the chat geometry scorer, the fuzzer,
-# the loading check (Lighthouse, not blocking yet), and the same suite in Firefox and WebKit (not blocking yet).
+# and the loading check (Lighthouse, not blocking yet). Firefox and WebKit also run on the schedule and on demand (not blocking yet).
 # When a blocking job fails, the last job opens (or updates) one issue titled "Nightly failures" with the failing specs and the run link, using this run's GITHUB_TOKEN. It closes nothing.
 # Run it by hand on any branch, a pull request's too: `gh workflow run nightly.yml --ref <branch>`. No secrets, no model: the chat judge drives a mock.
 # To prove a branch with one job instead of the full run: `gh workflow run nightly.yml --ref <branch> -f specs="test/gltf.spec.mjs"` (job `selected specs`; see test/README.md).
@@ -360,7 +360,7 @@ jobs:
   # one Firefox build needs about 90 minutes of tests), so a third of the suite never ran (run 43450984696).
   cross:
     name: ${{ matrix.browser }} ${{ matrix.build }} (${{ matrix.shard }}/${{ matrix.total }})
-    if: ${{ inputs.specs == '' }}
+    if: ${{ inputs.specs == '' && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     continue-on-error: true

@@ -7,7 +7,7 @@ review service. Review the change against the requester's finished result.
 
 - **HIGH:** breaks a user's design or export; loses or leaks user data; sends
   anything off the machine unasked; breaks the site or single-file build;
-  removes or changes "Created by J.Siwek"; or merges upstream code incorrectly.
+  removes or changes "Based on the JumpStart original"; or merges upstream code incorrectly.
 - **MEDIUM:** wrong behaviour in an edge case, no test proving the requester's
   end result, or a regression risk without a test.
 - **LOW:** clarity or naming. Report at most three style nits per review.
@@ -36,7 +36,7 @@ These skips concern where to report findings, not whether to test both builds.
   "(not from a requester)".
 - Our additions stay separable: use our own modules where possible, otherwise
   short blocks marked `jumpstart-3d:` beside upstream code.
-- "Created by J.Siwek" stays in the About dialog. For upstream updates, check
+- "Based on the JumpStart original" stays in the About dialog. For upstream updates, check
   that the merge preserves the author's changes and our additions.
 - The served `docs/` site and `file://.../dist/jumpstart-3d.html` both work.
   Keep the site's service worker and the single file's offline operation.

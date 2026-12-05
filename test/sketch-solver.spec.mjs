@@ -37,7 +37,7 @@ async function openBlank() {
   await expect(page.locator("#sk-line")).toBeVisible();
 }
 async function drawHexagon() {
-  // J.Siwek 3.0.6: one line each time, the Line tool puts itself down after each line; pick Line again and start on the last corner
+  // The JumpStart original 3.0.6: one line each time, the Line tool puts itself down after each line; pick Line again and start on the last corner
   const loop = [...DRAW, DRAW[0]];
   for (let i = 0; i + 1 < loop.length; i++) {
     await press("#sk-line");

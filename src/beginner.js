@@ -216,7 +216,7 @@ export function initBeginner(app) {
     btn("group", "Group", "Group (Ctrl+G): merges solids, cuts holes", () => group(), "bb-group", true);
     btn("ungroup", "Ungroup", "Ungroup (Ctrl+Shift+G)", () => ungroup(), "bb-ungroup", true);
     btn("align", "Align", "Align (A)", () => app.advanced.align(), "bb-align", true);
-    btn("thread", "Fasteners", "Parts library: bolts, screws, nuts, washers, heat-set inserts, pins and tap cutters (metric and inch), with optional modeled threads", () => app.advanced.fastener(), "bb-fastener", true); // jumpstart-3d: fasteners (J.Siwek's library in our Beginner toolbar)
+    btn("thread", "Fasteners", "Parts library: bolts, screws, nuts, washers, heat-set inserts, pins and tap cutters (metric and inch), with optional modeled threads", () => app.advanced.fastener(), "bb-fastener", true); // jumpstart-3d: fasteners (the JumpStart original's library in our Beginner toolbar)
     btn("gear", "Gear", "Spur gears, bevel gears and racks by module and tooth count", () => app.advanced.gear(), "bb-gear", true); // jumpstart-3d: gears
     btn("tag", "Name plate", "A tag or name plate sized to its text, with raised or cut-in letters", () => app.advanced.namePlate(), "bb-nameplate", true); // jumpstart-3d: name plates
     btn("knurl", "Knurled knob", "A knob or grip with straight V grooves all round and an optional round, hex or D bore", () => app.advanced.knurl(), "bb-knurl", true); // jumpstart-3d: knurl
@@ -255,6 +255,10 @@ export function initBeginner(app) {
       btn("box", "Box Maker", "Bin & Box Maker: open bins with compartments, cases with drawers, tilt-out bins or doors, carousels, round drawer stacks, swivel trays and honeycomb, stacked and interlocking", () => app.advanced.openBins(), "bb-bins", true);
       btn("puzzle", "Puzzlefier", "Puzzlefier: turn the selected object into a 3D puzzle with locking pieces, then export it as 3MF or STL", () => app.advanced.puzzle(), "bb-puzzle", true);
       btn("box", "Shape Storage", "Storage from Shape: turn the selected shape into stacked bins that lock together, or a case with drawers", () => app.advanced.openStorage(), "bb-storage", true);
+    });
+    // jumpstart-3d: keep Marble Run Maker behind More.
+    dd("marble", "More", "bb-dd-more", "More maker tools", () => {
+      btn("marble", "Marble Run Maker", "Marble Run Maker: snap together a marble run with curves, hills, jumps, spirals and gates, race up to six marbles down it, then print it (opens in its own window)", () => app.openMarble(), "bb-marble", true);
     });
     bar.append(el("button", { class: "ibtn panel-toggle", onclick: () => $("shapes-tab").click() }, el("span", { class: "lbl" }, "Objects")));
     ribbon.append(bar);
@@ -1188,7 +1192,7 @@ export function initBeginner(app) {
   function renderInspector(force) {
     const sel = app.selected();
     if (!sel.length || app.mode !== "beginner") { inspector.hidden = true; inspKey = ""; return; }
-    const key = JSON.stringify(sel.map((b) => [b.id, b.node.t === "prim" ? [b.node.p, b.node.exprs || null] : null, b.hole, b.color, b.name, b.m, !!b.locked, b.textures || null, b.node.mods || null, app.scene.views.get(b.id)?.key])) + JSON.stringify(store.doc.params); // jumpstart-3d: parameters // jumpstart-3d: fix
+    const key = JSON.stringify(sel.map((b) => [b.id, b.node.t === "prim" ? [b.node.p, b.node.exprs || null] : null, b.hole, b.color, b.name, b.m, !!b.locked, b.textures || null, b.node.mods || null, app.scene.views.get(b.id)?.key, app.advanced.canFitBody(b)])) + JSON.stringify(store.doc.params) + (store.view === store.doc); // jumpstart-3d: parameters // jumpstart-3d: fix // jumpstart-3d: make editable
     if (!force && key === inspKey && !inspector.hidden) return;
     const ae = document.activeElement && inspector.contains(document.activeElement) ? document.activeElement : null;
     let focusId = ae ? ae.id : null;
@@ -1219,6 +1223,8 @@ export function initBeginner(app) {
     inspector.append(el("header", {}, title, el("button", { class: "xbtn", "aria-label": "Deselect", title: "Deselect", html: ICON.close, onclick: () => app.select([]) })));
     const body = el("div", { class: "body" });
     inspector.append(body);
+    // jumpstart-3d: Replace is shared with Advanced and uses the same checks.
+    if (one) body.append(el("button", { class: "btn", id: "insp-replace", onclick: () => app.advanced.replaceBody(one.id) }, "Replace…"));
     if (sel.some((b) => b.locked)) {
       body.append(el("div", { class: "lockbar" }, el("span", { html: ICON.lock }), el("span", {}, sel.length > 1 ? "Some of these shapes are locked." : "Locked: it can't be moved, resized or deleted."),
         el("button", { class: "btn", id: "insp-unlock", onclick: () => toggleLock() }, "Unlock")));
@@ -1241,6 +1247,7 @@ export function initBeginner(app) {
     if (one && !one.hole) textureControls(body, one);
     if (one && !one.hole) facePatControls(body, one);
     if (one && !one.hole) fillOpenControls(body, one); // jumpstart-3d: fill openings
+    makeEditableControls(body, sel); // jumpstart-3d: make editable
     if (one && !one.hole) shapeFeatControls(body, one);
     if (one && one.node.t === "group") body.append(el("button", { class: "btn", onclick: () => ungroup() }, "Ungroup"));
     if (sel.length > 1) body.append(el("button", { class: "btn primary", onclick: () => group() }, `Group ${sel.length} shapes`));
@@ -1327,6 +1334,14 @@ export function initBeginner(app) {
   function fillCount(b, m) {
     const res = b._key && app.kernel.get(b._key), r = res && res.ok && fillReportFor(res.mesh, b.node, m.id);
     return r ? r.filled : "…";
+  }
+  function makeEditableControls(body, sel) {
+    const single = sel.length === 1;
+    const fit = single ? app.advanced.previewFitBody(sel[0]) : null;
+    const checking = fit === undefined;
+    if (single ? fit === null : !sel.some(app.advanced.canFitBody)) return;
+    const button = el("button", { class: "btn", id: "insp-makeeditable", disabled: checking, onclick: () => app.advanced.makeEditable(sel.map(b => b.id)) }, checking ? "Checking…" : "Make editable");
+    body.append(fit ? el("div", { class: "texrow" }, el("span", {}, app.advanced.fitLabel(fit)), button) : button);
   }
   // fillets, chamfers and shells (hollow) on this shape: edit or remove
   function shapeFeatControls(body, b) {
@@ -1529,7 +1544,7 @@ export function initBeginner(app) {
     refresh(kind) {
       if (kind === "mode" || !ribbon.querySelector(".bbar")) renderRibbon();
       updateRibbon();
-      renderInspector(kind === "mode" || kind === "units");
+      renderInspector(kind === "mode" || kind === "units" || kind === "shape-fit");
       closePopovers && kind === "mode" && closePopovers();
       vp.request();
     },

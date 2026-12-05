@@ -16,6 +16,7 @@ const ALIASES = {
   hole: "drill screw bore counterbore countersink tapped", thread: "screw bolt nut", "split body": "cut slice divide", mirror: "symmetry flip", scale: "resize bigger smaller",
   "move/copy": "translate rotate duplicate", align: "line up center", sketch: "draw 2d profile", text: "letters words font", "3d text": "letters words font",
   printer: "bambu lab h3c h2d h2s x1c p1s p2s a1 mini prusa mk3 mk3s mk3.5 mk3.9 mk4 creality flsun qq-s qqs delta machine swaptek", "send to 3d print sim": "flower print sim slice", "export 3mf": "flower export stl 3mf pieces peg socket print", "flower studio": "flowers bouquet vase arrangement bloom petals garden robot mechanical wreath snap-in snap in petals clip",
+  "marble run maker": "marble run track race roller coaster ball rolling maze chute lanes", "marble run": "marble run track race roller coaster ball rolling maze chute lanes",
   hero: "action figure figurine poseable doll character", heroine: "action figure figurine poseable doll character", "ball joint kit": "action figure poseable joint socket",
   "sparse infill pattern": "infill pattern grid triangles crosshatch rectilinear", "sparse infill smooth factor": "smooth infill orca",
   flexigen: "articulated print in place", gears: "cog spur rack", "quick hinge": "hinge", fasteners: "bolt nut screw washer", hollow: "shell wall",

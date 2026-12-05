@@ -1,4 +1,4 @@
-// J.Siwek 2.9.3: project files carry the built meshes of slow bodies (src/meshpack.js) and the client uses them instead of building
+// The JumpStart original 2.9.3: project files carry the built meshes of slow bodies (src/meshpack.js) and the client uses them instead of building
 // (src/kernelClient.js seed). A hand-edited or foreign file must not break drawing: only a mesh of the shape the view draws is used,
 // and a fine one round-trips through packMesh / unpackMesh. The browser side (the IndexedDB cache) is not covered here.
 import { test } from "node:test";

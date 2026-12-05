@@ -1,6 +1,6 @@
 // Joins, cuts and combines that involve an imported mesh run on Manifold (a small triangle-mesh geometry engine) instead of OpenCascade.
 // OpenCascade has to turn every triangle of a mesh into a CAD face first (seconds, and fragile where faces touch); Manifold works on the
-// triangles directly. This file is ours (not J.Siwek's); kernel.js calls it from a few marked places (the import and initMeshBool, the
+// triangles directly. This file is ours (not the JumpStart original's); kernel.js calls it from a few marked places (the import and initMeshBool, the
 // top of evalNode, buildBodies, clearCache).
 //
 // The idea: a "meshy" body is a boolean (a group of two or more children, or a node with a bool mod) with an imported mesh anywhere in
@@ -12,6 +12,7 @@
 // design has an imported mesh: worker.js calls startManifold() on a mesh "asset" message and waits for manifoldReady() before a build.
 // A failed start leaves Manifold unavailable and every operation runs on OpenCascade, as before.
 import loadManifold from "../third_party/manifold-3d/index.js";
+import { bottomCentreOffset } from "./bodyplacement.js";
 
 let M = null, loading = null, loadError = null;
 export const MANIFOLD_START_LIMIT_MS = 15000;
@@ -189,7 +190,7 @@ function fromAsset(node, m) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < nv * 3; i++) { const c = i % 3; P[i] = decimalOf(V[i]) * k; if (P[i] < lo[c]) lo[c] = P[i]; if (P[i] > hi[c]) hi[c] = P[i]; }
   if (!node.keepPos && nv) {
-    const d = [-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]];
+    const d = bottomCentreOffset({ min: lo, max: hi }, node.bottom);
     for (let i = 0; i < nv * 3; i++) P[i] += d[i % 3];
   }
   return newManifold(place(P, m, nv), Uint32Array.from(I));

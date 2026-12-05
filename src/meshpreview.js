@@ -6,6 +6,7 @@
 // nothing; handles, faces, edges, measuring and print preview appear once the solid is ready.
 import * as THREE from "three";
 import { fromB64 } from "./meshimport.js";
+import { bottomCentreOffset } from "./bodyplacement.js";
 
 const labelled = new WeakSet(); // scenes whose "Preparing…" tags are wired up
 
@@ -16,6 +17,7 @@ export function previewWorldBox(view) {
   const box = p.geometry.boundingBox.clone();
   box.min.multiplyScalar(p.scale.x);
   box.max.multiplyScalar(p.scale.x);
+  box.translate(p.position);
   return box.applyMatrix4(view.group.matrix);
 }
 
@@ -23,7 +25,7 @@ export function previewWorldBox(view) {
 // and then re-centres, which keeps the centre and the plate contact. Returns the factor to stretch the shown solid by, or null.
 export function meshStretch(oldNode, newNode) {
   const plain = (n) => n.t === "mesh" && !(n.mods && n.mods.length);
-  if (!plain(oldNode) || !plain(newNode) || oldNode.asset !== newNode.asset || !!oldNode.keepPos !== !!newNode.keepPos) return null;
+  if (!plain(oldNode) || !plain(newNode) || oldNode.asset !== newNode.asset || !!oldNode.keepPos !== !!newNode.keepPos || oldNode.bottom || newNode.bottom) return null;
   const f = (newNode.k || 1) / (oldNode.k || 1);
   return f !== 1 && isFinite(f) && f > 0 ? f : null;
 }
@@ -44,7 +46,7 @@ function previewGeometry(asset, keepPos) {
     if (x < lo[c]) lo[c] = x;
     if (x > hi[c]) hi[c] = x;
   }
-  const off = keepPos ? [0, 0, 0] : [-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]];
+  const off = keepPos ? [0, 0, 0] : bottomCentreOffset({ min: lo, max: hi });
   const pos = new Float32Array(tris.length * 9);
   tris.forEach((t, n) => { for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) pos[n * 9 + k * 3 + c] = V[I[t * 3 + k] * 3 + c] + off[c]; });
   const g = new THREE.BufferGeometry();
@@ -88,6 +90,7 @@ export function syncMeshPreview(scene, v, b) {
   }
   v.preview.material.color.set(b.hole ? "#8f99a3" : b.color || "#a7b0ba");
   v.preview.scale.setScalar(n.k || 1);
+  v.preview.position.fromArray(n.bottom || [0, 0, 0]);
 }
 
 // shown in the world: the group and every parent up to the scene (Architect hides the whole scene root)

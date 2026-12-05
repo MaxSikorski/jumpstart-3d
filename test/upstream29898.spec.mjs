@@ -59,7 +59,7 @@ test("version and About include the upstream release notes", async () => {
   const label = `Version ${VERSION} · community build ${BUILD}`;
   await expect(page.locator("#sp-ver")).toHaveText(label);
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   await expect(about).toContainText(label);
   for (const text of ["New in version 2.9.8.9.8", "From my design", "New in version 2.9.8.9.7"]) await expect(about).toContainText(text);
   await page.keyboard.press("Escape");
