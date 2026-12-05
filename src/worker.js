@@ -1,12 +1,24 @@
 // Web Worker hosting the OpenCascade kernel.
 import opencascade from "replicad-opencascadejs";
 import { gunzip } from "./inflate.js";
-import { initKernel, buildBodies, exportMeshes, contactPairs, exportStep, clearCache, setAsset, errorText, fontsReady, puzzleInfo } from "./kernel.js";
+import { initKernel, buildBodies, exportMeshes, contactPairs, exportStep, clearCache, setAsset, dropAsset, errorText, fontsReady, puzzleInfo } from "./kernel.js";
 import { runCodeCad } from "./codecad-worker.js"; // jumpstart-3d: Code CAD
+import { isDirectMeshNode } from "./fullmesh.js"; // jumpstart-3d: direct builds can finish independently of Manifold
 import { startManifold, manifoldReady } from "./meshbool.js"; // jumpstart-3d: Manifold mesh booleans
 import { drawingViews } from "./kernel.js"; // jumpstart-3d: body drawing
 
 let ready = null;
+
+// jumpstart-3d: buffers in a result batch are transferable exactly once.
+function sendMeshes(type, req, results) {
+  const buffers = new Set();
+  for (const { ok, mesh } of results) if (ok) {
+    for (const key of ["vertices", "normals", "triangles", "lines"]) {
+      if (mesh[key]) buffers.add(mesh[key].buffer);
+    }
+  }
+  self.postMessage({ type, req, results }, [...buffers]);
+}
 
 async function fetchBytes(parts, onProgress) {
   // parts: [{url, gz}] fetched in order and concatenated
@@ -67,16 +79,11 @@ self.onmessage = async (ev) => {
       self.postMessage({ type: "ready" });
     } else if (msg.type === "build") {
       await ready;
-      await manifoldReady(); // jumpstart-3d: Manifold starts with the first imported mesh; a build waits for it (nothing when no mesh was imported)
+      if (msg.bodies.some(b => !isDirectMeshNode(b.node))) await manifoldReady(); // jumpstart-3d: direct meshes never wait for Manifold
       await fontsReady();
       // jumpstart-3d: scoped stage messages are independent of engine loading.
       const res = buildBodies(msg.bodies, msg.quality || 1, { perf: msg.perf, onProgress: (event) => self.postMessage({ type: "progress", req: msg.req, ...event }) }); // jumpstart-3d: perf panel
-      const transfer = [];
-      for (const r of res) if (r.ok) {
-        const m = r.mesh;
-        transfer.push(m.vertices.buffer, m.normals.buffer, m.triangles.buffer, m.lines.buffer);
-      }
-      self.postMessage({ type: "built", req: msg.req, results: res }, transfer);
+      sendMeshes("built", msg.req, res);
     // jumpstart-3d: body drawing
     } else if (msg.type === "drawing") {
       await ready; await manifoldReady(); await fontsReady();
@@ -94,16 +101,13 @@ self.onmessage = async (ev) => {
       const r = await runCodeCad(msg);
       self.postMessage({ type: "coded", req: msg.req, bytes: r.bytes }, [r.bytes]);
     } else if (msg.type === "dropasset") { // jumpstart-3d: Code CAD. frees the bytes of a file the design no longer has
-      setAsset(msg.id, "step", new Uint8Array(0));
+      dropAsset(msg.id);
     } else if (msg.type === "exportMesh") {
-      // STL / 3MF: every body meshed again from its exact shape, finer than the view
+      // STL / 3MF: CAD bodies are meshed at export quality. Indexed bodies keep their triangles.
       await ready;
       await fontsReady();
-      await manifoldReady(); // jumpstart-3d: Manifold
-      const res = exportMeshes(msg.bodies, msg.level);
-      const transfer = [];
-      for (const r of res) if (r.ok) transfer.push(r.mesh.vertices.buffer, r.mesh.normals.buffer, r.mesh.triangles.buffer);
-      self.postMessage({ type: "exportMesh", req: msg.req, results: res }, transfer);
+      if (msg.bodies.some(b => !isDirectMeshNode(b.node))) await manifoldReady(); // jumpstart-3d: direct meshes never wait for Manifold
+      sendMeshes("exportMesh", msg.req, exportMeshes(msg.bodies, msg.level, msg.quality));
     } else if (msg.type === "contacts") {
       // Clearance: bodies that touch or overlap
       await ready;
@@ -118,7 +122,7 @@ self.onmessage = async (ev) => {
       self.postMessage({ type: "puzzleInfo", req: msg.req, results: puzzleInfo(msg.node) });
     } else if (msg.type === "asset") {
       setAsset(msg.id, msg.kind, new Uint8Array(msg.bytes));
-      if (msg.kind === "mesh") startManifold(); // jumpstart-3d: Manifold, fire and forget (a failed start leaves OpenCascade doing the booleans)
+      if (msg.kind === "mesh") startManifold(); // jumpstart-3d: start asynchronously as the bytes arrive
     } else if (msg.type === "clear") {
       clearCache();
     }

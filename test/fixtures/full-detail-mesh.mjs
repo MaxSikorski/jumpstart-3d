@@ -29,6 +29,11 @@ export function makeFullDetailStl({ small = false } = {}) {
     offset += 2; // zero attribute bytes
   }
 
+  sphereTriangles(sides, rings, triangle);
+  return bytes;
+}
+
+function sphereTriangles(sides, rings, triangle) {
   const bottom = [0, 0, 0], top = [0, 0, 40];
   let previous;
   for (let row = 1; row <= rings; row++) {
@@ -51,7 +56,26 @@ export function makeFullDetailStl({ small = false } = {}) {
     }
     previous = ring;
   }
-  return bytes;
+}
+
+export function makeFullDetailIndexed({ small = false } = {}) {
+  const sides = small ? 32 : 800, rings = small ? 15 : 625;
+  const V = new Float32Array(3 * (sides * rings + 2)), I = new Uint32Array(6 * sides * rings);
+  const indices = new WeakMap();
+  let next = 0, at = 0;
+  const index = (p) => {
+    let i = indices.get(p);
+    if (i === undefined) {
+      i = next++;
+      indices.set(p, i);
+      V.set(p, i * 3);
+    }
+    return i;
+  };
+  sphereTriangles(sides, rings, (a, b, c) => {
+    I[at++] = index(a); I[at++] = index(b); I[at++] = index(c);
+  });
+  return { V, I };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
