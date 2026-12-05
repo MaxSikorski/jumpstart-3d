@@ -26,7 +26,7 @@ const advanced = readFileSync(new URL("../src/advanced.js", import.meta.url), "u
 const stylingStart = advanced.indexOf("  // jumpstart-3d: Replace and Make editable share");
 const styling = advanced.slice(stylingStart, advanced.indexOf("  store.on((kind)", stylingStart));
 const replace = advanced.slice(advanced.indexOf("  async function replaceBody("), advanced.indexOf("  // ------------------------------------------------------------------ edit / delete features"));
-function appFixture({ body = {}, fields = {}, geometry, probe, unit = 1, renderToast = false } = {}) {
+function appFixture({ body = {}, fields = {}, geometry, probe, unit = 1, renderToast = false, kbbox } = {}) {
   const id = "selected";
   const doc = newDoc("Replace", "advanced");
   doc.bodies.push({ id, name: "Body", seq: 1, m: IDENTITY, node: structuredClone(box), ...body });
@@ -49,7 +49,7 @@ function appFixture({ body = {}, fields = {}, geometry, probe, unit = 1, renderT
   const deps = {
     ...replacement, app, store, findBody, timeline, bottomCentre, uid, holdImport, importBusy, importsAtOnce, packMesh, contentId, toB64,
     sketcher: {}, sketchOnBody: (sk, id) => sk.onBody === id,
-    baseOf: () => ({ data: { bbox: { min: [2, 3, 4], max: [22, 23, 24] } } }),
+    baseOf: () => ({ data: { bbox: { min: [2, 3, 4], max: [22, 23, 24] }, kbbox } }),
     pickFile: () => { calls.push(["picker"]); return null; },
     importStlCmd: (_mesh, _name, _fileName, _ntOrig, info, resolve) => { calls.push(["dialog", info.report]); resolve(unit); },
     showImportToast: renderToast ? showImportToast : ({ fileName }) => calls.push(["import toast", fileName]),
@@ -76,6 +76,16 @@ for (const [name, body, fields, message] of [
     assert.equal(store.undoStack.length, 0);
   });
 }
+
+test("Replace uses body-local bounds for an indexed mesh with a shifted display origin", async () => {
+  const { id, run, toasts } = appFixture({
+    body: { node: { t: "mesh", asset: "old", fullDetail: true, mods: [] } },
+    kbbox: { min: [10_000, 3, 4], max: [10_020, 23, 24] },
+  });
+  await run(file("box-40x30x20mm.stl"));
+  assert.deepEqual(findBody(store.doc, id).node.bottom, [10_010, 13, 4]);
+  assert.deepEqual(toasts, []);
+});
 
 test("Replace clears Edit and workspace metadata in the same undo step", async () => {
   const origins = ["gear", "gearPart", "jig", "jigPart", "fastener", "bin", "binPart", "binLid", "hinge", "hingePart", "sculpt", "codeCad", "turned"];

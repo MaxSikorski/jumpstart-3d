@@ -5,6 +5,7 @@
 // (the preview rescales), Undo, delete, duplicate (each copy shows its own preview). Group and Export wait for the solid. A click on the preview does
 // nothing; handles, faces, edges, measuring and print preview appear once the solid is ready.
 import * as THREE from "three";
+import { isFullMesh } from "./fullmesh.js";
 import { fromB64 } from "./meshimport.js";
 import { bottomCentreOffset } from "./bodyplacement.js";
 
@@ -69,7 +70,7 @@ export function disposePreview(v) {
 // Called by SceneSync.refresh for every body, right after it sets v.pending. Shows the preview of a plain imported mesh whose solid is not
 // built yet, keeps it in step with the body (units scale, colour), and removes it as soon as that stops being true.
 export function syncMeshPreview(scene, v, b) {
-  const n = b.node, asset = n.t === "mesh" && !(n.mods && n.mods.length) && scene.doc.assets && scene.doc.assets[n.asset];
+  const n = b.node, asset = n.t === "mesh" && !isFullMesh(n) && !(n.mods && n.mods.length) && scene.doc.assets && scene.doc.assets[n.asset];
   if (!(v.pending && !v.mesh && asset && asset.kind === "mesh")) { disposePreview(v); v.previewBad = null; return; }
   const sig = n.asset + (n.keepPos ? "!" : "");
   if (v.previewBad === sig) { disposePreview(v); return; } // this file could not be previewed: show nothing (not another file's preview), do not retry every refresh

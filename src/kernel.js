@@ -9,7 +9,8 @@ import { facePatCells } from "./facepat.js";
 import { isNearEmpty } from "./pieces.js"; // jumpstart-3d: films left by a cut
 import { fillOpenings, analyseOpenings, chooseOpenings } from "./fillopen.js"; // jumpstart-3d: fill openings
 import { shellField, isoSurface } from "./sdfshell.js";
-import { initMeshBool, meshBody, meshBrep, engineOf, qualityKey, setMeshQuality, meshQuality, clearMeshCache, setMeshBoolEnabled, meshBoolReason } from "./meshbool.js"; // jumpstart-3d: joins and cuts with an imported mesh run on Manifold
+import { initMeshBool, directMeshBody, meshBody, meshBrep, engineOf, qualityKey, setMeshQuality, meshQuality, clearMeshCache, setMeshBoolEnabled, meshBoolReason, retryMissingMeshOperands } from "./meshbool.js"; // jumpstart-3d: joins and cuts with an imported mesh run on Manifold
+import { fullMeshAssets, MISSING_IMPORTED_ASSET } from "./fullmesh.js"; // jumpstart-3d: full-detail geometry stays indexed
 import { projectViews, countFaces, FACE_LIMIT } from "./drawingprojection.js"; // jumpstart-3d: body drawing
 import { bottomCentreOffset } from "./bodyplacement.js"; // jumpstart-3d: Replace
 
@@ -5596,15 +5597,16 @@ export function setAsset(id, kind, bytes) {
     return;
   }
   assets.set(id, { kind, bytes });
+  retryMissingMeshOperands();
 }
-export function dropAsset(id) { assets.delete(id); }
+export function dropAsset(id) { assets.delete(id); clearCache(); } // jumpstart-3d: release cached geometry for dropped assets
 const KNOWN_FONTS = new Set(["sans", "serif", "mono"]);
 let fontWait = Promise.resolve();
 export const fontsReady = () => fontWait;
 export function hasAsset(id) { return assets.has(id); }
 function assetBytes(node) {
   const a = assets.get(node.asset);
-  if (!a) throw new Error("This imported model's data is missing. Import the file again.");
+  if (!a) throw new Error(MISSING_IMPORTED_ASSET);
   return a.bytes;
 }
 // STL (indexed: [nv, nt] header, float32 positions, uint32 triangle indices) -> a solid
@@ -5792,6 +5794,8 @@ export function evalNode(node, probeKey) {
   try { return evalNodeIn(node, probeKey); } finally { EVAL_DEPTH--; }
 }
 function evalNodeIn(node, probeKey) {
+  // jumpstart-3d: converting a full-detail mesh requires an explicit CAD copy.
+  if (fullMeshAssets(node).size) throw new Error("Full-detail mesh requires a CAD copy for this tool.");
   { const viaManifold = meshBrep(node); if (viaManifold) return viaManifold; } // jumpstart-3d: a join or cut with an imported mesh was done by Manifold; this is its B-rep (STEP export, a fillet or shell on top, Code CAD)
   const key = probeKey ?? (stableKey(node) + qualityKey(node)); // jumpstart-3d: a node with a Manifold result in it depends on the mesh detail
 
@@ -6364,8 +6368,8 @@ export function buildBodies(bodies, quality = 1, options = {}) {
     let shape;
     try {
       const t0 = Date.now();
-      // jumpstart-3d: a join or cut with an imported mesh is done by Manifold and drawn from it, with no OpenCascade work; null means Manifold refused it and the code below runs as before
-      const viaManifold = meshBody(b.node, quality);
+      // jumpstart-3d: full-detail meshes and Manifold results supply display triangles directly. Legacy builds can fall back to OCCT.
+      const viaManifold = directMeshBody(b.node) || meshBody(b.node, quality);
       if (viaManifold) { attachFillReports(b.node, viaManifold); out.push({ id: b.id, rev: b.rev, ok: true, mesh: viaManifold, ms: Date.now() - t0, notes: NOTES.length ? NOTES : undefined }); continue; } // jumpstart-3d: fill openings keep their reports on this route too
       featClock = options.perf ? { base: b.node, mods: new Set(b.node.mods || []), out: [] } : null; // jumpstart-3d: perf panel
       shape = evalNode(b.node, probeKey);
@@ -6587,16 +6591,15 @@ function printableSolid(shape) {
   } catch (e) { return null; }
 }
 function solidCount(sh) { const p = solidsOf(sh); const n = p.length; p.forEach((x) => x.delete()); return n; }
-export function exportMeshes(bodies, level = "fine") {
+export function exportMeshes(bodies, level = "fine", quality = meshQuality()) {
   const out = [];
   for (const b of bodies) {
     try {
-      // jumpstart-3d: a join or cut with an imported mesh is already a closed Manifold mesh; meshing its B-rep (one face per triangle,
-      // coplanar faces merged) again at a quality adds nothing and opened a thin oval cut's razor tip (9 open edges at Fine). Export that mesh.
-      const viaManifold = meshBody(b.node, meshQuality());
+      // jumpstart-3d: export full-detail assets and Manifold results from their indexed triangles.
+      const viaManifold = directMeshBody(b.node) || meshBody(b.node, quality);
       if (viaManifold) {
-        const { vertices, normals, triangles, faceGroups } = viaManifold;
-        out.push({ id: b.id, ok: true, mesh: { vertices, normals, triangles, faceGroups } });
+        const { vertices, normals, triangles, faceGroups, origin } = viaManifold;
+        out.push({ id: b.id, ok: true, mesh: { vertices, normals, triangles, faceGroups: viaManifold.indexed ? [[0, triangles.length]] : faceGroups, ...(viaManifold.indexed ? { indexed: true } : {}), ...(origin ? { origin } : {}) } });
         continue;
       }
       let shape = evalNode(b.node);
@@ -6689,7 +6692,7 @@ export function exportStep(bodies) {
   return exportShapeSTEPBytes(comp); // jumpstart-3d: bytes, not a Blob: Safari cannot read a Blob made in this worker when the single file started it
 }
 // jumpstart-3d: Manifold gets what it needs from here (a function call at load time, so meshbool.js does not import kernel.js)
-initMeshBool({ evalNode, assetBytes, solidFromMesh, makeCompound: (shapes) => R.makeCompound(shapes), isNearEmpty, stableKey, cacheGet, cachePut, nothingLeft: NOTHING_LEFT });
+initMeshBool({ evalNode, assetBytes, m4Mul, patternTransforms, solidFromMesh, makeCompound: (shapes) => R.makeCompound(shapes), isNearEmpty, stableKey, cacheGet, cachePut, nothingLeft: NOTHING_LEFT });
 export const _test = { setMeshBoolEnabled, meshBoolReason, withoutManifold: (fn) => { setMeshBoolEnabled(false); try { return fn(); } finally { setMeshBoolEnabled(true); } }, solidFromMesh, safeVolume, shellSolid: (s, t, faces, dir, method) => shellSolid(s, t, new Set(faces.map((f) => f.hashCode)), dir, safeVolume(s), method || "auto") };
 
 // jumpstart-3d: fill openings

@@ -43,3 +43,51 @@ test("a damaged or foreign built mesh is ignored and the body is built as usual"
     clearTimeout(k.watchdog); clearTimeout(k.noteTimer);
   }
 });
+
+test("mesh bytes transfer only to consuming workers and survive a restart", async () => {
+  const kernel = new KernelClient({});
+  const makeWorker = () => ({
+    messages: [],
+    postMessage(message, transfer = []) {
+      this.messages.push(structuredClone(message, { transfer }));
+    },
+  });
+  const main = kernel.worker = makeWorker();
+  const slow = kernel.slow.worker = makeWorker();
+  kernel.ready = kernel.slow.ready = true;
+  const bytes = Uint8Array.of(2, 4, 6);
+  kernel.addAsset("used", "mesh", bytes);
+  kernel.addAsset("unused", "mesh", Uint8Array.of(8));
+  assert.deepEqual(main.messages, []);
+  assert.deepEqual(slow.messages, []);
+
+  const node = { t: "mesh", fullDetail: true, asset: "used" };
+  const startExport = () => {
+    const result = kernel.exportMesh([{ id: "b", node }], "fine");
+    kernel.handle({ type: "exportMesh", req: kernel.req, results: [] });
+    return result;
+  };
+  await startExport();
+  await startExport();
+  assert.deepEqual(main.messages.map(m => m.type), ["asset", "exportMesh", "exportMesh"]);
+  assert.deepEqual(new Uint8Array(main.messages[0].bytes), bytes);
+  assert.equal(main.messages[0].id, "used");
+  assert.deepEqual(slow.messages, []);
+
+  kernel.sendNodeAssets([node], slow);
+  kernel.sendNodeAssets([node], slow);
+  assert.deepEqual(slow.messages.map(m => m.type), ["asset"]);
+  const restarted = kernel.worker = makeWorker();
+  await startExport();
+  assert.deepEqual(restarted.messages.map(m => m.type), ["asset", "exportMesh"]);
+  assert.deepEqual(new Uint8Array(restarted.messages[0].bytes), Uint8Array.of(2, 4, 6));
+  assert.deepEqual(bytes, Uint8Array.of(2, 4, 6));
+});
+
+test("the geometry cache evicts unused meshes by bytes while retaining the open design", () => {
+  const kernel = new KernelClient({});
+  const geometry = () => ({ vertices: new Float32Array(8 * 1024 ** 2) });
+  for (const key of ["active", "old", "new"]) kernel.meshes.set(key, { ok: true, mesh: geometry() });
+  kernel.prune(new Set(["active"]));
+  assert.deepEqual([...kernel.meshes.keys()], ["active", "new"]);
+});
