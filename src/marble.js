@@ -99,6 +99,7 @@ export function initMarble(app) {
   }
   function onStore(kind) {
     if (!ui || ui.selfEdit || (kind !== "change" && kind !== "load")) return;
+    cancelDrag(); // jumpstart-3d: the held sign's preview belongs to the run that just changed
     const r = cleanRun(store.doc.marbleRun) || defaultRun();
     if (JSON.stringify(r) === JSON.stringify(ui.run)) return;
     ui.run = r;
@@ -130,7 +131,7 @@ export function initMarble(app) {
     const cam = new THREE.PerspectiveCamera(36, 1, 1, 40000); cam.up.set(0, 0, 1);
     const world = new THREE.Group(), marblesG = new THREE.Group(), marks = new THREE.Group();
     scene.add(world, marblesG, marks);
-    ui = { run, mode: "build", root, bar, side, canvas, view3, hud, lab, renderer, scene, cam, world, marblesG, marks, grid, view: { az: -Math.PI * 0.62, el: 0.62, dist: 900, target: new THREE.Vector3() }, raf: 0, dirty: true, pointers: new Map(), sel: null, target: null, speed: 1, follow: false, out: "built", geoCache: new WeakMap(), supCache: new Map() };
+    ui = { run, mode: "build", moved: new Set(), root, bar, side, canvas, view3, hud, lab, renderer, scene, cam, world, marblesG, marks, grid, view: { az: -Math.PI * 0.62, el: 0.62, dist: 900, target: new THREE.Vector3() }, raf: 0, dirty: true, pointers: new Map(), sel: null, target: null, speed: 1, follow: false, out: "built", geoCache: new WeakMap(), supCache: new Map() };
     ui.unsub = store.on(onStore);
     const ro = new ResizeObserver(() => resize()); ro.observe(view3); ui.ro = ro;
     resize();
@@ -193,13 +194,14 @@ export function initMarble(app) {
         const g0 = id && groundAt(e);
         if (id && g0) {
           const objs = ui.world.children.filter((o) => o.userData.sign === id || o.userData.decor === id);
-          ui.drag = { id, start: g0, objs: objs.map((o) => ({ o, m: o.matrixAutoUpdate ? null : o.matrix.clone(), p: o.position.clone() })), moved: false, pointer: e.pointerId };
+          ui.drag = { id, start: g0, objs: objs.map((o) => ({ o, m: o.matrixAutoUpdate ? null : o.matrix.clone(), p: o.position.clone() })), moved: false, pointer: e.pointerId, was: { sel: ui.sel, signSel: ui.signSel } };
         }
       }
     });
     c.addEventListener("pointermove", (e) => {
       const p = ui.pointers.get(e.pointerId); if (!p || p.dead) return;
       if (ui.drag && ui.drag.pointer === e.pointerId) {
+        p.x = e.clientX; p.y = e.clientY;
         const g = groundAt(e); if (!g) return;
         const dx = g.x - ui.drag.start.x, dy = g.y - ui.drag.start.y;
         if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 4) ui.drag.moved = true;
@@ -211,7 +213,7 @@ export function initMarble(app) {
         return;
       }
       const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-      const all = [...ui.pointers.values()];
+      const all = [...ui.pointers.values()].filter((q) => !q.dead);
       if (all.length >= 2) {
         const [a, b] = all, sp = Math.hypot(a.x - b.x, a.y - b.y);
         if (ui.sp0) ui.view.dist = Math.max(40, Math.min(20000, ui.view.dist * (ui.sp0 / Math.max(1, sp))));
@@ -236,6 +238,7 @@ export function initMarble(app) {
       if (p && p.b === 0 && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 6 && e.type === "pointerup") pick(e);
     };
     c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+    c.addEventListener("lostpointercapture", (e) => { if (ui.drag && ui.drag.pointer === e.pointerId) { cancelDrag(); ui.pointers.delete(e.pointerId); ui.sp0 = 0; } }); // jumpstart-3d
     c.addEventListener("wheel", (e) => { e.preventDefault(); ui.view.dist = Math.max(40, Math.min(20000, ui.view.dist * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)))); ui.dirty = true; }, { passive: false });
   }
   // jumpstart-3d: one ray, floor and matrix for every pointer move instead of new ones each time
@@ -249,6 +252,7 @@ export function initMarble(app) {
     const dr = ui && ui.drag; if (!dr) return false;
     ui.drag = null;
     for (const q of dr.objs) { if (q.m) q.o.matrix.copy(q.m); else q.o.position.copy(q.p); }
+    ui.sel = dr.was.sel; ui.signSel = dr.was.signSel; // the side panel and Delete keep pointing at the same thing
     const p = ui.pointers.get(dr.pointer); if (p && !keepPointer) p.dead = true;
     ui.dirty = true;
     return true;
@@ -269,6 +273,7 @@ export function initMarble(app) {
       g.x = +(at.x + dx).toFixed(1); g.y = +(at.y + dy).toFixed(1); g.h = +Math.atan2(Math.sin(at.h + dh), Math.cos(at.h + dh)).toFixed(4);
       g.piece = null; // jumpstart-3d: it stands on its own now, so removing its old piece keeps it
     }, dh ? "turn" : "move");
+    ui.moved.add(id);
     ui.signSel = id; ui.sel = null;
     renderSide(); show();
   }
@@ -1061,7 +1066,7 @@ export function initMarble(app) {
       for (const m of items) {
         const bytes = packMesh({ V: m.mesh.V, I: m.mesh.I }), id = contentId(bytes);
         if (!doc.assets[id]) doc.assets[id] = { kind: "mesh", name: m.name, data: toB64(bytes) };
-        const b = { id: uid("b"), name: nextName(doc, m.name), seq: nextSeq(doc), color: m.color, hole: false, hidden: false, m: IDENTITY.slice(), node: { t: "mesh", asset: id, keepPos: true, mods: [] }, folder: fid };
+        const b = { id: uid("b"), name: nextName(doc, m.name), seq: nextSeq(doc), color: m.color, hole: false, hidden: false, m: IDENTITY.slice(), node: { t: "mesh", asset: id, keepPos: true, mods: [] }, folder: fid, marble: true }; // jumpstart-3d: marks them as from the marble run (the lesson's Send check)
         doc.bodies.push(b); ids.push(b.id);
       }
     }, "Marble run: add to design");

@@ -86,3 +86,13 @@ test("signs, grandstands and podiums placed anywhere keep their spot, sizes and 
   assert.equal(podium2.size, 3);
   assert.ok(!Object.hasOwn(podium2, "text"), "only grandstands carry words");
 });
+
+test("saved sign and grandstand words lose control characters (a NUL broke the 3MF); signs keep their line breaks", () => {
+  const run = clean({
+    pieces: [{ id: "m1", type: "straight" }],
+    signs: [{ id: "s1", piece: "m1", text: "A\u0000B\nC\u0007" }],
+    decor: [{ id: "d1", kind: "stand", piece: "m1", text: "GO\nTEAM\u0000" }],
+  });
+  assert.equal(run.signs[0].text, "AB\nC");
+  assert.equal(run.decor[0].text, "GOTEAM");
+});

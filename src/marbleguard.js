@@ -103,7 +103,7 @@ export function cleanMarbleRun(raw, defaults = defaultRun(), pieces = PIECES, pr
     signs: ornaments(raw.signs, RUN_LIMITS.signs, (sign) => {
       const pic = picture(sign.pic);
       return {
-        text: typeof sign.text === "string" ? sign.text.slice(0, 60) : "",
+        text: typeof sign.text === "string" ? sign.text.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").slice(0, 60) : "",
         size: integer(sign.size, 1, 4, 2), postH: bounded(sign.postH, 30, 250, 80),
         font: pick(sign.font, ["sans", "serif", "mono"], "sans"), ...(pic && { pic }),
       };
@@ -112,7 +112,7 @@ export function cleanMarbleRun(raw, defaults = defaultRun(), pieces = PIECES, pr
       ? { kind: "podium", size: integer(d.size, 1, 3, 1) }
       : {
         kind: "stand", rows: integer(d.rows, 1, 4, 3), seats: integer(d.seats, 2, 12, 6), crowd: integer(d.crowd, 0, 2, 2),
-        text: typeof d.text === "string" ? d.text.slice(0, 30) : "",
+        text: typeof d.text === "string" ? d.text.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 30) : "",
       }),
   };
 }

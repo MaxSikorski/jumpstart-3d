@@ -240,8 +240,9 @@ export function initTutorials(app) {
     mr: () => (app.marble && app.marble.active ? app.marble._ui() : null),
     // jumpstart-3d: the saved run may come from any file, so every list is checked before use
     mrRun: () => {
-      const r = (T.mr() && T.mr().run) || store.doc.marbleRun, list = (v) => (Array.isArray(v) ? v : []);
-      return r && typeof r === "object" ? { ...r, pieces: list(r.pieces), signs: list(r.signs), decor: list(r.decor), marbles: list(r.marbles) } : { pieces: [], signs: [], decor: [], marbles: [] };
+      const r = (T.mr() && T.mr().run) || store.doc.marbleRun, list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object").map((x) => (x.text == null || typeof x.text === "string" ? x : { ...x, text: String(x.text) })) : []);
+      const base = { printer: "a1", lanes: 1, maxLen: 0, pieces: [], signs: [], decor: [], marbles: [] }; // no run yet: the starting printer, so "Pick your printer" waits
+      return r && typeof r === "object" ? { ...base, ...r, pieces: list(r.pieces), signs: list(r.signs), decor: list(r.decor), marbles: list(r.marbles) } : base;
     },
     mrHas(type, n = 1, f) { const d = Object.hasOwn(MARBLE_PIECES, type) ? MARBLE_PIECES[type].p : {}; return T.mrRun().pieces.filter((q) => q && q.type === type && (!f || f({ ...d, ...q.p }))).length >= n; },
     mrLanes: () => T.mrRun().lanes,
@@ -259,8 +260,9 @@ export function initTutorials(app) {
     mrPrinter: () => T.mrRun().printer,
     mrMaxLen: () => T.mrRun().maxLen || 0,
     mrCuts: () => { const u = T.mr(); return u ? [...u.lay.cuts.values()].filter((c) => c.secs).length : 0; },
-    mrProblems: () => { const u = T.mr(); return u ? u.lay.problems.length : 0; },
+    mrProblems: () => { const u = T.mr(); return u ? u.lay.problems.length : -1; }, // jumpstart-3d: -1 with the studio closed, so "no problems" is not true before you look
     mrSent: () => T.bodies().some((b) => b.marble),
+    mrMoved: (id) => { const u = T.mr(); return !!u && !!u.moved && u.moved.has(id); }, // jumpstart-3d: really moved, not just placed on the floor
     // the Floor Planner (Architect → Floor Planner): its rooms, items, mode… (sizes in feet)
     fpOpen: () => !!(app.floorplan && app.floorplan.isOpen),
     fp: () => (app.floorplan && app.floorplan.state()) || { rooms: [], items: [], levels: [0], roof: {}, views: [], dl: [], done: {}, total: 0, r3: 0, shots: 0 },
@@ -498,7 +500,7 @@ export function initTutorials(app) {
       anim,
       el("div", { class: "tut-sub" }, "How"),
       el("ol", { class: "tut-how" }, ...step.how.map((h) => el("li", { html: h }))),
-      el("div", { class: "tut-when" }, el("b", {}, "When to use it: "), step.when),
+      step.when ? el("div", { class: "tut-when" }, el("b", {}, "When to use it: "), step.when) : null, // jumpstart-3d: no empty label
       step.tip ? el("div", { class: "tut-tip" }, el("b", {}, "Tip: "), step.tip) : null);
     // naming helper: quick boxes that fill in "Last, First, Item" (also handy on phones)
     if (step.show && step.show.name) {
@@ -574,7 +576,8 @@ export function initTutorials(app) {
       const m = e && e.closest(".bb-menu"), t = m && document.getElementById(m.id.replace(/-menu$/, ""));
       if (t && t.getClientRects().length) return t;
     }
-    if (show.via) { const v = document.querySelector(show.via); if (v && v.getClientRects().length) return v; }
+    // jumpstart-3d: a list of menu buttons, the first one on screen (the same lesson starts in Beginner or Advanced)
+    for (const s of (show.via || "").split(",").map((x) => x.trim()).filter(Boolean)) { const v = document.querySelector(s); if (v && v.getClientRects().length) return v; }
     return null;
   }
   function hideSpot() {
