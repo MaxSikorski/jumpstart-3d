@@ -1,6 +1,7 @@
 // jumpstart-3d: rebuild saved Marble Run data before it can drive geometry or rendering.
 import { defaultRun, dims, MARBLES, PIECES } from "./marbleconfig.js";
 import { PRINTERS } from "./printers.js";
+import { curvePairs, intersect } from "./regions.js";
 
 export const RUN_LIMITS = { pieces: 48, signs: 12, decor: 12 };
 const MAX_TRACK_WORK = 120000;
@@ -42,6 +43,16 @@ function picture(value) {
       if (!Array.isArray(pt) || pt.length !== 2 || !pt.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) return;
     }
   }
+  // Touching or crossing contours cannot be triangulated as separate relief rings.
+  const edges = value.rings.flatMap((ring, i) => ring.map((a, j) => ({
+    t: "line", a, b: ring[(j + 1) % ring.length], ring: i,
+  })));
+  let touching = false;
+  curvePairs(edges, (i, j) => {
+    const a = edges[i], b = edges[j];
+    if (!touching && a.ring !== b.ring && intersect(a, b).length) touching = true;
+  });
+  if (touching) return;
   return { rings: value.rings.map((ring) => ring.map(([x, y]) => [x, y])) };
 }
 

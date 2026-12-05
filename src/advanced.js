@@ -1283,12 +1283,24 @@ export function initAdvanced(app) {
   // a sketch made on the fly by clicking a face in Extrude; joins the design on OK
   let pendingSketch = null;
   const findSk = (doc, id) => findSketch(doc, id) || (pendingSketch && pendingSketch.id === id ? pendingSketch : null);
+  // jumpstart-3d: both halves lean in the same sketch direction, as in the kernel.
+  function extrudeSpan(st, M) {
+    let lo = 0, hi = st.dist;
+    if (st.mode === "sym") { lo = -Math.abs(st.dist) / 2; hi = Math.abs(st.dist) / 2; }
+    if (st.mode === "two") { lo = -Math.abs(st.dist2); hi = Math.abs(st.dist); }
+    const n = new THREE.Vector3().setFromMatrixColumn(M, 2);
+    const angle = (st.tiltDir || 0) * Math.PI / 180;
+    const tilt = Math.max(-80, Math.min(80, st.tilt || 0)) * Math.PI / 180;
+    const lean = new THREE.Vector3().setFromMatrixColumn(M, 0).multiplyScalar(Math.cos(angle))
+      .addScaledVector(new THREE.Vector3().setFromMatrixColumn(M, 1), Math.sin(angle)).multiplyScalar(Math.tan(tilt));
+    const at = (p, h) => p.clone().addScaledVector(n, h).addScaledVector(lean, Math.abs(h));
+    return { lo, hi, at };
+  }
   function toolBox(doc, st) {
     const sk = findSk(doc, st.sketchId);
     if (!sk) return null;
     const regs = regionsFor(sk);
     const M = planeMatrix(sk.plane);
-    const n = new THREE.Vector3(...sk.plane.n).normalize();
     const box = new THREE.Box3();
     const pts = [];
     for (const p of st.profiles.values()) {
@@ -1309,10 +1321,9 @@ export function initAdvanced(app) {
       for (const p of pts) for (let k = 0; k < 8; k++) box.expandByPoint(p.clone().sub(a).applyAxisAngle(dir, (k * Math.PI) / 4).add(a));
       return box;
     }
-    let lo = 0, hi = st.dist;
-    if (st.mode === "sym") { lo = -Math.abs(st.dist) / 2; hi = Math.abs(st.dist) / 2; }
-    if (st.mode === "two") { lo = -Math.abs(st.dist2); hi = Math.abs(st.dist); }
-    for (const p of pts) { box.expandByPoint(p.clone().addScaledVector(n, lo)); box.expandByPoint(p.clone().addScaledVector(n, hi)); }
+    // jumpstart-3d: the sketch is the bend in a two-sided tilted sweep.
+    const { lo, hi, at } = extrudeSpan(st, M);
+    for (const p of pts) box.expandByPoint(p).expandByPoint(at(p, lo)).expandByPoint(at(p, hi));
     return box;
   }
   function participants(doc, st) {
@@ -1348,10 +1359,9 @@ export function initAdvanced(app) {
   function overlapping(doc, st, parts) {
     const sk = findSk(doc, st.sketchId);
     if (!sk || st.kind !== "extrude") return parts;
-    const regs = regionsFor(sk), M = planeMatrix(sk.plane), n = new THREE.Vector3(...sk.plane.n).normalize();
-    let lo = 0, hi = st.dist;
-    if (st.mode === "sym") { lo = -Math.abs(st.dist) / 2; hi = Math.abs(st.dist) / 2; }
-    if (st.mode === "two") { lo = -Math.abs(st.dist2); hi = Math.abs(st.dist); }
+    // jumpstart-3d: sample along the same tilted span as the bounds.
+    const regs = regionsFor(sk), M = planeMatrix(sk.plane);
+    const { lo, hi, at } = extrudeSpan(st, M);
     const pts = [];
     for (const pr of st.profiles.values()) {
       const r = regs[pr.index];
@@ -1359,7 +1369,10 @@ export function initAdvanced(app) {
       const c = r.pt || r.poly[0], step = Math.max(1, Math.floor(r.poly.length / 16));
       const flat = [c];
       for (let i = 0; i < r.poly.length; i += step) { const q = r.poly[i]; flat.push([c[0] + (q[0] - c[0]) * 0.9, c[1] + (q[1] - c[1]) * 0.9]); }
-      for (const f of flat) for (const k of [0.15, 0.5, 0.85]) pts.push(new THREE.Vector3(f[0], f[1], 0).applyMatrix4(M).addScaledVector(n, lo + (hi - lo) * k));
+      for (const f of flat) {
+        const p = new THREE.Vector3(f[0], f[1], 0).applyMatrix4(M);
+        for (const k of [0.15, 0.5, 0.85]) pts.push(at(p, lo + (hi - lo) * k));
+      }
     }
     return parts.filter((id) => pts.some((p) => insideBody(id, p)));
   }
