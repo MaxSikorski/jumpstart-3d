@@ -19,7 +19,7 @@ const TOOLS = {
 };
 const PARTS = ["fastener", "gear", "nameplate", "knurl", "spring", "hinge"];
 const MAKERS = ["bins", "neon", "cosforge"];
-TOOLS.layerscape = ["Layerscape", "layerscape"]; MAKERS.push("layerscape"); // J.Siwek 2.9.8.9.x: his new Beginner maker
+TOOLS.layerscape = ["Layerscape", "layerscape"]; MAKERS.push("layerscape"); // the JumpStart original 2.9.8.9.x: its new Beginner maker
 
 function initPlate(app) {
   const $ = (id) => document.getElementById(id);
@@ -72,10 +72,11 @@ function initPlate(app) {
   }
   ai.querySelector(".simple-grid").append(appGroup.querySelector('[data-for="btn-chat"]'));
   { const b = appGroup.querySelector('[data-for="btn-autosave"]'); b.textContent = "Crash recovery"; b.title = "Your design is already saved in this browser after every change. Crash recovery keeps extra copies you can go back to."; }
-  // J.Siwek 2.9.8.x tools that live in Original's menus. activate() clicks the element named by data-for, so each one gets a hidden runner.
+  // The JumpStart original 2.9.8.x tools that live in Original's menus. activate() clicks the element named by data-for, so each one gets a hidden runner.
   const runners = document.createElement("div"); runners.hidden = true; document.body.append(runners);
   const workshop = group(more, "Workshop", []).querySelector(".simple-grid");
   for (const [id, label, icon, title, run] of [
+    ["simple-run-marble", "Marble Run Maker", "marble", "Build, race and print a marble run", () => app.openMarble()], // jumpstart-3d: More only
     ["simple-run-rib", "Rib", "rib", "Reinforce: straight ribs or corner gussets standing on a flat face", () => app.advanced.rib()],
     ["simple-run-keyhole", "Keyhole slot", "keyhole", "Cut keyhole slots in a face so the part hangs on screws", () => app.advanced.keyhole()],
     ["simple-run-jigs", "Jig Maker", "jig", "Woodworking jigs: miter box, dowel and pocket-hole jigs, squares, drill guides and joint jigs", () => app.advanced.jigs()],
@@ -153,6 +154,7 @@ function initPlate(app) {
     // jumpstart-3d: Beginner dropdown menus live under body, so include their tools in Simple and tutorial proxies.
     for (const original of document.querySelectorAll('#ribbon .bbar button[id^="bb-"], .bb-menu[id^="bb-dd-"] button[id^="bb-"]')) {
       const key = original.id.slice(3);
+      if (key === "marble") continue; // jumpstart-3d: the More entry above serves both workspaces
       if (!TOOLS[key]) { TOOLS[key] = [original.getAttribute("aria-label") || original.textContent.trim(), ""]; other.querySelector(".simple-grid").append(proxy(key)); }
     }
     for (const b of work.querySelectorAll('button[data-for^="bb-"]')) {
@@ -480,7 +482,7 @@ html[data-face="simple"] #app[data-mode="beginner"] .simple-panel:not([hidden]) 
 .menu .face-look button[aria-checked="true"] { background: #ffd66b; border-color: #ffd66b; color: #1b1407; }
 .menu .face-look button[aria-checked="true"]::after { content: none; }
 :root[data-ui="contrast"] .menu .face-look button[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: #000; }
-html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) :is(#btn-autosave, #btn-chat, #btn-about, #btn-keys, #btn-full, #mode-chisel, #mode-arch, #btn-game, #btn-toolsearch) { display: none; } /* J.Siwek 3.0.6: Game Studio and Search tools wait behind More in Simple (Ctrl+K still searches), so the bar stays one row */
+html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) :is(#btn-autosave, #btn-chat, #btn-about, #btn-keys, #btn-full, #mode-chisel, #mode-arch, #btn-game, #btn-toolsearch) { display: none; } /* the JumpStart original 3.0.6: Game Studio and Search tools wait behind More in Simple (Ctrl+K still searches), so the bar stays one row */
 html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) .face-more-wrap { display: block; }
 html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) .topbar .brand { display: flex; }
 html[data-face="simple"] #app:is([data-mode="beginner"], [data-mode="advanced"]) .topbar :is(#btn-undo, #btn-redo) { display: inline-flex; }
@@ -506,7 +508,7 @@ html:not([data-face="simple"]) .faceswitch button, html[data-face="simple"] #app
 @media (min-width: 561px) and (max-width: 1480px) { html:not([data-face="simple"]) .topbar, html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) .topbar { gap: 4px; } }
 @media (min-width: 561px) and (max-width: 1100px) { html:not([data-face="simple"]) .faceswitch button { padding: 4px 6px; } }
 @media (max-width: 560px) { .faceswitch-row { order: 99; flex-basis: 100%; display: flex; justify-content: center; padding-bottom: 4px; } }
-/* J.Siwek 3.0.6 added Game Studio and Search tools to the bar; with the Simple | Original pill his labels for them push Your designs and Export onto a second row below 2140 px, so there they show only their icons */
+/* The JumpStart original 3.0.6 added Game Studio and Search tools to the bar; with the Simple | Original pill its labels for them push Your designs and Export onto a second row below 2140 px, so there they show only their icons */
 @media (max-width: 2140px) { html:not([data-face="simple"]) .topbar :is(.gs-tbl, .ts-btn-l), html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) .topbar :is(.gs-tbl, .ts-btn-l) { display: none; } }
 @media (max-width: 1999px) { html:not([data-face="simple"]) .topbar .tb-btn .lbl, html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) .topbar .tb-btn .lbl { display: none; } } /* his own first step (names go first, from 1760 px) now starts at 2000 px */
 #simple-more .face-phone { display: none; }
@@ -523,7 +525,7 @@ html[data-face="simple"] #menu-theme .simple-layout-note { display: block; }
   html:not([data-face="simple"]) .topbar :is(#btn-game, #btn-toolsearch), html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) .topbar :is(#btn-game, #btn-toolsearch) { display: none; }
   html:not([data-face="simple"]) #menu-export .menu-narrow, html[data-face="simple"] #app:is([data-mode="chisel"], [data-mode="arch"]) #menu-export .menu-narrow { display: block; }
 }
-/* J.Siwek 3.0.6 Game Studio and Search tools: below 1181 px Full screen, below 1024 px Game Studio and below 721 px Search tools (Ctrl+K still searches), move into Customize › Workspace so the bar stays one row */
+/* The JumpStart original 3.0.6 Game Studio and Search tools: below 1181 px Full screen, below 1024 px Game Studio and below 721 px Search tools (Ctrl+K still searches), move into Customize › Workspace so the bar stays one row */
 @media (min-width: 561px) and (max-width: 1180px) {
   html:not([data-face="simple"]) .topbar #btn-full { display: none; }
   html:not([data-face="simple"]) #menu-theme .face-workspace #cz-full:not([hidden]) { display: block; }
@@ -582,7 +584,7 @@ export function initSimpleMode(app) {
   initPhoneFit(); initA11yNames();
   const row = document.createElement("div");
   row.className = "faceswitch-row";
-  row.innerHTML = `<div class="faceswitch" role="group" aria-label="App look"><button id="face-simple" aria-pressed="false" title="Simple: big tools on the left, your shape and a print check on the right; every other tool under More">Simple</button><button id="face-original" aria-pressed="true" title="Original: JumpStart 3D as J.Siwek ships it, every button on the bar">Original</button></div>`;
+  row.innerHTML = `<div class="faceswitch" role="group" aria-label="App look"><button id="face-simple" aria-pressed="false" title="Simple: big tools on the left, your shape and a print check on the right; every other tool under More">Simple</button><button id="face-original" aria-pressed="true" title="Original: JumpStart 3D as the original app ships it, every button on the bar">Original</button></div>`;
   document.querySelector("header.topbar .modeswitch").before(row);
   const wrap = document.createElement("div"); wrap.className = "face-more-wrap";
   wrap.innerHTML = '<button class="tb-btn" id="face-more" title="About this build" aria-label="About this build"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span class="lbl">About</span></button>';
@@ -631,7 +633,7 @@ export function initSimpleMode(app) {
     if (!lesson) { lessonInOriginal = false; try { localStorage.setItem("jumpstart.face", face); } catch (e) { /* storage may be unavailable */ } }
     plate.close(); dismissCard();
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
-    if (!quiet) app.toast(face === "simple" ? "Simple: the main tools on the left, your shape on the right. Everything else is under More. Switch back any time." : "Original: JumpStart 3D's full top bar, every button where J.Siwek put it.");
+    if (!quiet) app.toast(face === "simple" ? "Simple: the main tools on the left, your shape on the right. Everything else is under More. Switch back any time." : "Original: JumpStart 3D's full top bar, every button where the original app puts it.");
   }
   Object.defineProperty(app, "face", { get: () => face });
   app.setFace = setFace;

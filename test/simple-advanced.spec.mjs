@@ -135,8 +135,15 @@ async function enterSketch(page) {
   await page.locator('#plane-seg button').filter({ hasText: 'XY' }).click();
   await expect.poll(() => page.evaluate(() => !!window.__app.sketcher.active)).toBe(true);
 }
+async function settle(page) {
+  for (let ok = 0; ok < 2;) {
+    await page.waitForTimeout(200);
+    ok = await page.evaluate(() => !window.__app.vp.isMoving()) ? ok + 1 : 0;
+  }
+}
 async function canvasPoint(page, x, y) {
   const point = await page.evaluate(([x,y]) => { const vp = window.__app.vp, r = vp.canvas.getBoundingClientRect(); vp.updateCamera(); const p = vp.project(vp.view.target.clone().set(x,y,0)); return {x:r.left+p[0], y:r.top+p[1]}; }, [x,y]);
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y) === window.__app.vp.canvas, point)).toBe(true);
   await page.mouse.click(point.x, point.y);
 }
 
@@ -197,9 +204,9 @@ test('More switches workspaces and finds Simulate tools', async ({ page }, info)
 });
 
 test('Beginner sketch uses the sketch rail and restores Beginner tools', async ({ page }, info) => {
-  desktop(info); await page.evaluate(() => window.__app.setMode('beginner')); await page.click('#sr-sketch');
+  desktop(info); await page.evaluate(() => window.__app.setMode('beginner')); await settle(page); await page.click('#sr-sketch');
   await canvasPoint(page,10,-10); await expect(page.locator('#sar-sk-line')).toBeVisible(); await expect(page.locator('#sar-sk-finish')).toBeVisible();
-  await page.click('#sar-sk-rect'); await canvasPoint(page,-20,-10); await canvasPoint(page,20,10);
+  await settle(page); await page.click('#sar-sk-rect'); await canvasPoint(page,-20,-10); await canvasPoint(page,20,10);
   await expect.poll(() => page.evaluate(() => window.__app.sketcher.sketch.ents.length)).toBe(4);
   await page.locator('#sar-sk-finish').focus(); await page.keyboard.press('Enter'); await expect(page.locator('#sr-sketch')).toBeVisible();
   await expect(page.locator('#sr-shapes')).toBeFocused();
@@ -265,14 +272,19 @@ test('section headers show Browser and Timeline counts', async ({ page }) => {
 
 
 test('sketch constraints and quick extrude work from the rail', async ({ page }, info) => {
-  desktop(info); await loadDoc(page, newDoc('Rail sketch', 'advanced')); await enterSketch(page);
+  desktop(info); await loadDoc(page, newDoc('Rail sketch', 'advanced')); await settle(page); await enterSketch(page); await settle(page);
   await page.click('#sar-sk-line'); await canvasPoint(page,-20,-15); await canvasPoint(page,20,-10);
-  // J.Siwek 3.0.6: the Line tool puts itself down after one line, and Escape in Select now leaves the sketch, so no Escape here
+  // The JumpStart original 3.0.6: the Line tool puts itself down after one line, and Escape in Select now leaves the sketch, so no Escape here
   await expect.poll(() => page.evaluate(() => window.__app.sketcher.tool)).toBe('select');
-  const before = await page.evaluate(() => window.__store.doc.sketches.at(-1).cons.length);
+  await expect.poll(() => page.evaluate(() => window.__store.doc.sketches.at(-1)?.ents.some((e) => e.t === 'line'))).toBe(true);
+  const { before, midpoint } = await page.evaluate(() => {
+    const sk = window.__store.doc.sketches.at(-1), line = sk.ents.find((e) => e.t === 'line');
+    const a = sk.pts.find((p) => p.id === line.a), b = sk.pts.find((p) => p.id === line.b);
+    return { before: (sk.cons ?? []).length, midpoint: [(a.x + b.x) / 2, (a.y + b.y) / 2] };
+  });
   await page.click('#sar-sk-constraints'); await page.locator('#ribbon-menu #sk-c-horizontal').click();
-  await canvasPoint(page,0,-12.5);
-  await expect.poll(() => page.evaluate(() => window.__store.doc.sketches.at(-1).cons.length)).toBeGreaterThan(before);
+  await canvasPoint(page,...midpoint);
+  await expect.poll(() => page.evaluate(() => (window.__store.doc.sketches.at(-1).cons ?? []).length)).toBeGreaterThan(before);
   await page.click('#sar-sk-rect'); await canvasPoint(page,-15,0); await canvasPoint(page,15,20);
   const bodies = await page.evaluate(() => window.__store.doc.bodies.length);
   await page.click('#sar-sk-extrude'); await page.click('#cmd-ok');

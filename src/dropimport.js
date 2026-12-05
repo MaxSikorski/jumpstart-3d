@@ -83,7 +83,7 @@ export function initDropImport(app) {
         if (i > 0 && reason(app, true)) { notOpened(wanted.length - i); return; } // the mode or a dialog changed while the earlier files were opening
         await A.openModelFile(wanted[i]);
         // a mesh, SVG or DXF opens a dialog (units, size); the next file waits until it is closed.
-        // Since J.Siwek's 3.0 an SVG or DXF with nothing selected first asks for a face ("SVG on a face"); picking one (or the
+        // Since the JumpStart original's 3.0 an SVG or DXF with nothing selected first asks for a face ("SVG on a face"); picking one (or the
         // workplane) starts a sketch and opens the size dialog, so a dialog that opens another is followed to the last one.
         let dlg = app.command, before = lastEdit();
         while (dlg) {
