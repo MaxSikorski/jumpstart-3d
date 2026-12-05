@@ -10,7 +10,7 @@ import { el, uid, clone, makeZip } from "./util.js";
 import { nextName } from "./ops.js";
 import { packMesh, toB64, contentId } from "./meshimport.js";
 import { PRINTERS } from "./printsim.js";
-import { MARBLES, MARBLE_COLORS, PIECES, TRACK_COLORS, POLE_COLORS, defaultRun, dims } from "./marbleconfig.js";
+import { MARBLES, MARBLE_COLORS, PIECES, TRACK_COLORS, POLE_COLORS, defaultRun, starterRun, dims } from "./marbleconfig.js";
 import { CATS, DROPS, toGeometry, transformMesh, meshBox, fitsBed, supportMeshes, joinMeshes, pieceGeom, isWatertight, meshVolume, signParts, standParts, podiumParts } from "./marbleparts.js";
 import { traceImage, simplifyRing } from "./trace.js";
 import { layout, createSim } from "./marblesim.js";
@@ -48,6 +48,7 @@ const PI_SVG = {
   trapdoor: '<path d="M3 9h18M3 15h7M14 15h7"/><path d="M12 12v8M10 18l2 2 2-2" stroke="#1f4fa8"/>',
   finish: '<path d="M3 15h14v4H3z"/><path d="M19 3v18"/><path d="M19 3h-6l2 2.5-2 2.5h6" fill="#e8453c" stroke="#e8453c"/>',
 };
+const RAY = { rc: new THREE.Raycaster(), ndc: new THREE.Vector2(), floor: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), move: new THREE.Matrix4() };
 const icon = (t) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${Object.hasOwn(PI_SVG, t) ? PI_SVG[t] : ""}</svg>`;
 
 export function initMarble(app) {
@@ -98,6 +99,7 @@ export function initMarble(app) {
   }
   function onStore(kind) {
     if (!ui || ui.selfEdit || (kind !== "change" && kind !== "load")) return;
+    cancelDrag(); // jumpstart-3d: the held sign's preview belongs to the run that just changed
     const r = cleanRun(store.doc.marbleRun) || defaultRun();
     if (JSON.stringify(r) === JSON.stringify(ui.run)) return;
     ui.run = r;
@@ -129,7 +131,7 @@ export function initMarble(app) {
     const cam = new THREE.PerspectiveCamera(36, 1, 1, 40000); cam.up.set(0, 0, 1);
     const world = new THREE.Group(), marblesG = new THREE.Group(), marks = new THREE.Group();
     scene.add(world, marblesG, marks);
-    ui = { run, mode: "build", root, bar, side, canvas, view3, hud, lab, renderer, scene, cam, world, marblesG, marks, grid, view: { az: -Math.PI * 0.62, el: 0.62, dist: 900, target: new THREE.Vector3() }, raf: 0, dirty: true, pointers: new Map(), sel: null, target: null, speed: 1, follow: false, out: "built", geoCache: new WeakMap(), supCache: new Map() };
+    ui = { run, mode: "build", moved: new Set(), root, bar, side, canvas, view3, hud, lab, renderer, scene, cam, world, marblesG, marks, grid, view: { az: -Math.PI * 0.62, el: 0.62, dist: 900, target: new THREE.Vector3() }, raf: 0, dirty: true, pointers: new Map(), sel: null, target: null, speed: 1, follow: false, out: "built", geoCache: new WeakMap(), supCache: new Map() };
     ui.unsub = store.on(onStore);
     const ro = new ResizeObserver(() => resize()); ro.observe(view3); ui.ro = ro;
     resize();
@@ -139,11 +141,14 @@ export function initMarble(app) {
       const inField = e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName);
       if (inField && e.key !== "Escape") return;
       const mod = e.ctrlKey || e.metaKey;
-      if (e.key === "Escape") { const m = ui.root.querySelector(".s3d-modal-back"); if (m) m.remove(); else close(); }
+      if (e.key === "Escape") { if (cancelDrag()) { /* jumpstart-3d: Escape puts a dragged sign back first */ } else { const m = ui.root.querySelector(".s3d-modal-back"); if (m) m.remove(); else close(); } }
       else if (mod && (e.key === "z" || e.key === "Z")) { if (e.shiftKey) store.redo(); else store.undo(); }
       else if (mod && (e.key === "y" || e.key === "Y")) store.redo();
       else if ((e.key === "Delete" || e.key === "Backspace") && ui.mode === "build" && ui.sel) removePiece(ui.sel);
       else if ((e.key === "Delete" || e.key === "Backspace") && ui.mode === "build" && ui.signSel) { const id = ui.signSel; edit((r) => { r.signs = r.signs.filter((g) => g.id !== id); r.decor = (r.decor || []).filter((g) => g.id !== id); }, "remove"); ui.signSel = null; renderSide(); }
+      // jumpstart-3d: the picked sign, grandstand or podium moves with the arrow keys (Shift: small steps) and turns with R (Shift+R: the other way)
+      else if (/^Arrow(Left|Right|Up|Down)$/.test(e.key) && ui.mode === "build" && ui.signSel && !ui.sel && !ui.drag) { const k = e.shiftKey ? 5 : 20; moveItem(ui.signSel, e.key === "ArrowLeft" ? -k : e.key === "ArrowRight" ? k : 0, e.key === "ArrowUp" ? k : e.key === "ArrowDown" ? -k : 0, 0); }
+      else if ((e.key === "r" || e.key === "R") && ui.mode === "build" && ui.signSel && !ui.sel && !ui.drag) moveItem(ui.signSel, 0, 0, (e.shiftKey ? 1 : -1) * (Math.PI / 12));
       else if (e.key === " " && ui.mode === "test") { ui.sim && ui.sim.state.running ? resetSim() : play(); }
       else if ((e.key === "r" || e.key === "R") && ui.mode === "build" && ui.sel) turnRoot(ui.sel);
       else if (e.key === "f" || e.key === "F") frame();
@@ -179,11 +184,36 @@ export function initMarble(app) {
   function bindPointers() {
     const c = ui.canvas;
     c.addEventListener("contextmenu", (e) => e.preventDefault());
-    c.addEventListener("pointerdown", (e) => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (err) {} ui.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: e.button, shift: e.shiftKey }); });
+    c.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (err) {}
+      cancelDrag(true); // jumpstart-3d: a second finger means pinch, not drag
+      ui.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: e.button, shift: e.shiftKey });
+      // press on a sign, grandstand or podium (in Build) and drag it anywhere on the floor
+      if (ui.mode === "build" && e.button === 0 && ui.pointers.size === 1) {
+        const h = rayHit(e), d = h && h.object.userData, id = d && (d.sign || d.decor);
+        const g0 = id && groundAt(e);
+        if (id && g0) {
+          const objs = ui.world.children.filter((o) => o.userData.sign === id || o.userData.decor === id);
+          ui.drag = { id, start: g0, objs: objs.map((o) => ({ o, m: o.matrixAutoUpdate ? null : o.matrix.clone(), p: o.position.clone() })), moved: false, pointer: e.pointerId, was: { sel: ui.sel, signSel: ui.signSel } };
+        }
+      }
+    });
     c.addEventListener("pointermove", (e) => {
-      const p = ui.pointers.get(e.pointerId); if (!p) return;
+      const p = ui.pointers.get(e.pointerId); if (!p || p.dead) return;
+      if (ui.drag && ui.drag.pointer === e.pointerId) {
+        p.x = e.clientX; p.y = e.clientY;
+        const g = groundAt(e); if (!g) return;
+        const dx = g.x - ui.drag.start.x, dy = g.y - ui.drag.start.y;
+        if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 4) ui.drag.moved = true;
+        ui.drag.dx = dx; ui.drag.dy = dy;
+        const T = RAY.move.makeTranslation(dx, dy, 0);
+        for (const q of ui.drag.objs) { if (q.m) q.o.matrix.copy(q.m).premultiply(T); else q.o.position.set(q.p.x + dx, q.p.y + dy, q.p.z); }
+        if (!ui.signSel || ui.signSel !== ui.drag.id) { ui.signSel = ui.drag.id; ui.sel = null; }
+        ui.dirty = true;
+        return;
+      }
       const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-      const all = [...ui.pointers.values()];
+      const all = [...ui.pointers.values()].filter((q) => !q.dead);
       if (all.length >= 2) {
         const [a, b] = all, sp = Math.hypot(a.x - b.x, a.y - b.y);
         if (ui.sp0) ui.view.dist = Math.max(40, Math.min(20000, ui.view.dist * (ui.sp0 / Math.max(1, sp))));
@@ -197,11 +227,64 @@ export function initMarble(app) {
     });
     const up = (e) => {
       const p = ui.pointers.get(e.pointerId);
+      if (p && p.dead) { ui.pointers.delete(e.pointerId); if (ui.pointers.size < 2) ui.sp0 = 0; return; }
+      if (ui.drag && ui.drag.pointer === e.pointerId && e.type === "pointercancel") { cancelDrag(); ui.pointers.delete(e.pointerId); ui.sp0 = 0; return; }
+      if (ui.drag && ui.drag.pointer === e.pointerId) {
+        const dr = ui.drag; ui.drag = null;
+        ui.pointers.delete(e.pointerId); ui.sp0 = 0;
+        if (dr.moved) { moveItem(dr.id, dr.dx || 0, dr.dy || 0, 0); return; }
+      }
       ui.pointers.delete(e.pointerId); if (ui.pointers.size < 2) ui.sp0 = 0;
       if (p && p.b === 0 && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 6 && e.type === "pointerup") pick(e);
     };
     c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+    c.addEventListener("lostpointercapture", (e) => { if (ui.drag && ui.drag.pointer === e.pointerId) { cancelDrag(); ui.pointers.delete(e.pointerId); ui.sp0 = 0; } }); // jumpstart-3d
     c.addEventListener("wheel", (e) => { e.preventDefault(); ui.view.dist = Math.max(40, Math.min(20000, ui.view.dist * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)))); ui.dirty = true; }, { passive: false });
+  }
+  // jumpstart-3d: one ray, floor and matrix for every pointer move instead of new ones each time
+  function rayOf(e) {
+    const r = ui.canvas.getBoundingClientRect();
+    RAY.rc.setFromCamera(RAY.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), ui.cam);
+    return RAY.rc;
+  }
+  // jumpstart-3d: put a dragged ornament back where it was; the pointer that held it no longer turns the view
+  function cancelDrag(keepPointer) {
+    const dr = ui && ui.drag; if (!dr) return false;
+    ui.drag = null;
+    for (const q of dr.objs) { if (q.m) q.o.matrix.copy(q.m); else q.o.position.copy(q.p); }
+    ui.sel = dr.was.sel; ui.signSel = dr.was.signSel; // the side panel and Delete keep pointing at the same thing
+    const p = ui.pointers.get(dr.pointer); if (p && !keepPointer) p.dead = true;
+    ui.dirty = true;
+    return true;
+  }
+  function rayHit(e) { return rayOf(e).intersectObjects([...ui.marks.children, ...ui.world.children], true).find((h) => h.object.userData.pid || h.object.userData.port || h.object.userData.sign || h.object.userData.decor); }
+  function groundAt(e) { const p = new THREE.Vector3(); return rayOf(e).ray.intersectPlane(RAY.floor, p) ? p : null; }
+  // where a sign / grandstand / podium is now, in the world
+  function itemPlace(id) {
+    const s = ui.lay.signs.find((q) => q.sign.id === id), d = ui.lay.decor.find((q) => q.d.id === id);
+    const M = s ? s.base : d ? d.M : null; if (!M) return null;
+    const e = M.elements; return { x: e[12], y: e[13], h: Math.atan2(e[1], e[0]) };
+  }
+  // moving or turning one: from then on it stands where it was put (not tied to a piece)
+  function moveItem(id, dx, dy, dh) {
+    const at = itemPlace(id); if (!at) return;
+    edit((r) => {
+      const g = (r.signs || []).find((q) => q.id === id) || (r.decor || []).find((q) => q.id === id); if (!g) return false;
+      g.x = +(at.x + dx).toFixed(1); g.y = +(at.y + dy).toFixed(1); g.h = +Math.atan2(Math.sin(at.h + dh), Math.cos(at.h + dh)).toFixed(4);
+      g.piece = null; // jumpstart-3d: it stands on its own now, so removing its old piece keeps it
+    }, dh ? "turn" : "move");
+    ui.moved.add(id);
+    ui.signSel = id; ui.sel = null;
+    renderSide(); show();
+  }
+  function placeRow(id) {
+    const at = (label, title, fn) => el("button", { class: "btn", title, onclick: fn }, label);
+    const step = 20;
+    return el("div", { class: "mr-move", id: "mr-itemmove" },
+      at("⟲", "Turn it left 15°", () => moveItem(id, 0, 0, Math.PI / 12)), at("⟳", "Turn it right 15°", () => moveItem(id, 0, 0, -Math.PI / 12)),
+      at("←", "Move toward −X", () => moveItem(id, -step, 0, 0)), at("→", "Move toward +X", () => moveItem(id, step, 0, 0)),
+      at("↑", "Move toward +Y", () => moveItem(id, 0, step, 0)), at("↓", "Move toward −Y", () => moveItem(id, 0, -step, 0)),
+      el("span", { class: "hint", style: { padding: 0 } }, "or drag it in the view; arrow keys move it (Shift: small steps), R turns it"));
   }
   // tapping the run: a piece (build), a gate (test), an open end (build)
   function pick(e) {
@@ -344,10 +427,10 @@ export function initMarble(app) {
     ui.dirty = true;
   }
   function decorGeo(d) {
-    const key = JSON.stringify([d.kind, d.rows, d.seats, ui.lay.dm.D]);
+    const key = JSON.stringify([d.kind, d.rows, d.seats, ui.lay.dm.D, d.text || "", d.size || 1, d.font || "sans"]);
     ui.decorCache = ui.decorCache || new Map();
     let g = ui.decorCache.get(key);
-    if (!g) { g = d.kind === "podium" ? podiumParts(ui.lay.dm) : standParts(ui.lay.dm, d); ui.decorCache.set(key, g); }
+    if (!g) { g = d.kind === "podium" ? podiumParts(ui.lay.dm, d) : standParts(ui.lay.dm, d); ui.decorCache.set(key, g); if (ui.decorCache.size > 40) ui.decorCache.delete(ui.decorCache.keys().next().value); }
     return g;
   }
   function signGeo(sign) {
@@ -447,8 +530,8 @@ export function initMarble(app) {
     const keep = new Map(ui.run.pieces.filter((p) => p.parent === id).map((p) => [p.id, worldPlace(p.id)]));
     edit((r) => {
       r.pieces = r.pieces.filter((p) => p.id !== id);
-      r.signs = (r.signs || []).filter((g) => g.piece !== id);
-      r.decor = (r.decor || []).filter((g) => g.piece !== id);
+      r.signs = (r.signs || []).filter((g) => g.piece !== id || g.x != null); // jumpstart-3d: keep ones moved to their own spot
+      r.decor = (r.decor || []).filter((g) => g.piece !== id || g.x != null);
       for (const ch of r.pieces.filter((p) => p.parent === id)) {
         if ((ch.port || 0) === 0 && pc.parent) { ch.parent = pc.parent; ch.port = pc.port; }
         else { ch.parent = null; Object.assign(ch, keep.get(ch.id)); }
@@ -524,6 +607,14 @@ export function initMarble(app) {
     if (sg) s.append(signEditor(sg));
     const dc = ui.signSel && (run.decor || []).find((g) => g.id === ui.signSel);
     if (dc) s.append(decorEditor(dc));
+    // decorations: always here (beside the picked piece, or on the floor in front of the run)
+    const pickedId = ui.sel && lay.byId.has(ui.sel) ? ui.sel : null;
+    s.append(el("small", { class: "bk-ph" }, "Signs and crowd"),
+      el("div", { class: "mr-pal" },
+        el("button", { class: "mr-pc", id: "mr-deco-sign", title: "A sign on a post: words or a traced picture. Drag it anywhere.", onclick: () => addSign(pickedId) }, el("span", { class: "mr-ic" }, "🪧"), el("span", {}, "Sign")),
+        el("button", { class: "mr-pc", id: "mr-deco-stand", title: "Grandstand: seats for spare marbles to watch. Drag it anywhere.", onclick: () => addDecor(pickedId, "stand") }, el("span", { class: "mr-ic" }, "🏟"), el("span", {}, "Grandstand")),
+        el("button", { class: "mr-pc", id: "mr-deco-podium", title: "Winners' podium: the top three stand on it after a race. Drag it anywhere.", onclick: () => addDecor(pickedId, "podium") }, el("span", { class: "mr-ic" }, "🏆"), el("span", {}, "Podium"))),
+      el("p", { class: "hint", style: { padding: 0 } }, pickedId ? "They go beside the picked piece. Tap one to change it; drag it to move it." : "They go in front of the run. Tap one to change it; drag it to move it."));
     // what's wrong
     const probs = ui.lay.problems;
     if (probs.length) s.append(el("div", { class: "bk-warn", id: "mr-probs" }, ...probs.slice(0, 4).map((p) => el("div", {}, p.msg))));
@@ -534,10 +625,17 @@ export function initMarble(app) {
   }
 
   // ------------------------------------------------------------------ signs
+  // with no piece picked, a new sign / stand / podium goes on the floor in front of the run
+  function freeSpot(k) {
+    const b = runBox(), n = (ui.run.signs || []).length + (ui.run.decor || []).length;
+    if (b.isEmpty()) return { x: n * 60, y: -80, h: 0 };
+    return { x: b.min.x + 40 + ((n * 70) % Math.max(70, b.max.x - b.min.x)), y: b.min.y - 40 - k, h: 0 };
+  }
   function addSign(pid) {
     const id = uid("sg");
     const n = (ui.run.signs || []).filter((g) => g.piece === pid).length;
-    edit((r) => { r.signs = r.signs || []; r.signs.push({ id, piece: pid, side: n % 2 ? -1 : 1, at: 0.5, text: "My sign", size: 2, postH: 80, font: "sans" }); }, "add a sign");
+    const where = pid ? { piece: pid, side: n % 2 ? -1 : 1, at: 0.5 } : { piece: null, side: 1, ...freeSpot(10), h: Math.PI };   // in front of the run, facing you
+    edit((r) => { r.signs = r.signs || []; r.signs.push({ id, ...where, text: "My sign", size: 2, postH: 80, font: "sans" }); }, "add a sign");
     ui.signSel = id; ui.sel = null;
     renderSide(); show();
     setTimeout(() => { const t = document.getElementById("mr-signtext"); if (t) { t.focus(); t.select(); } }, 50);
@@ -548,10 +646,11 @@ export function initMarble(app) {
     const box = el("div", { class: "mr-box", id: "mr-sign" }, el("b", {}, "Sign"),
       el("textarea", { id: "mr-signtext", class: "mr-signtext", rows: 2, maxlength: 60, placeholder: "Words on the sign (up to 3 lines)", onchange: (e) => setSign(sg.id, (g) => { g.text = e.target.value.slice(0, 60); }, "sign words") }, sg.text || ""),
       row("Letters", seg("mr-signfont", [["sans", "Rounded"], ["serif", "Serif"], ["mono", "Mono"]], sg.font || "sans", (v) => setSign(sg.id, (g) => { g.font = v; }, "sign letters"))),
-      row("Size", seg("mr-signsize", [[1, "Small"], [2, "Medium"], [3, "Big"]], sg.size || 2, (v) => setSign(sg.id, (g) => { g.size = v; }, "sign size"))),
+      row("Size", seg("mr-signsize", [[1, "S"], [2, "M"], [3, "L"], [4, "XL"]], sg.size || 2, (v) => setSign(sg.id, (g) => { g.size = v; }, "sign size"))),
       row("Post", stepper("mr-signpost", Math.round((sg.postH || 80) / 10), 3, 25, (v) => setSign(sg.id, (g) => { g.postH = v * 10; }, "post height"), "0 mm")),
-      row("Side", seg("mr-signside", [[1, "Left"], [-1, "Right"]], (sg.side ?? 1) >= 0 ? 1 : -1, (v) => setSign(sg.id, (g) => { g.side = v; }, "sign side"))),
-      row("Along", seg("mr-signat", [[0.15, "Start"], [0.5, "Middle"], [0.85, "End"]], sg.at ?? 0.5, (v) => setSign(sg.id, (g) => { g.at = v; }, "sign place"))),
+      row(sg.x == null ? "Side" : "Faces", seg("mr-signside", sg.x == null ? [[1, "Left"], [-1, "Right"]] : [[1, "Front"], [-1, "Back"]], (sg.side ?? 1) >= 0 ? 1 : -1, (v) => setSign(sg.id, (g) => { g.side = v; }, "sign side"))),
+      sg.x == null ? row("Along", seg("mr-signat", [[0.15, "Start"], [0.5, "Middle"], [0.85, "End"]], sg.at ?? 0.5, (v) => setSign(sg.id, (g) => { g.at = v; }, "sign place"))) : "",
+      el("small", { class: "bk-ph" }, "Move"), placeRow(sg.id),
       row("Picture", el("div", { class: "mr-row" },
         el("label", { class: "btn", id: "mr-signpic", title: "Pick a picture: its dark shapes are traced and raised on the sign (simple, bold pictures work best)" }, sg.pic ? "Change…" : "Trace a picture…", el("input", { type: "file", accept: "image/*", style: { display: "none" }, onchange: (e) => { const f = e.target.files && e.target.files[0]; if (f) tracePicture(sg.id, f); } })),
         sg.pic ? el("button", { class: "btn", id: "mr-signnopic", onclick: () => setSign(sg.id, (g) => { delete g.pic; }, "sign picture off") }, "Take it off") : "")),
@@ -562,7 +661,8 @@ export function initMarble(app) {
   function addDecor(pid, kind) {
     const id = uid("dc");
     const n = (ui.run.decor || []).filter((g) => g.piece === pid).length + (ui.run.signs || []).filter((g) => g.piece === pid).length;
-    edit((r) => { r.decor = r.decor || []; r.decor.push(kind === "stand" ? { id, kind, piece: pid, side: n % 2 ? 1 : -1, at: 0.5, rows: 3, seats: 6, crowd: 2 } : { id, kind, piece: pid, side: n % 2 ? -1 : 1, at: 0.5 }); }, kind === "stand" ? "add a grandstand" : "add a podium");
+    const where = (sd) => (pid ? { piece: pid, side: sd, at: 0.5 } : { piece: null, side: 1, ...freeSpot(kind === "stand" ? 90 : 60), h: kind === "stand" ? Math.PI : 0 });   // a grandstand faces the run
+    edit((r) => { r.decor = r.decor || []; r.decor.push(kind === "stand" ? { id, kind, ...where(n % 2 ? 1 : -1), rows: 3, seats: 6, crowd: 2, text: "" } : { id, kind, ...where(n % 2 ? -1 : 1), size: 1 }); }, kind === "stand" ? "add a grandstand" : "add a podium");
     ui.signSel = id; ui.sel = null;
     renderSide(); show();
   }
@@ -575,10 +675,13 @@ export function initMarble(app) {
     if (stand) box.append(
       row("Rows", stepper("mr-rows-s", dc.rows || 3, 1, 4, (v) => setDecor(dc.id, (g) => { g.rows = v; }, "grandstand rows"))),
       row("Seats in a row", stepper("mr-seats", dc.seats || 6, 2, 12, (v) => setDecor(dc.id, (g) => { g.seats = v; }, "grandstand seats"))),
-      row("Crowd", seg("mr-crowd", [[0, "Empty"], [1, "Half"], [2, "Full"]], dc.crowd ?? 2, (v) => setDecor(dc.id, (g) => { g.crowd = v; }, "crowd"))));
+      row("Crowd", seg("mr-crowd", [[0, "Empty"], [1, "Half"], [2, "Full"]], dc.crowd ?? 2, (v) => setDecor(dc.id, (g) => { g.crowd = v; }, "crowd"))),
+      el("input", { type: "text", id: "mr-standtext", class: "mr-signtext", maxlength: 30, placeholder: "Words along the back (e.g. GO TEAM!)", value: dc.text || "", onchange: (e) => setDecor(dc.id, (g) => { g.text = e.target.value.slice(0, 30); }, "grandstand words") }));
+    else box.append(row("Size", seg("mr-psize", [[1, "Small"], [2, "Medium"], [3, "Big"]], dc.size || 1, (v) => setDecor(dc.id, (g) => { g.size = v; }, "podium size"))));
     box.append(
-      row("Side", seg("mr-dside", [[1, "Left"], [-1, "Right"]], (dc.side ?? 1) >= 0 ? 1 : -1, (v) => setDecor(dc.id, (g) => { g.side = v; }, "side"))),
-      row("Along", seg("mr-dat", [[0.15, "Start"], [0.5, "Middle"], [0.85, "End"]], dc.at ?? 0.5, (v) => setDecor(dc.id, (g) => { g.at = v; }, "place"))),
+      dc.x == null ? row("Side", seg("mr-dside", [[1, "Left"], [-1, "Right"]], (dc.side ?? 1) >= 0 ? 1 : -1, (v) => setDecor(dc.id, (g) => { g.side = v; }, "side"))) : "",
+      dc.x == null ? row("Along", seg("mr-dat", [[0.15, "Start"], [0.5, "Middle"], [0.85, "End"]], dc.at ?? 0.5, (v) => setDecor(dc.id, (g) => { g.at = v; }, "place"))) : "",
+      el("small", { class: "bk-ph" }, "Move"), placeRow(dc.id),
       el("button", { class: "btn danger", id: "mr-decordel", onclick: () => { edit((r) => { r.decor = r.decor.filter((g) => g.id !== dc.id); }, "remove"); ui.signSel = null; renderSide(); } }, stand ? "Remove grandstand" : "Remove podium"));
     return box;
   }
@@ -963,7 +1066,7 @@ export function initMarble(app) {
       for (const m of items) {
         const bytes = packMesh({ V: m.mesh.V, I: m.mesh.I }), id = contentId(bytes);
         if (!doc.assets[id]) doc.assets[id] = { kind: "mesh", name: m.name, data: toB64(bytes) };
-        const b = { id: uid("b"), name: nextName(doc, m.name), seq: nextSeq(doc), color: m.color, hole: false, hidden: false, m: IDENTITY.slice(), node: { t: "mesh", asset: id, keepPos: true, mods: [] }, folder: fid };
+        const b = { id: uid("b"), name: nextName(doc, m.name), seq: nextSeq(doc), color: m.color, hole: false, hidden: false, m: IDENTITY.slice(), node: { t: "mesh", asset: id, keepPos: true, mods: [] }, folder: fid, marble: true }; // jumpstart-3d: marks them as from the marble run (the lesson's Send check)
         doc.bodies.push(b); ids.push(b.id);
       }
     }, "Marble run: add to design");
@@ -986,5 +1089,7 @@ export function initMarble(app) {
     document.body.classList.remove("s3d-on");
     ui = null;
   }
-  return { open, close, get active() { return !!ui; }, _ui: () => ui, _play: () => play(), _setMode: (m) => setMode(m), _add: (t) => addPiece(t), _print: () => printParts(), _export: (f) => exportFile(f), _lib: { PIECES, pieceGeom, isWatertight, meshVolume, supportMeshes, dims, layout, createSim } };
+  // tutorials: start the next open with an empty run (or the example)
+  function prepare(kind) { store.doc.marbleRun = starterRun(kind); }
+  return { open, close, prepare, get active() { return !!ui; }, _ui: () => ui, _play: () => play(), _setMode: (m) => setMode(m), _add: (t) => addPiece(t), _print: () => printParts(), _export: (f) => exportFile(f), _lib: { PIECES, pieceGeom, isWatertight, meshVolume, supportMeshes, dims, layout, createSim } };
 }

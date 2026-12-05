@@ -68,13 +68,17 @@ export function layout(run, bed) {
   // signs stand on the floor beside their piece, facing out
   res.signs = [];
   for (const sg of run.signs || []) {
-    const it = byId.get(sg.piece); if (!it) continue;
-    const g = it.g, q = g.path ? g.path.at(g.path.L * (sg.at ?? 0.5)) : [0, 0, 1, 0];
-    const e = g.ext || [-dm.W / 2, dm.W / 2], side = (sg.side ?? 1) >= 0 ? 1 : -1;
-    const off = side > 0 ? e[1] + SIGN_GAP : e[0] - SIGN_GAP;
-    const pw = new THREE.Vector3(q[0] - q[3] * off, q[1] + q[2] * off, 0).applyMatrix4(it.M);
-    const h = Math.atan2(q[3], q[2]) + headingOf(it.M);
-    const base = new THREE.Matrix4().makeRotationZ(h).setPosition(pw.x, pw.y, 0);
+    const side = (sg.side ?? 1) >= 0 ? 1 : -1;
+    let base;
+    if (sg.x != null) base = new THREE.Matrix4().makeRotationZ(sg.h || 0).setPosition(sg.x, sg.y, 0);   // moved: stands where it was put
+    else {
+      const it = byId.get(sg.piece); if (!it) continue;
+      const g = it.g, q = g.path ? g.path.at(g.path.L * (sg.at ?? 0.5)) : [0, 0, 1, 0];
+      const e = g.ext || [-dm.W / 2, dm.W / 2];
+      const off = side > 0 ? e[1] + SIGN_GAP : e[0] - SIGN_GAP;
+      const pw = new THREE.Vector3(q[0] - q[3] * off, q[1] + q[2] * off, 0).applyMatrix4(it.M);
+      base = new THREE.Matrix4().makeRotationZ(Math.atan2(q[3], q[2]) + headingOf(it.M)).setPosition(pw.x, pw.y, 0);
+    }
     const S = side > 0 ? new THREE.Matrix4().set(-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1) : new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
     const plate = base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 3)).multiply(S).multiply(new THREE.Matrix4().makeTranslation(0, 0, -1.5));
     res.signs.push({ sign: sg, base, plate });
@@ -82,6 +86,7 @@ export function layout(run, bed) {
   // grandstands and podiums: beside their piece, the front toward the track
   res.decor = [];
   for (const d of run.decor || []) {
+    if (d.x != null) { res.decor.push({ d, M: new THREE.Matrix4().makeRotationZ(d.h || 0).setPosition(d.x, d.y, 0) }); continue; }
     const it = byId.get(d.piece); if (!it) continue;
     const g = it.g, q = g.path ? g.path.at(g.path.L * (d.at ?? 0.5)) : [0, 0, 1, 0];
     const e = g.ext || [-dm.W / 2, dm.W / 2], side = (d.side ?? 1) >= 0 ? 1 : -1;
