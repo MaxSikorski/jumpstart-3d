@@ -389,6 +389,7 @@ export function initProjects(app) {
       el("header", {}, el("h2", {}, "Your designs"), el("button", { class: "btn", id: "btn-sample", title: "Open an example design to explore (a copy you can change)", onclick: () => { close(); createNew(app.mode === "advanced" ? sampleAdvanced() : sampleBeginner()); } }, "Open a sample"), el("button", { class: "btn", id: "btn-tut-from-designs", title: "Step-by-step projects", onclick: () => { close(); app.tutorials && app.tutorials.open(); } }, "Tutorials"), el("button", { class: "btn", id: "btn-autosaves", title: "Copies kept while you work, for getting back lost changes", onclick: () => { close(); rec.openHistory(); } }, "Autosaves…"), el("button", { class: "xbtn", "aria-label": "Close", html: ICON.close, onclick: () => close() })),
       el("div", { class: "mbody" }, el("p", { class: "hint", style: { margin: "0 0 12px", color: "var(--ink-3)" } }, where),
         el("div", { class: "backup-row" }, // jumpstart-3d: backup
+          canShareBackup() ? el("button", { class: "btn", id: "btn-backup-share", title: "Share a backup of every design", onclick: () => backupAll(true) }, "Back up") : null,
           el("button", { class: "btn", id: "btn-backup", title: "Save every design in this browser into one file", onclick: () => backupAll() }, "Back up all designs…"),
           el("button", { class: "btn", id: "btn-restore", title: "Add the designs from a backup file; nothing here is deleted or overwritten", onclick: () => pick.click() }, "Restore from backup…"),
           el("button", { class: "btn", id: "btn-restore-folder", title: "Add the designs from the project files in a folder; nothing here is deleted or overwritten", onclick: () => folderPick.click() }, "Restore from a folder…")), grid));
@@ -400,6 +401,7 @@ export function initProjects(app) {
     remote.tabs(modal.querySelector(".mbody"), close); // jumpstart-3d: remote
     await saveNow();
     const fr = await mirror.row(); if (fr) grid.before(fr); // jumpstart-3d: copies in a folder
+    const nr = app.backupNudge && app.backupNudge.row(); if (nr) grid.before(nr); // jumpstart-3d: backup reminder
     const list = await listAll();
     grid.innerHTML = "";
     grid.append(el("div", { class: "newcards" },
@@ -797,8 +799,12 @@ export function initProjects(app) {
   // (IndexedDB) and settings are not part of it. "Restore from a folder…" adds the designs from the
   // project files in a folder through the same loop.
   const n = (k) => `${k} design${k === 1 ? "" : "s"}`;
-  async function backupAll() {
+  function canShareBackup() {
+    try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([""], "backup.json", { type: "application/json" })] })); } catch (e) { return false; }
+  }
+  async function backupAll(share = false) {
     const saved = await saveNow();
+    const started = Date.now();
     const designs = [];
     let bad = 0;
     for (const entry of await ps.list()) { // jumpstart-3d: designs storage
@@ -815,8 +821,17 @@ export function initProjects(app) {
     }
     if (!designs.length) { app.toast(bad ? `${n(bad)} could not be read` : "Nothing to back up yet", "err"); return; }
     const now = new Date();
-    if (!await offer(`jumpstart-3d-backup-${now.toLocaleDateString("en-CA")}.json`, JSON.stringify({ app: "jumpstart-3d", backup: 1, when: now.toISOString(), last: ls.get(LS_PREF + ".last"), designs }))) return;
+    const filename = `jumpstart-3d-backup-${now.toLocaleDateString("en-CA")}.json`;
+    const data = JSON.stringify({ app: "jumpstart-3d", backup: 1, when: now.toISOString(), last: ls.get(LS_PREF + ".last"), designs });
+    if (share) {
+      const file = new File([data], filename, { type: "application/json" });
+      let shared = false;
+      try { if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "JumpStart 3D backup" }); shared = true; } }
+      catch (e) { if (e && e.name === "AbortError") return; } // the person closed the share sheet
+      if (!shared && !await offer(filename, data)) return; // this browser would not share the real file: download it instead
+    } else if (!await offer(filename, data)) return;
     app.toast(`Backed up ${n(designs.length)}` + (bad ? `, ${n(bad)} could not be read` : ""), bad ? "err" : undefined);
+    if (!bad) window.dispatchEvent(new CustomEvent("js3d:backup-done", { detail: { at: started } })); // jumpstart-3d: backup reminder
   }
   async function restoreBackup(file) {
     let j;

@@ -66,6 +66,7 @@ import { initPerfPanel } from "./perfpanel.js"; // jumpstart-3d: perf panel
 // jumpstart-3d: insert supplier parts
 import { initInsertPart } from "./insertpart.js";
 import { initDropImport } from "./dropimport.js"; // jumpstart-3d: drop import
+import { initBackupNudge } from "./backupnudge.js"; // jumpstart-3d: single-file backup reminder
 import { initSimpleMode } from "./simplemode.js"; // jumpstart-3d: Simple | Original switch
 import { initGameStudio } from "./gamestudio.js";
 import { initChatBuilder } from "./chatbuilder.js";
@@ -428,6 +429,7 @@ app.voxel = initVoxel(app);
     app.refreshUI("version");
     app.tutorials.resumeIfAny();
     app.sharelink.offer(); // jumpstart-3d: share link. a design link that opened the page is offered now that the saved design is loaded
+    app.backupNudge = initBackupNudge(app); // jumpstart-3d: single-file backup reminder
   });
   load.hideSplash(); // jumpstart-3d: load. the workspace is built: let the mouse in
 }
