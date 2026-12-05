@@ -4,10 +4,11 @@
 // Gate jobs (the Chromium shards and golden exports) decide the run's colour. Advisory jobs (export judge, chat judge, fuzz; 2026-12-05) run with
 // continue-on-error, which makes needs.<job>.result "success" even when they fail, so their real conclusion is read from the run's job list (RUN_ID,
 // gh run view); they are listed in a section of their own and open the issue too. Lighthouse only reports. Firefox and WebKit moved to
-// cross-browser.yml, whose summary job runs this file with --cross-summary <dir> <expected reports>.
+// cross-browser.yml, whose summary job runs this file with --cross-summary <dir> <ledger.json>.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { classify, reportTests, validate } from "./known-failures.mjs";
 
 export const TITLE = "Nightly failures";
 const MAX_SPECS = 40;
@@ -101,42 +102,92 @@ function collectReports(dir, ids) {
 // The 24 Firefox/WebKit shard artifacts cross-browser.yml uploads (browser x build x 6 parts).
 export const CROSS_SHARDS = ["firefox", "webkit"].flatMap((b) => ["site", "single"].flatMap((build) => [1, 2, 3, 4, 5, 6].map((i) => `results-cross-${b}-${build}-${i}`)));
 
-// cross-browser.yml's summary: failing specs per project, and coverage that fails closed. Every expected shard must have a readable report with tests
-// in it, no setup error (a webServer failure writes valid JSON with "errors" and no tests) and no interrupted test. Anything else is not "no failures".
-// download-artifact puts a single matching artifact straight into dir: its failures are listed, but it covers no named shard.
-export function crossSummary(dir, expected = CROSS_SHARDS) {
+// The named shards determine coverage. A loose report can still show failures if download-artifact flattened it.
+export function crossSummary(dir, ledger = [], today = new Date().toISOString().slice(0, 10), expected = CROSS_SHARDS) {
   const names = existsSync(dir) ? readdirSync(dir).filter((n) => n.startsWith("results-cross-")).sort() : [];
-  const problems = [], byProject = {};
-  const take = (rep) => { for (const spec of failingSpecs(rep)) { const p = /\[([^\]]+)\]$/.exec(spec)?.[1] ?? "?"; (byProject[p] ??= []).push(spec.replace(/ \[[^\]]+\]$/, "")); } };
-  const results = (rep) => { const out = []; const walk = (suite) => { for (const sp of suite.specs ?? []) for (const t of sp.tests ?? []) out.push(t); for (const x of suite.suites ?? []) walk(x); }; for (const x of rep.suites ?? []) walk(x); return out; };
+  const problems = [], reports = [];
   let covered = 0;
   for (const name of expected) {
     if (!names.includes(name)) { problems.push(`${name}: missing`); continue; }
-    let rep;
-    try { rep = JSON.parse(readFileSync(join(dir, name, "pw-report.json"), "utf8")); } catch { problems.push(`${name}: unreadable`); continue; }
-    if (!rep || typeof rep !== "object") { problems.push(`${name}: unreadable`); continue; }
-    take(rep);
-    const tests = results(rep);
-    if (Array.isArray(rep.errors) && rep.errors.length) { problems.push(`${name}: setup error: ${String(rep.errors[0]?.message ?? rep.errors[0]).split("\n")[0].slice(0, 200)}`); continue; }
-    if (!tests.length) { problems.push(`${name}: no tests ran`); continue; }
-    if (tests.some((t) => (t.results ?? []).some((r) => r.status === "interrupted"))) { problems.push(`${name}: interrupted (not every test ran)`); continue; }
+    let report;
+    try { report = JSON.parse(readFileSync(join(dir, name, "pw-report.json"), "utf8")); }
+    catch { problems.push(`${name}: unreadable`); continue; }
+    let tests;
+    try { tests = reportTests(report); }
+    catch (error) { problems.push(`${name}: invalid report (${error.message})`); continue; }
+    reports.push(report);
+    if (report.errors?.length) {
+      const message = String(report.errors[0]?.message ?? report.errors[0]).split("\n")[0].slice(0, 200);
+      problems.push(`${name}: setup error: ${message}`);
+      continue;
+    }
+    if (tests.some((t) => t.results.some((r) => r.status === "interrupted"))) {
+      problems.push(`${name}: interrupted (not every test ran)`);
+      continue;
+    }
+    if (!tests.some((t) => t.results.some((r) => r.status !== "skipped"))) { problems.push(`${name}: no test ran`); continue; }
+    // the report must be this shard's: its config says the shard, and every test is in this browser and build (an artifact can be misnamed)
+    const slot = /^results-cross-(firefox|webkit)-(site|single)-(\d+)(?:-a\d+)?$/.exec(name);
+    if (slot) {
+      const sh = report.config?.shard, project = `${slot[2]}-${slot[1]}`;
+      if (!sh || sh.current !== Number(slot[3]) || sh.total !== 6) { problems.push(`${name}: not shard ${slot[3]}/6 (the report says ${sh ? `${sh.current}/${sh.total}` : "no shard"})`); continue; }
+      const other = tests.find((t) => t.project !== project);
+      if (other) { problems.push(`${name}: holds ${other.project} results, not ${project}`); continue; }
+    }
+    if (tests.some((t) => (!t.results.length && t.status !== "skipped") ||
+        (t.status === "skipped" && t.expectedStatus && t.expectedStatus !== "skipped"))) {
+      problems.push(`${name}: incomplete (not every scheduled test ran)`);
+      continue;
+    }
     covered++;
   }
   const extra = names.filter((n) => !expected.includes(n));
-  if (existsSync(join(dir, "pw-report.json"))) { try { take(JSON.parse(readFileSync(join(dir, "pw-report.json"), "utf8"))); } catch {} extra.push("(one report with no shard name)"); }
-  const ok = problems.length === 0;
+  if (existsSync(join(dir, "pw-report.json"))) {
+    try {
+      const report = JSON.parse(readFileSync(join(dir, "pw-report.json"), "utf8"));
+      reportTests(report);
+      reports.push(report);
+    } catch {}
+    extra.push("(one report with no shard name)");
+  }
+  const { errors, warnings } = validate(ledger, today);
+  const classified = classify(reports, errors.length ? [] : ledger, today);
+  const changed = classified.changed.filter((entry) => entry.reason !== "not-run");
+  const notRun = classified.changed.filter((entry) => entry.reason === "not-run");
   const lines = ["## Firefox and WebKit", ""];
-  lines.push(ok ? `${covered} of ${expected.length} shard reports read.` : `MISSING: ${expected.length - covered} of ${expected.length} shard reports are not usable, so their tests are not covered. Rerun the whole workflow, not single shards (reports expire after 3 days, and a rerun shard that fails before uploading leaves the old report):`, ...problems.map((p) => `- ${p}`), "");
+  if (problems.length) {
+    lines.push(`MISSING: ${expected.length - covered} of ${expected.length} shard reports are not usable, so their tests are not covered. Rerun the whole workflow, not single shards (reports expire after 3 days, and a rerun shard that fails before uploading leaves the old report):`, ...list(problems), "");
+  } else {
+    lines.push(`${covered} of ${expected.length} shard reports read.`, "");
+  }
   if (extra.length) lines.push(`Reports that are not one of the ${expected.length}: ${extra.join(", ")}`, "");
-  const projects = Object.keys(byProject).sort();
-  if (!projects.length) lines.push("No failing specs in the reports that were read.");
-  for (const p of projects) lines.push(`### ${p} (${byProject[p].length})`, ...list(byProject[p]), "");
+  if (errors.length) lines.push("### Invalid known-failures ledger", ...list(errors), "");
+  if (warnings.length) lines.push("### Known-failures ledger review", ...list(warnings), "");
+  lines.push(`**${classified.new.length} NEW / ${changed.length} CHANGED / ${classified.fixed.length} FIXED / ${classified.known.length} KNOWN**`, "");
+  const label = ({ file, title, project }) => `${file} › ${title.join(" › ")} [${project}]`;
+  const issue = (reason, signature) => signature ? `${reason}: ${signature}` : reason;
+  if (classified.new.length) lines.push("### NEW", ...list(classified.new.map((entry) => `${label(entry)} — ${issue(entry.reason, entry.signature)}`)), "");
+  if (changed.length) lines.push("### CHANGED", ...list(changed.map((entry) => `${label(entry)} — ${issue(entry.reason, entry.observedSignature)} (ledger: ${entry.signature})`)), "");
+  if (classified.fixed.length) lines.push("### FIXED: passed this time (many Firefox/WebKit failures are flaky; remove an entry after a few clean runs)", ...list(classified.fixed.map(label)), "");
+  if (notRun.length) lines.push("### Ledger tests that DID NOT RUN", ...list(notRun.map(label)), "");
+  // a known failure that no longer runs (renamed, removed, newly skipped) is red until its entry is taken out; a skip entry is expected not to run
+  const ok = !problems.length && !errors.length && !classified.new.length && !changed.length && !notRun.some((e) => e.mode !== "skip");
   return { ok, text: lines.join("\n") };
 }
 
 function main() {
   if (process.argv[2] === "--cross-summary") {
-    const { ok, text } = crossSummary(process.argv[3] || "reports");
+    const [, , , dir = "reports", ledgerFile = "test/known-failures.json", attempt] = process.argv;
+    let ledger;
+    try { ledger = JSON.parse(readFileSync(ledgerFile, "utf8")); }
+    catch (error) {
+      console.log(`Could not read the known-failures ledger at ${ledgerFile}: ${error.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    // with the run attempt, only this attempt's reports count (a partial rerun cannot reuse an older attempt's report: rerun the whole workflow)
+    const expected = /^\d+$/.test(attempt ?? "") ? CROSS_SHARDS.map((n) => `${n}-a${attempt}`) : CROSS_SHARDS;
+    const { ok, text } = crossSummary(dir, ledger, undefined, expected);
     console.log(text);
     if (!ok) process.exitCode = 1;
     return;
