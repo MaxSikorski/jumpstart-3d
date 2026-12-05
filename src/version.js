@@ -2,4 +2,4 @@
 // Change it here for each release (and in index.html's splash, which shows before the app loads).
 export const VERSION = "3.0.8.21";
 // jumpstart-3d: community build number, bumped by /ship.
-export const BUILD = 42;
+export const BUILD = 43;
