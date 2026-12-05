@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { fileURLToPath } from "node:url";
 import { cleanMarbleRun, RUN_LIMITS } from "../src/marbleguard.js";
 import { defaultRun } from "../src/marbleconfig.js";
 
@@ -55,4 +57,27 @@ test("saved runs reject excessive lane length before laying out sections", () =>
   assert.ok(cleanMarbleRun({ ...saved, lanes: 1, maxLen: 0 }));
   assert.equal(cleanMarbleRun(defaultRun())?.pieces.length, 7);
   assert.ok(cleanMarbleRun(saved) === null, "the dense run exceeds the work budget");
+});
+
+test("saved sign pictures cannot produce an open relief where a cutout touches the outline", async () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const { outputFiles } = await build({
+    stdin: { contents: 'export { isWatertight, signParts } from "./src/marbleparts.js";', resolveDir: root },
+    alias: {
+      three: root + "third_party/three/build/three.module.js",
+      "opentype.js": root + "third_party/opentype.js/dist/opentype.module.js",
+    },
+    bundle: true, format: "esm", write: false,
+  });
+  const { isWatertight, signParts } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
+  const outer = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const touching = [[0.25, 0.25], [0, 0.25], [0, 0.5], [0.25, 0.5]];
+  const inside = touching.map(([x, y]) => [x + 0.125, y]);
+  const run = clean({
+    pieces: [{ id: "m1", type: "straight" }],
+    signs: [inside, touching].map((hole, i) => ({ id: `s${i}`, piece: "m1", pic: { rings: [outer, hole] } })),
+  });
+  const [valid, invalid] = run.signs.map(signParts);
+  assert.ok(valid.relief && isWatertight(valid.relief), "a cutout with clearance keeps its relief");
+  assert.ok(isWatertight(invalid.plate), "the saved sign exports a watertight plate");
 });
