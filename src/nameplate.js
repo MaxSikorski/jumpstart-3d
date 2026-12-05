@@ -9,7 +9,7 @@ import { uid, el, fmt } from "./util.js";
 import { getUnit, withUnit } from "./units.js";
 import { textBounds, getFont } from "./textgeo.js";
 import { FONT_DATA, FONT_NAMES } from "./fonts.js";
-// the three classic fonts only: the extra ones (J.Siwek 2.8.1.1) come and go with a download, and getFont measures in the classic three
+// the three classic fonts only: the extra ones (the JumpStart original 2.8.1.1) come and go with a download, and getFont measures in the classic three
 const FONTS = Object.keys(FONT_DATA);
 
 const MAX_CHARS = 40;

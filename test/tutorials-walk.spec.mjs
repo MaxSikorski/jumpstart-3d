@@ -246,7 +246,7 @@ test("c4-top-bar: every button in the tour does something and the lesson stays a
   await next();
   await top("btn-keys", "cz-keys"); await expect(page.locator(".modal-back").first()).toBeVisible(); await page.keyboard.press("Escape");
   await expect(page.locator(".modal-back")).toHaveCount(0); // Escape itself must close it;
-  await page.click("#btn-about"); await expect(page.locator(".modal", { hasText: "Created by J.Siwek" })).toBeVisible(); await page.keyboard.press("Escape");
+  await page.click("#btn-about"); await expect(page.locator(".modal", { hasText: "Based on the JumpStart original" })).toBeVisible(); await page.keyboard.press("Escape");
   await expect(page.locator(".modal-back")).toHaveCount(0); // Escape itself must close it;
   await next();
   const full = page.locator("#btn-full");
@@ -317,11 +317,11 @@ test("c4-screen-looks: material, appearance, lighting, sketches and media switch
 });
 
 test("c4-sketch-constraints: a crooked box becomes a rectangular plate with two equal holes", async () => {
-  // quarantined: J.Siwek 3.0.6 Line tool puts itself down after one line; the walk still expects four lines in one go (backlog, PR #337)
+  // quarantined: the JumpStart original 3.0.6 Line tool puts itself down after one line; the walk still expects four lines in one go (backlog, PR #337)
   quarantine(test.info(), [test.info().project.name], "his one-line-at-a-time Line tool");
   await startLesson("c4-sketch-constraints", "advanced");
   await openSketchXY(); await next();
-  // J.Siwek 3.0.6: one line each time, the Line tool puts itself down after each line; pick Line again and start on the last corner (as the lesson now says)
+  // The JumpStart original 3.0.6: one line each time, the Line tool puts itself down after each line; pick Line again and start on the last corner (as the lesson now says)
   const loop = [[-20, -15], [22, -13], [19, 17], [-18, 14], [-20, -15]];
   for (let i = 0; i + 1 < loop.length; i++) {
     await page.click("#sk-line");
@@ -481,7 +481,7 @@ async function inFace(face, fn) {
     await page.evaluate((f) => window.__app.setFace(f, true), before);
   }
 }
-// A toolbar button as each face shows it. Original: J.Siwek's own button. Simple: his ribbon is hidden, so the button is on the Simple rail,
+// A toolbar button as each face shows it. Original: the JumpStart original's own button. Simple: its ribbon is hidden, so the button is on the Simple rail,
 // or else in More, opened first as a student does. With show, Show me must point at it first (in Simple: at More, then at the button inside it).
 // simple: the id Simple's button stands for, when Simple shows another button for the same thing (Colour lithophane serves the Print Sim's and the Workshop's).
 async function press(face, id, { show = false, simple = id } = {}) {

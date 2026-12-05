@@ -1,4 +1,4 @@
-// Upstream 2.3 regressions (J.Siwek's Architect and CAM Studio), shared by the site and single-file projects.
+// Upstream 2.3 regressions (the JumpStart original's Architect and CAM Studio), shared by the site and single-file projects.
 import { test, expect } from "@playwright/test";
 import { boot, watchErrors, loadDoc, waitIdle, bodies, newDoc, body, prim, quarantine } from "./helpers.mjs";
 
@@ -16,7 +16,7 @@ test.describe("the 2.3 features", () => {
   // the splash and About version text is checked for 2.5 in upstream25.spec.mjs
   test("About still lists what 2.3 added, with the credit kept", async () => {
     await page.click("#btn-about");
-    const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+    const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
     await expect(about).toContainText("New in version 2.3");
     await expect(about).toContainText("CAM Studio:");
     await expect(about).toContainText("Architect:");

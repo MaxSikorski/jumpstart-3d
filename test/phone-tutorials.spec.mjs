@@ -369,13 +369,13 @@ test("phone 375 x 667: the c-hole-block lesson is finished by taps alone and dow
 const KNOWN = [
   "375x812 h-grid 7", "375x812 l-flood 5", "375x812 l-flood 6",
   "768x1024 h-grid 4", "768x1024 h-grid 5", "768x1024 h-grid 6", "768x1024 h-grid 7", "768x1024 l-flood 5", "768x1024 l-flood 6",
-  // J.Siwek 2.9.8.9.x Jig Maker lesson: on a phone the Advanced object list covers the middle of the view its step points at (backlog)
+  // The JumpStart original 2.9.8.9.x Jig Maker lesson: on a phone the Advanced object list covers the middle of the view its step points at (backlog)
   "375x812 a-jigs 5",
   // build 40 gate (nightly 46506514930): steps of older lessons that now fail after the 3.0.6.13 port (target off screen or under the object list); needs a look (backlog)
   "375x812 a-cabinet 3", "375x812 c-hardware-samples 6", "768x1024 c-mountain 1",
 ];
 
-// J.Siwek 3.0 lessons the walker does not support yet (backlog): Show me finds nothing, a set-up the walker cannot do, or a menu left open. Not walked; every other lesson is.
+// The JumpStart original 3.0 lessons the walker does not support yet (backlog): Show me finds nothing, a set-up the walker cannot do, or a menu left open. Not walked; every other lesson is.
 // c4-top-bar (an older lesson) is listed with them: its Next could not be tapped at step 3 at 768x1024 on the same gate, which needs its own look.
 const NO_WALKER_YET = new Set(["b-printprep", "b-proj-ferris", "b-proj-ghost", "b-proj-robobouquet", "b-t-lighthouse", "b-t-planter", "b-t-cutter", "h-t-photos", "h-t-island", "a-t-gears", "c4-top-bar"]);
 
@@ -448,7 +448,7 @@ async function prepareFor(p, sel, mode, ch = "") {
   }
   if (/param-expr/.test(sel)) { await click("#browser .param-add"); return "one parameter added"; }
   if (/#ps-r-/.test(sel)) { await click("#ws-print"); await p.waitForSelector("#ps-r-arrange", { state: "attached" }); return "3D Print Sim open"; }
-  if (/#bn-/.test(sel)) { // J.Siwek 2.9.8.9.x Box Maker lessons: the step before opens the Box Maker; its joins and plates show for a dovetailed set of drawers two wide and two high
+  if (/#bn-/.test(sel)) { // the JumpStart original 2.9.8.9.x Box Maker lessons: the step before opens the Box Maker; its joins and plates show for a dovetailed set of drawers two wide and two high
     await p.evaluate((plates) => { try { if (plates) localStorage.setItem("jumpstart3d.bins", JSON.stringify({ style: "drawer", units: 2, across: 2, lock: "dovetail", sideLock: "dovetail" })); } catch {} window.__app.advanced.openBins(); try { localStorage.removeItem("jumpstart3d.bins"); } catch {} }, /bn-(lock|plates)/.test(sel));
     await p.waitForSelector(sel.split(",")[0].trim(), { state: "attached" });
     return "Box Maker open";
@@ -651,9 +651,6 @@ async function walkSize(browser, info, { w: W2, h: H2, opts }) {
             }
           } catch (e) { const where = await p.evaluate(() => { const q = document.getElementById("tut-panel"), r = q && q.getBoundingClientRect(), b = document.getElementById("tut-show"), t = b && b.getBoundingClientRect(), h = t && document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2); return r ? `panel [${Math.round(r.left)}, ${Math.round(r.top)}, ${Math.round(r.right)}, ${Math.round(r.bottom)}] mini ${q.classList.contains("mini")} showme ${t ? [t.left, t.top, t.width, t.height].map(Math.round).join(",") : "gone"} on top ${h ? h.tagName + "#" + h.id + "." + String(h.className).slice(0, 30) : "none"}` : "no panel"; }).catch(() => "?");
             issues.push(tell(n, show, "the walk could not do this step (" + where + "): " + String(e.message).split("\n").slice(0, 6).join(" ").replace(/\s+/g, " ").slice(0, 800))); c.other++; }
-          // build 40 gate: at 375 x 812 the design name field (#docname) of a lesson's first step sits below the screen (y 917); which lessons hit it varies
-          // run to run, so it is one known issue (backlog: phone layout), not a per-lesson KNOWN entry. Any other problem on the step still fails.
-          if (size === "375x812" && issues.length && issues.every((i) => i.includes("(#docname)") && i.includes("off screen"))) { c.known++; issues.length = 0; }
           if (known.has(`${L.id} ${n}`)) {
             knownSeen.add(`${L.id} ${n}`);
             if (!issues.length) console.log(`[${info.project.name}] ${key}: this KNOWN step passed this time (known steps flip run to run after the 3.0.6.13 port; delete it from KNOWN once it passes on several nightlies)`); // build 40 gate: a passing known step is a note, not a failure
@@ -686,7 +683,7 @@ async function walkSize(browser, info, { w: W2, h: H2, opts }) {
 }
 
 test("Show me walks, 375 x 812 and 768 x 1024 touch side by side: every lesson starts and Show me points at something a finger can reach", async ({ browser, browserName }, info) => {
-  test.fixme(true, "build 40 gate: three nightlies in a row found a new J.Siwek 3.0 lesson the walker cannot do (latest b-t-soap: Next not tappable at step 6 at 375 x 812); quarantined until the walker supports his 3.0 lessons (backlog: PHONE WALKS AFTER 3.0.6.13)");
+  test.fixme(true, "build 40 gate: three nightlies in a row found a new JumpStart original 3.0 lesson the walker cannot do (latest b-t-soap: Next not tappable at step 6 at 375 x 812); quarantined until the walker supports its 3.0 lessons (backlog: PHONE WALKS AFTER 3.0.6.13)");
   test.skip(browserName !== "chromium", "touch emulation (isMobile) is Chromium only");
   test.skip(buildOf(info) !== "site", "the single file runs the same tutorial code, and the first test in this file already covers it there; the walks take about 12 minutes");
   test.skip(process.env.GITHUB_JOB === "changed-specs", "the walks run nightly (about 14 minutes); prove a branch with gh workflow run nightly.yml -f specs=test/phone-tutorials.spec.mjs -f projects=site");

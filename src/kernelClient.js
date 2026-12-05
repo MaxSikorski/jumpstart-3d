@@ -77,7 +77,7 @@ export class KernelClient {
       this.markAssetChanges(new Set([id]));
     }
   }
-  // jumpstart-3d: Code CAD. forget a file nothing in the open design uses any more (the worker keeps an empty stand-in; an undo that needs it sends it again)
+  // jumpstart-3d: Code CAD. forget a file nothing in the open design uses any more (an undo that needs it sends it again)
   dropAsset(id) {
     if (!this.assets.delete(id)) return;
     for (const worker of [this.worker, this.slow.worker]) {
@@ -103,7 +103,7 @@ export class KernelClient {
   }
   // jumpstart-3d: Code CAD. builds one node in the design's own worker, outside the scene, and answers with its result (or a failure after ms)
   // jumpstart-3d: inspect probes are keyed "inspect:..."; a late answer after a timeout is dropped too (settleProbes)
-  isProbeKey(key) { return key.startsWith("inspect:"); }
+  isProbeKey(key) { return typeof key === "string" && key.startsWith("inspect:"); }
   probe(item, ms = 120000) {
     return new Promise((resolve) => {
       const timer = setTimeout(() => { this.probes.delete(item.key); this.queue.delete(item.key); if (item.key.startsWith("inspect:")) this.meshes.delete(item.key); resolve({ ok: false, error: "The geometry engine did not answer in time." }); }, ms);
@@ -204,7 +204,7 @@ export class KernelClient {
       try { L.worker.terminate(); } catch (e) {}
       L.worker = null; L.ready = false; L.inflight = null;
       const r = { id: it.id, key: it.key, ok: false, error: "This shape took too long and was stopped. Undo the last change, or make it lighter: fewer offset curved faces, or Clearance instead of Offset face (About → Slow bodies has tips)." };
-      this.bad.set(it.key, r); // jumpstart-3d: bad is a Map of the stalled results
+      if (!this.isProbeKey(it.key)) this.bad.set(it.key, r); // jumpstart-3d: bad is a Map of the stalled results
       this.meshes.set(it.key, r);
       this.perf && this.perf.done([r], "slow"); // jumpstart-3d: perf panel
       this.settleProbes([r]); // jumpstart-3d: Code CAD
@@ -358,7 +358,7 @@ export class KernelClient {
         this.onResults && this.onResults([r]);
         continue;
       }
-      if (this.disk && cacheBuilt(it) && !String(it.key).startsWith("feat:")) this.lookUp(it); // jumpstart-3d: skip redundant built mesh copies
+      if (this.disk && cacheBuilt(it) && !String(it.key).startsWith("feat:") && !this.isProbeKey(it.key)) this.lookUp(it); // jumpstart-3d: skip redundant built mesh copies and one-off probes
       else this.queue.set(it.key, it);
     }
     this.pump();
@@ -494,7 +494,7 @@ export class KernelClient {
       return { id: b.id, key: b.key, ok: false, error: "This shape stalled the geometry engine. Undo the last change or adjust its values.", limitMs: this.buildLimitMs, stage: this.lastBuildStage };
     });
     res.forEach((r) => {
-      this.bad.set(r.key, r);
+      if (!this.isProbeKey(r.key)) this.bad.set(r.key, r);
       this.meshes.set(r.key, r);
     });
     this.inflight = null;

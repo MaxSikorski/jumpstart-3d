@@ -1,6 +1,6 @@
 // Fasteners (Phase 3 step 1): JS3D.fastener makes a bolt, a nut, a threaded rod or a tap cutter as ordinary bodies built from the
 // app's own Thread feature. Volumes are checked in bands (the exact values are in test/golden.json).
-// Since J.Siwek 2.8.1.3 the dialog is his Fasteners parts library (fastenerCmd in advanced.js, ids fs-*) with our thread fit on top:
+// Since the JumpStart original 2.8.1.3 the dialog is its Fasteners parts library (fastenerCmd in advanced.js, ids fs-*) with our thread fit on top:
 // a print offset per part with the ISO caps, the hand, the turns guard, UNF sizes, a tap cutter, and the F8 spacing. The dialog tests
 // below drive that merged dialog; the bridge tests are unchanged.
 import { test, expect } from "@playwright/test";

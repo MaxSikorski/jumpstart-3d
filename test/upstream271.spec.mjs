@@ -1,4 +1,4 @@
-// Upstream 2.7.1 regressions (J.Siwek's CosForge cosplay designer from 2.6, the Form step from 2.7, the Modern Sci-Fi style from 2.7.1,
+// Upstream 2.7.1 regressions (the JumpStart original's CosForge cosplay designer from 2.6, the Form step from 2.7, the Modern Sci-Fi style from 2.7.1,
 // and the CAM Studio changes), shared by the site and single-file projects. His own tests (JumpStart-3D-v2.7.1-full-source/tests/cftest.cjs,
 // cf_form.cjs, rel_cf.cjs) are data only here. CosForge is a window of its own over the design: __app.cosforge._t() is its test handle.
 import { test, expect } from "@playwright/test";
@@ -57,12 +57,12 @@ test.describe("version 2.7.1", () => {
     const label = `Version ${VERSION} · community build ${BUILD}`;
     expect(await page.locator("#sp-ver").textContent()).toBe(label);
     await page.click("#btn-about");
-    const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+    const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
     await expect(about).toContainText(label);
     await expect(about).toContainText("New in version 2.7.1");
     await expect(about).toContainText("Modern Sci-Fi armor");
     await expect(about).toContainText("New in version 2.6");
-    await expect(about).toContainText("Created by J.Siwek");
+    await expect(about).toContainText("Based on the JumpStart original");
     await page.keyboard.press("Escape");
     await expect(about).toBeHidden();
   });

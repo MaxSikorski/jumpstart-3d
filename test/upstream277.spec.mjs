@@ -1,4 +1,4 @@
-// Upstream 2.7.7 (J.Siwek 2.7.4 to 2.7.7), shared by the site and single-file projects:
+// Upstream 2.7.7 (the JumpStart original 2.7.4 to 2.7.7), shared by the site and single-file projects:
 //  - Shell for any shape: the Auto method hollows a box, drain holes cut through the wall, several shapes shell at once from the dialog,
 //    the "Any shape" distance-field method hollows a torus
 //  - Beginner has Fillet and Shell buttons and lists a shape's fillets and shells under "Rounding and hollow"
@@ -35,7 +35,7 @@ test("the splash and About show version 3.0.6.13 with the notes for 2.7.7 to 2.7
   const label = `Version ${VERSION} · community build ${BUILD}`;
   expect(await page.locator("#sp-ver").textContent()).toBe(label);
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   await expect(about).toContainText(label);
   for (const t of ["New in version 2.7.7", "Shell for any shape", "New in version 2.7.5", "Chip Carving", "Roland MDX-50", "New in version 2.7.4", "Sketch line style", "New in version 2.7.3"]) await expect(about).toContainText(t);
   await page.keyboard.press("Escape");

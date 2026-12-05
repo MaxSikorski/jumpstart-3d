@@ -111,6 +111,19 @@ test("mirroring a thin full-detail mesh far from the origin preserves its thickn
   assert.ok(Math.abs(new Vector3().fromBufferAttribute(positions, 1).applyMatrix4(world).x + 10_000.0002) < 1e-9);
 });
 
+test("direct indexed display keeps the replacement bottom in body-local coordinates", () => {
+  meshDeps(packMesh({
+    V: Float32Array.of(0, 0, 0, 0.0002, 0, 0, 0, 1, 0, 0, 0, 1),
+    I: Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3),
+  }));
+  const mesh = directMeshBody({ t: "mesh", fullDetail: true, asset: "thin", k: 2, bottom: [10_000, 12, 3] });
+  assert.equal(mesh.indexed, true);
+  assert.ok(mesh.origin);
+  assert.ok(Math.abs((mesh.kbbox.min[0] + mesh.kbbox.max[0]) / 2 - 10_000) < 1e-9);
+  assert.equal((mesh.kbbox.min[1] + mesh.kbbox.max[1]) / 2, 12);
+  assert.equal(mesh.kbbox.min[2], 3);
+});
+
 test("ordinary Group refuses an oversized full-detail join before placing the inputs", async () => {
   await startManifold();
   const bytes = packMesh(makeFullDetailIndexed({ small: true }));

@@ -60,8 +60,8 @@ const readFolder = (page) => page.evaluate(async () => {
   const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("mirror", { create: true }), out = {};
   for await (const [name, h] of dir.entries()) {
     if (h.kind !== "file") continue;
-    // an entry listed here can be swapped away while the app is still writing its copies; skip it and let expect.poll look again
-    try { out[name] = await (await h.getFile()).text(); } catch (e) { if (e.name !== "NotFoundError") throw e; }
+    // an entry listed here can be swapped away (NotFoundError) or its file replaced under the handle (NotReadableError, seen on the CI runner) while the app is still writing its copies; skip it and let expect.poll look again
+    try { out[name] = await (await h.getFile()).text(); } catch (e) { if (e.name !== "NotFoundError" && e.name !== "NotReadableError") throw e; }
   }
   return out;
 });
@@ -209,7 +209,7 @@ test("a lapsed permission pauses the copies, saving still works, and Allow catch
   expect((await copyOf(page, nameOf(a))).bodies).toEqual(a.bodies);
   expect(await toasts(page, "Copies to “mirror” are paused")).toHaveLength(1);
   await page.click("#btn-folder-allow");
-  await expect.poll(async () => (await copyOf(page, nameOf(a))).bodies, { timeout: 20_000 }).toEqual(edited.bodies);
+  await expect.poll(async () => (await copyOf(page, nameOf(a)))?.bodies, { timeout: 20_000 }).toEqual(edited.bodies);
   await expect(status(page)).toHaveText(/^Copies of your designs are saved to “mirror”/);
   await expect(page.locator("#btn-folder-allow")).toHaveCount(0);
   expect(await toasts(page, "Copies to “mirror” are paused")).toHaveLength(1);

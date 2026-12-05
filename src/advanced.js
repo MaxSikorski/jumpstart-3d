@@ -23,7 +23,7 @@ import { cutOut, buildModel, shrink as photoShrink, colorAt as photoColorAt, PRE
 import { resolveSketch, sampleCurve, d2, polyArea, makeSplineCurve, pointInPoly } from "./regions.js";
 import { initViews3D } from "./views3d.js";
 import { recognize as recognizeStroke, resample as resampleStroke, smoothStroke, strokeLength } from "./strokefit.js";
-import { M4, arr, makePrimBody, frameOnFace, groupBodies, ungroupBody, deleteBodies, duplicateBodies, nextName, PRIM_DEFAULTS, transformBodies } from "./ops.js";
+import { M4, arr, makePrimBody, frameOnFace, groupBodies, ungroupBody, deleteBodies, duplicateBodies, nextName, PRIM_DEFAULTS, transformBodies, sketchOnBody } from "./ops.js"; // jumpstart-3d: Replace shares the sketch attachment check
 import { MATERIALS, matByKey, swatchCSS } from "./appearance.js";
 import { renderImage, QUALITY, LIGHT_COLORS, LIGHT_TYPES, BACKGROUNDS } from "./render.js";
 import { LIB, TEX_CATS, TEXTURE_DEFAULTS, textureThumb, texByKey, registerImageTexture, bytesToB64 } from "./texture.js";
@@ -47,6 +47,9 @@ import { initFasteners, MAX_TURNS, WARN_TURNS, tooMany } from "./fasteners.js"; 
 import { initHolePattern } from "./holepattern.js"; // jumpstart-3d: hole pattern
 import { initFillOpenings } from "./fillopenings.js"; // jumpstart-3d: fill openings
 import { fitShape, keepsRoundBounds } from "./shapefit.js"; // jumpstart-3d: make editable
+// jumpstart-3d: Replace
+import { REPLACE_MODELS, readReplacement, replacementAsset, replaceBodyNode } from "./replacebody.js";
+import { bottomCentre } from "./bodyplacement.js";
 import { initFaceBox } from "./facebox.js"; // jumpstart-3d: box on face
 import { initGears } from "./gears.js"; // jumpstart-3d: gears
 import { snapSwitch, fine, makeGizmo, axisAlong, ringDrag, turnFeedback, placePill } from "./rotationui.js"; // jumpstart-3d: rotation access
@@ -1398,7 +1401,12 @@ export function initAdvanced(app) {
   }
   function featureNode(st) {
     const base = { t: st.kind, sketch: st.sketchId, profiles: [...st.profiles.values()].map((p) => p.ref) };
-    if (st.kind === "extrude") Object.assign(base, { dist: st.dist, mode: st.mode, dist2: st.dist2 }, exprsOf(st, st.mode === "two" ? ["dist", "dist2"] : ["dist"])); // jumpstart-3d: parameters
+    if (st.kind === "extrude") {
+      Object.assign(base, { dist: st.dist, mode: st.mode, dist2: st.dist2 }, exprsOf(st, st.mode === "two" ? ["dist", "dist2"] : ["dist"])); // jumpstart-3d: parameters
+      // at an angle: a taper (sides lean in or out) and/or a tilt (the whole shape leans over)
+      if (Math.abs(st.taper || 0) > 1e-9) base.taper = st.taper;
+      if (Math.abs(st.tilt || 0) > 1e-9) { base.tilt = st.tilt; if (st.tiltDir) base.tiltDir = st.tiltDir; }
+    }
     else if (st.kind === "sweep") {
       Object.assign(base, { orient: st.orient, dist: st.sdist, taper: st.taper, twist: st.twist, chain: st.chain });
       // the path: sketch curves, or body edges (kept as fixed world-space segments)
@@ -1553,7 +1561,7 @@ export function initAdvanced(app) {
     const big = app.mode === "beginner"; // Beginner: starts pulled up 10 mm, with a big arrow (easier to see and grab)
     // a flat face clicked before Extrude (E): pushed or pulled straight away
     const preFace = !editing && kind === "extrude" && !opts.sketch && !opts.region ? takeSelFace() : null;
-    const st = { kind, profiles: new Map(), sketchId: null, dist: kind === "extrude" && !editing && !big ? 0 : 10, mode: "one", dist2: 5, op: "auto", angle: 360, axis: null, axisLine: null, pickAxis: false, path: null, pickPath: false, edges: [], fixedSegs: null, rail: null, railEdges: [], fixedRail: null, pickRail: false, railScale: true, orient: "perp", sdist: 1, taper: 0, twist: 0, chain: true, snap: false, around: null, aroundPick: false, aroundOff: 0, extent: "dist", toRef: null, pickTo: false, hoverPlane: null, hoverPlaneKey: "", editing };
+    const st = { kind, profiles: new Map(), sketchId: null, dist: kind === "extrude" && !editing && !big ? 0 : 10, mode: "one", dist2: 5, op: "auto", angle: 360, axis: null, axisLine: null, pickAxis: false, path: null, pickPath: false, edges: [], fixedSegs: null, rail: null, railEdges: [], fixedRail: null, pickRail: false, railScale: true, orient: "perp", sdist: 1, taper: 0, twist: 0, tilt: 0, tiltDir: 0, chain: true, snap: false, around: null, aroundPick: false, aroundOff: 0, extent: "dist", toRef: null, pickTo: false, hoverPlane: null, hoverPlaneKey: "", editing };
     // coming straight from a sketch: show it and pick its profile when there is only one
     if (!editing && opts.sketch) {
       st.tiltOk = true;
@@ -1609,7 +1617,7 @@ export function initAdvanced(app) {
     if (editing) {
       const b = findBody(store.doc, editing.body);
       const node = editing.mod ? b.node.mods.find((m) => m.id === editing.mod).tool : b.node;
-      Object.assign(st, { sketchId: node.sketch, dist: node.dist ?? 10, mode: node.mode || "one", dist2: node.dist2 ?? 5, angle: node.angle ?? 360, axis: node.axis || null, path: node.path || null, orient: node.orient || "perp", sdist: kind === "sweep" && node.dist != null ? node.dist : 1, taper: node.taper ?? 0, twist: node.twist ?? 0, chain: node.chain !== false, fixedSegs: kind === "sweep" && !node.path && node.edgeSegs ? node.edgeSegs : null, rail: node.rail || null, fixedRail: node.railEdgeSegs || null, railScale: node.railScale !== false, snap: !!node.snap, aroundOff: node.aroundOff ?? 0 }, exprsOf(node, ["dist", "dist2", "angle"])); // jumpstart-3d: parameters
+      Object.assign(st, { sketchId: node.sketch, dist: node.dist ?? 10, mode: node.mode || "one", dist2: node.dist2 ?? 5, angle: node.angle ?? 360, axis: node.axis || null, path: node.path || null, orient: node.orient || "perp", sdist: kind === "sweep" && node.dist != null ? node.dist : 1, taper: node.taper ?? 0, twist: node.twist ?? 0, tilt: node.tilt ?? 0, tiltDir: node.tiltDir ?? 0, chain: node.chain !== false, fixedSegs: kind === "sweep" && !node.path && node.edgeSegs ? node.edgeSegs : null, rail: node.rail || null, fixedRail: node.railEdgeSegs || null, railScale: node.railScale !== false, snap: !!node.snap, aroundOff: node.aroundOff ?? 0 }, exprsOf(node, ["dist", "dist2", "angle"])); // jumpstart-3d: parameters
       st.op = editing.mod ? b.node.mods.find((m) => m.id === editing.mod).op : "new";
       const sk = findSk(store.doc, st.sketchId);
       if (sk) {
@@ -1719,6 +1727,20 @@ export function initAdvanced(app) {
           body.append(row(dl, (def.distInput = app.numField({ value: st.dist, id: "ex-dist", step: 1, live: true, expr: exprOf(st, "dist"), onCommit: (v, t) => { st.dist = v; setExpr(st, "dist", t); const was = st.extent === "to"; st.extent = "dist"; st.toRef = null; refresh(was); } })), "ex-dist"));
           if (st.mode === "sym" && st.extent !== "to") body.append(el("div", { class: "hint", id: "ex-symhint", style: { padding: 0 } }, symHint()));
           if (st.mode === "two") body.append(row("Side 2", app.numField({ value: st.dist2, id: "ex-dist2", min: 0, step: 1, live: true, expr: exprOf(st, "dist2"), onCommit: (v, t) => { st.dist2 = v; setExpr(st, "dist2", t); refresh(false); } }), "ex-dist2")); // jumpstart-3d: parameters
+          // at an angle: taper the sides, or lean the whole extrusion over
+          if (kind === "extrude") {
+            // folded until opened (open by itself when the extrusion already has a taper or tilt), so the panel stays short
+            const ang = el("details", { class: "sh-more", id: "ex-angle", open: st.angleOpen || st.taper || st.tilt || undefined, ontoggle: () => { st.angleOpen = ang.open; } });
+            ang.append(el("summary", {}, "Angle"));
+            ang.append(row("Taper angle", app.numField({ value: st.taper || 0, id: "ex-taper", min: -60, max: 60, step: 1, angle: true, unit: "°", live: true, onCommit: (v) => { st.taper = Math.max(-60, Math.min(60, v)); refresh(false); } }), "ex-taper"));
+            ang.append(row("Tilt", app.numField({ value: st.tilt || 0, id: "ex-tilt", min: -75, max: 75, step: 5, angle: true, unit: "°", live: true, onCommit: (v) => { st.tilt = Math.max(-75, Math.min(75, v)); refresh(false); } }), "ex-tilt"));
+            // (always shown, so typing a tilt never rebuilds the panel under the cursor)
+            const dirs = [[0, "→ X"], [90, "↑ Y"], [180, "← −X"], [270, "↓ −Y"]];
+            ang.append(row("Lean toward", seg(dirs.map(([v, l]) => [String(v), l]), dirs.some(([v]) => v === st.tiltDir) ? String(st.tiltDir) : null, (v) => { st.tiltDir = +v; refresh(); }, "ex-tiltdir")));
+            ang.append(row("…or angle", app.numField({ value: st.tiltDir || 0, id: "ex-tiltdir-n", min: -360, max: 360, step: 15, angle: true, unit: "°", live: true, onCommit: (v) => { st.tiltDir = ((v % 360) + 360) % 360; refresh(false); } }), "ex-tiltdir-n"));
+            ang.append(el("div", { class: "hint", id: "ex-anglehint", style: { padding: 0 } }, "Taper leans the sides: positive narrows the shape as it goes (like a mold's draft), negative widens it. Tilt leans the whole extrusion over toward a direction of the sketch (X, Y), keeping its height. Both work with Symmetric and Two sides, and with Cut."));
+            body.append(ang);
+          }
         }
         if (!editing || editing.mod) {
           const ops = editing ? [["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]] : [["auto", "Automatic"], ["new", "New body"], ["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]];
@@ -2187,7 +2209,9 @@ export function initAdvanced(app) {
   // Like Fusion 360: Fillet or Chamfer type, several selection sets each with its own size,
   // constant / chord-length / variable radius, edges or whole faces, and tangent chain.
   function edgeCmd(kind, editing = null) {
-    const st = { kind, sets: [], active: 0, chain: true, editing };
+    // Smart (on unless turned off, remembered): every edge gets the biggest size that fits
+    let smartPref = true; try { smartPref = localStorage.getItem("jumpstart3d.smartround") !== "0"; } catch (e) {}
+    const st = { kind, sets: [], active: 0, chain: true, editing, smart: smartPref };
     const newSet = (value) => ({ items: [], keep: null, value, value2: value, rt: "const", ct: "equal", ang: 45, flip: false, pts: [], sel: -1 });
     if (editing) {
       const b = findBody(store.doc, editing.body);
@@ -2197,6 +2221,7 @@ export function initAdvanced(app) {
       st.sets = sets.map((x) => ({ items: [], keep: x.edges || [], value: x.r, value2: x.r2 ?? x.r, rt: x.rt || "const", ct: x.ct || "equal", ang: x.ang ?? 45, flip: !!x.flip, sel: -1,
         pts: (x.pts || []).map((q) => ({ w: new THREE.Vector3(...q.p).applyMatrix4(M), r: q.r, body: b.id })) }));
       st.chain = m.chain !== false;
+      st.smart = !!m.smart;
       Object.assign(st.sets[0], exprsOf(m, [kind === "fillet" ? "r" : "d"], ["r"])); // jumpstart-3d: parameters
       st.lockedBody = b.id;
     } else st.sets = [newSet(kind === "fillet" ? 2 : 1)];
@@ -2227,7 +2252,7 @@ export function initAdvanced(app) {
         const modOf = (sets) => {
           const fx = exprsOf(sets[0], ["r"], [isF() ? "r" : "d"]); // jumpstart-3d: parameters
           sets = sets.map(({ exprs, exprUnits, ...x }) => x);
-          const m = { t: st.kind, edges: sets[0].edges, chain: st.chain ? undefined : false, ...fx };
+          const m = { t: st.kind, edges: sets[0].edges, chain: st.chain ? undefined : false, ...fx, ...(st.smart ? { smart: true } : {}) };
           if (st.kind === "fillet") m.r = sets[0].r; else m.d = sets[0].r;
           if (sets.length > 1 || sets[0].rt || sets[0].ct) m.sets = sets;
           return m;
@@ -2272,6 +2297,16 @@ export function initAdvanced(app) {
         list.append(el("button", { class: "btn add-set", id: "ed-addset", title: "Add a selection set with its own size", onclick: () => { st.sets.push(newSet(cur().value)); st.active = st.sets.length - 1; refresh(); } }, "+ Add set"));
         body.append(list);
         // every edge of one shape at once (handy in Beginner: round a whole box)
+        // Smart: no edge makes the whole thing fail; each takes the biggest size that fits
+        body.append(el("label", { class: "check", title: "On: if an edge can't take this size, it gets the biggest size that fits (or stays sharp), and the others are still rounded. A note says which edges changed. Off: all edges must take the size, or nothing is made." }, el("input", { type: "checkbox", id: "ed-smart", checked: st.smart, onchange: (e) => { st.smart = e.target.checked; try { localStorage.setItem("jumpstart3d.smartround", st.smart ? "1" : "0"); } catch (er) {} refresh(false); } }), isF() ? "Smart fillet (fit every edge)" : "Smart chamfer (fit every edge)"));
+        // smart picking: edges like the one picked, or every outside / inside corner of the shape
+        if (!editing) {
+          body.append(el("div", { class: "subhead" }, "Smart pick"));
+          body.append(el("div", { class: "psbtns" },
+            el("button", { class: "btn", id: "ed-similar", title: "Add every edge of the shape like the last one picked: the same kind (straight, round, curved) and the same length", onclick: () => smartPick("similar") }, "Similar edges"),
+            el("button", { class: "btn", id: "ed-outer", title: "Add every outside corner of the shape (edges that stick out, like a box's)", onclick: () => smartPick("outer") }, "Outside corners"),
+            el("button", { class: "btn", id: "ed-inner", title: "Add every inside corner of the shape (edges in a corner, like where a wall meets the floor)", onclick: () => smartPick("inner") }, "Inside corners")));
+        }
         if (!editing) body.append(el("button", { class: "btn", id: "ed-all", title: "Pick every edge of the selected shape (or the shape of the edges already picked)", onclick: () => allEdges() }, isF() ? "Round all edges of the shape" : "Chamfer all edges of the shape"));
         const s = cur();
         if (isF()) {
@@ -2353,6 +2388,67 @@ export function initAdvanced(app) {
         },
       },
     };
+    // ---- smart picking (v3.0.7). An edge is an outside corner when the material is on the far side
+    // of both faces from each other: stepping from the edge onto one face moves against the other
+    // face's outward normal. Worked out from the shown mesh, so it works on any face shapes.
+    function edgeKind(base, ei) {
+      const d = base.data, V = d.vertices, T = d.triangles;
+      const inf = d.edgeInfo[ei]; if (!inf) return null;
+      const faces = [];
+      (d.faceEdges || []).forEach((list, fi) => { if (list && list.includes(ei)) faces.push(fi); });
+      if (faces.length !== 2) return null;
+      const m = inf.m, tan = Vec3n([inf.b[0] - inf.a[0], inf.b[1] - inf.a[1], inf.b[2] - inf.a[2]]);
+      const near = (fi) => {
+        const [s0, c] = d.faceGroups[fi]; let best = null, bd = Infinity;
+        for (let k = s0; k < s0 + c; k += 3) {
+          const i = T[k] * 3, j = T[k + 1] * 3, l = T[k + 2] * 3;
+          const cx = (V[i] + V[j] + V[l]) / 3, cy = (V[i + 1] + V[j + 1] + V[l + 1]) / 3, cz = (V[i + 2] + V[j + 2] + V[l + 2]) / 3;
+          const dd = (cx - m[0]) ** 2 + (cy - m[1]) ** 2 + (cz - m[2]) ** 2;
+          if (dd < bd) {
+            const ux = V[j] - V[i], uy = V[j + 1] - V[i + 1], uz = V[j + 2] - V[i + 2], wx = V[l] - V[i], wy = V[l + 1] - V[i + 1], wz = V[l + 2] - V[i + 2];
+            const n = Vec3n([uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx]);
+            if (!n) continue;
+            bd = dd; best = { c: [cx, cy, cz], n };
+          }
+        }
+        return best;
+      };
+      const A = near(faces[0]), B = near(faces[1]);
+      if (!A || !B) return null;
+      // onto face A, square to the edge
+      let into = [A.c[0] - m[0], A.c[1] - m[1], A.c[2] - m[2]];
+      if (tan) { const k = into[0] * tan[0] + into[1] * tan[1] + into[2] * tan[2]; into = [into[0] - k * tan[0], into[1] - k * tan[1], into[2] - k * tan[2]]; }
+      const dot = into[0] * B.n[0] + into[1] * B.n[1] + into[2] * B.n[2];
+      return Math.abs(dot) < 1e-9 ? null : dot < 0 ? "outer" : "inner";
+    }
+    function Vec3n(v) { const l = Math.hypot(v[0], v[1], v[2]); return l > 1e-12 ? [v[0] / l, v[1] / l, v[2] / l] : null; }
+    function edgeLen(base, ei) {
+      const pts = edgeWorldPts(base, ei); let L = 0;
+      for (let k = 1; k < pts.length; k++) L += pts[k].distanceTo(pts[k - 1]);
+      return L;
+    }
+    function smartPick(how) {
+      const usable = (b) => b && !b.hole && !b.locked && !b.hidden;
+      const s = cur();
+      const last = s.items[s.items.length - 1];
+      let id = (last && last.body) || st.lockedBody || app.sel.find((x) => usable(findBody(store.doc, x)));
+      if (!id) { const all = store.doc.bodies.filter(usable); if (all.length === 1) id = all[0].id; }
+      const base = id && baseOf(id);
+      if (!base) { app.toast("Click a shape first (or one of its edges), then use this button."); return; }
+      if (how === "similar" && !last) { app.toast("Pick one edge first: Similar edges adds every edge like it."); return; }
+      const d = base.data, ref = how === "similar" ? { t: d.edgeInfo[last.edge] && d.edgeInfo[last.edge].t, L: edgeLen(base, last.edge) } : null;
+      let added = 0;
+      d.edgeGroups.forEach(([, c], ei) => {
+        if (!(c > 0) || s.items.some((x) => x.body === id && x.edge === ei)) return;
+        if (st.sets.some((o) => o !== s && o.items.some((x) => x.body === id && x.edge === ei))) return;
+        let ok;
+        if (how === "similar") { const inf = d.edgeInfo[ei]; ok = inf && inf.t === ref.t && Math.abs(edgeLen(base, ei) - ref.L) <= Math.max(0.05, ref.L * 0.02); }
+        else ok = edgeKind(base, ei) === how;
+        if (ok) { s.items.push({ body: id, edge: ei, info: d.edgeInfo[ei], pts: edgeWorldPts(base, ei) }); added++; }
+      });
+      app.toast(added ? `Added ${added} edge${added === 1 ? "" : "s"}.` : how === "similar" ? "No other edges like that one." : `This shape has no ${how === "outer" ? "outside" : "inside"} corners to add.`);
+      refresh();
+    }
     function allEdges() {
       const usable = (b) => b && !b.hole && !b.locked && !b.hidden;
       const s = cur();
@@ -3593,6 +3689,7 @@ export function initAdvanced(app) {
     return new Promise((res) => {
       const inp = el("input", { type: "file", accept: fileAccept(accept), style: { display: "none" } });
       inp.onchange = () => { res(inp.files[0] || null); inp.remove(); };
+      inp.oncancel = () => { res(null); inp.remove(); }; // jumpstart-3d: release the Replace picker on cancel
       document.body.append(inp);
       inp.click();
     });
@@ -3618,7 +3715,7 @@ export function initAdvanced(app) {
     });
   }
   async function insertFile(kind = "any") {
-    const MODELS = ".stl,.obj,.3mf,.glb,.step,.stp,.zip,model/stl,model/obj,model/3mf,model/gltf-binary,application/sla,application/zip"; // jumpstart-3d: parts import
+    const MODELS = REPLACE_MODELS + ",.glb,.zip,model/gltf-binary,application/zip"; // jumpstart-3d: share the Replace file types
     const accept = kind === "svg" ? ".svg,image/svg+xml" : kind === "dxf" ? ".dxf" : kind === "svgdxf" ? ".svg,image/svg+xml,.dxf" : kind === "image" ? "image/png,image/jpeg,image/webp,image/gif,image/bmp" : kind === "model" ? MODELS : ".svg,.dxf,image/png,image/jpeg,image/webp,image/gif," + MODELS;
     const f = await pickFile(accept);
     if (!f) return;
@@ -3870,7 +3967,7 @@ export function initAdvanced(app) {
     });
     if (out) vp.fit(box);
   }
-  function importStlCmd(mesh, name, fileName, ntOrig, info = {}) {
+  function importStlCmd(mesh, name, fileName, ntOrig, info = {}, replacement = null) { // jumpstart-3d: reuse the import units dialog for Replace
     const b = meshBounds(mesh);
     const st = { unit: "mm" };
     const K = { mm: 1, cm: 10, in: 25.4 };
@@ -3883,10 +3980,16 @@ export function initAdvanced(app) {
     if (rep.dupes) fixes.push(`removed ${rep.dupes.toLocaleString()} duplicate triangle${rep.dupes > 1 ? "s" : ""}`);
     if (rep.degenerate) fixes.push(`removed ${rep.degenerate.toLocaleString()} squashed triangle${rep.degenerate > 1 ? "s" : ""}`);
     const def = {
-      title: "Import " + (info.format || "STL"),
+      title: (replacement ? "Replace from " : "Import ") + (info.format || "STL"), // jumpstart-3d: Replace
       valid: () => true,
       canOk: () => true,
-      ok() { closeCmd(false); addImported({ kind: "mesh", bytes: packMesh(mesh), name, k: K[st.unit], plate: true }); }, // jumpstart-3d: drop import. plate
+      // jumpstart-3d: Replace keeps the selection and returns the same units scale as Insert.
+      keepSelection: !!replacement,
+      onCancel: replacement ? () => replacement(null) : null,
+      ok() {
+        if (replacement) { closeCmd(true); replacement(K[st.unit]); }
+        else { closeCmd(false); addImported({ kind: "mesh", bytes: packMesh(mesh), name, k: K[st.unit], plate: true }); }
+      },
       hint: () => "Pick the units the file was made in, then OK.",
       build(body) {
         const nt = mesh.I.length / 3;
@@ -8578,6 +8681,12 @@ export function initAdvanced(app) {
     return { id: where + "-makers", label: "Makers", title: "Maker apps: Bin & Box Maker, Storage from Shape, Fasteners, Hinges, Gears, Puzzlefier, Layerscape, FlexiGen, Voxel Studio, Jump Brick Builder, Flower Studio, CosForge, Helmet Maker, Neon Sign Builder and Stained Glass", icon: "box",
       dropdown: list.map((it) => (where === "sim" ? it : { ...it, id: it.id.replace(/^sim-/, "mk-") })) };
   }
+  // jumpstart-3d: keep Marble Run Maker behind More.
+  function moreMakersItem(where) {
+    return { id: where + "-more-makers", label: "More", title: "More maker tools", icon: "marble", dropdown: [
+      { id: where + "-marble", label: "Marble Run Maker", title: "Marble Run Maker: snap together a marble run (1 to 6 lanes) from curves, hills, jumps, spirals, gates, switches and spinners, race up to six marbles down it, then print it with no supports, cut to fit your printer (opens in its own window)", icon: "marble", fn: () => app.openMarble() }
+    ] };
+  }
   // ---------------------------------------------------------------- Puzzlefier
   // Any object cut into a 3D puzzle: blocks, jigsaw columns, layers or wedges, with jigsaw knobs,
   // dovetails or pegs that lock the pieces together (with print clearance). Each piece is its own
@@ -9210,13 +9319,13 @@ export function initAdvanced(app) {
 
   // Cache both matches and rejections for the current design's built geometry.
   let shapeFits = new WeakMap();
+  // jumpstart-3d: Replace and Make editable share the surface styling checks.
+  const hasFacePaint = b => b.appearance?.faces?.length || Object.hasOwn(store.doc.printPaint?.faces ?? {}, b.id);
+  const hasPrintOverride = b => (store.doc.printPaint?.of?.[b.id] ?? 0) !== 0;
   const fitBlockers = [
     b => b.codeCad || b.sculpt || b.turned,
-    b => b.textures?.length || b.appearance?.faces?.length,
-    b => {
-      const paint = store.doc.printPaint;
-      return Object.hasOwn(paint?.faces ?? {}, b.id) || (paint?.of?.[b.id] ?? 0) !== 0;
-    },
+    b => b.textures?.length || hasFacePaint(b),
+    hasPrintOverride,
   ];
   store.on((kind) => {
     if (kind === "load") shapeFits = new WeakMap();
@@ -9300,6 +9409,97 @@ export function initAdvanced(app) {
     const names = new Intl.ListFormat("en").format(matches.map(({ fit }) => `a ${fit.kind}`));
     const shape = selected.length === 1 ? "shape" : "shapes";
     app.toast([`Made ${count} ${shape} editable as ${names}.`, other, kept].filter(Boolean).join(" "));
+  }
+
+  // jumpstart-3d: Replace stages the file and its geometry before the single undoable swap.
+  async function replaceBody(id, file) {
+    const revision = store.revision, mode = app.mode;
+    const printPaintOf = () => {
+      const paint = store.doc.printPaint;
+      return JSON.stringify([paint?.of?.[id] ?? 0, paint?.faces?.[id]]);
+    };
+    const printPaint = printPaintOf();
+    const bodySnapshot = ({ _key, ...body }) => JSON.stringify(body);
+    const check = (expectedBody) => {
+      // Group children live inside the group node and have no standalone body to replace.
+      const b = findBody(store.doc, id);
+      if (!b) throw new Error("This body was removed.");
+      if (b.locked) throw new Error("This body is locked. Unlock it to edit.");
+      const changed = expectedBody === undefined ? store.revision !== revision : bodySnapshot(b) !== expectedBody;
+      if (changed || app.mode !== mode || printPaintOf() !== printPaint) {
+        throw new Error(expectedBody === undefined ? "The design changed while opening the replacement. Try Replace again."
+          : "This body or its design changed after Replace. Use Replace again to change its file units.");
+      }
+      if (app.simLock || store.view !== store.doc || app.command || sketcher.active) throw new Error("Return to the finished design to edit this body.");
+      if (b.node.t === "group") throw new Error("This body is a group. Ungroup it first.");
+      const first = b.node.mods?.find(m => !(b.node.t === "step" && b.node.parts && m.t === "keeppiece" && m.src === "import"));
+      if (first) {
+        const label = timeline({ bodies: [b], sketches: [] }).find(item => item.mod && item.mod === first.id)?.label || first.t;
+        throw new Error(`Remove its features first. First feature: ${label}.`);
+      }
+      if (Object.keys(b.node.exprs || {}).length) throw new Error("Remove its size expressions before replacing this body.");
+      if (Object.keys(b.codeCad?.bindings || {}).length) throw new Error("Remove its parameter bindings before replacing this body.");
+      if (b.textures?.length || hasFacePaint(b)) throw new Error("Remove this body's face paint or textures before replacing it.");
+      if (hasPrintOverride(b)) throw new Error("Remove this body's print paint before replacing it.");
+      if (store.doc.sketches.some(sk => sketchOnBody(sk, id))) {
+        throw new Error("A later feature uses this body's faces or edges. Remove that feature before replacing it.");
+      }
+      return b;
+    };
+    try {
+      check();
+      const base = baseOf(id);
+      if (!base || base.standIn) throw new Error("This body needs to finish building before it can be replaced.");
+      const bottom = bottomCentre(base.data.kbbox || base.data.bbox);
+      if (!bottom.every(Number.isFinite)) throw new Error("Couldn't find the bottom of this body.");
+      file ??= await pickFile(REPLACE_MODELS);
+      if (!file) return;
+      if (importBusy()) throw new Error("Still opening the last file. Choose it again in a moment.");
+      return await holdImport(async () => {
+        check();
+        const { kind, bytes, mesh, info, ntOrig, parts } = await readReplacement(file);
+        const { hole } = check();
+        const closedMessage = `A hole needs a closed ${kind === "step" ? "solid" : "mesh"}. Repair the file before replacing this body.`;
+        if (hole && mesh && (info.report.open || info.report.nonManifold)) throw new Error(closedMessage);
+        const atOnce = !mesh || importsAtOnce(mesh, info);
+        const k = atOnce ? 1 : await new Promise(resolve => importStlCmd(mesh, null, file.name, ntOrig, info, resolve));
+        if (k === null) return;
+        check();
+        const packed = bytes || packMesh(mesh), data = toB64(packed);
+        const { asset, probeKey } = await replacementAsset(packed, data, store.doc.assets, app.kernel.assets);
+        check();
+        const node = { t: kind, asset, bottom, ...(k !== 1 ? { k } : {}), ...(kind === "step" ? { firstPart: true } : {}), mods: [] };
+        const key = `${probeKey}:${k}:${bottom.join(",")}`;
+        const staged = !app.kernel.hasAsset(asset);
+        let result, swapped, removedJoints;
+        try {
+          if (staged) app.kernel.addAsset(asset, kind, packed);
+          result = await app.kernel.probe({ id, key, node });
+          check();
+          if (!result.ok) throw new Error(result.error || "Couldn't build the replacement.");
+          if (hole && (!result.mesh.solidCount || result.mesh.hasNonSolidFaces)) throw new Error(closedMessage);
+          swapped = store.update(doc => {
+            doc.assets ||= {};
+            doc.assets[asset] ||= { kind, name: file.name, data };
+            removedJoints = replaceBodyNode(doc, findBody(doc, id), node);
+          }, "Replace body");
+        } finally {
+          if (staged && !store.doc.assets?.[asset]) app.kernel.dropAsset(asset);
+        }
+        const skipped = (parts ?? result.mesh.stepParts ?? 1) - 1;
+        if (skipped > 0) app.toast(`Used the first part and skipped ${skipped} other part${skipped === 1 ? "" : "s"}.`);
+        if (removedJoints) app.toast(`Removed ${removedJoints} motion joint${removedJoints === 1 ? "" : "s"}.`);
+        if (mesh && atOnce) {
+          let expectedBody = bodySnapshot(findBody(swapped, id));
+          const updateUnits = (update, label) => {
+            check(expectedBody);
+            const changed = store.update(update, label);
+            if (changed) expectedBody = bodySnapshot(findBody(changed, id));
+          };
+          showImportToast({ app, bodyId: id, fileName: file.name, mesh, ntOrig, info, replacement: true, updateUnits });
+        }
+      });
+    } catch (e) { app.toast(e.message || "Couldn't replace this body.", "err"); }
   }
 
   // ------------------------------------------------------------------ edit / delete features
@@ -9560,7 +9760,7 @@ export function initAdvanced(app) {
       group("Convert", "", [
         { id: "sim-meshstep", label: "Mesh to STEP", title: "Mesh to STEP Helper: turn an STL or 3MF mesh into an editable STEP solid, then open it here", icon: "import", fn: () => app.meshstep.open() },
       ]);
-      group("Makers", "", [makersItem("sim")]);
+      group("Makers", "", [makersItem("sim"), moreMakersItem("sim")]);
       group("MechLab", "", [
         { id: "sim-mechlab", label: "MechLab", title: "MechLab: learn how machines work. The six simple machines, moments, IMA, AMA and efficiency, gears, belts, chains and motion conversion: 27 live simulators, 50 tutorials from Easy to Expert with XP and trophies, a formula sheet, and a bench to build and run your own machine, then bring it into your design", icon: "gear", fn: () => app.mechlab.open() },
       ]);
@@ -9587,7 +9787,7 @@ export function initAdvanced(app) {
         { id: "ad-views3d", label: "Views to 3D", title: "Views to 3D: up to six pictures or drawings (front, back, sides, top, bottom) become editable sketches and a 3D object, sized to the dimensions you type", icon: "views3d", fn: () => views3d.open() },
         { id: "ad-revolve", label: "Revolve", title: "Revolve (Shift+R)", icon: "revolve", fn: () => extrudeCmd("revolve") },
         { id: "ad-sweep", label: "Sweep", title: "Sweep a profile along a path", icon: "sweep", fn: () => extrudeCmd("sweep") },
-        { id: "ad-pipe", label: "Pipe", title: "A round, square or triangular tube along a path", icon: "pipe", fn: () => pipeCmd() },
+        { id: "ad-pipe", label: "Pipe", title: "A tube along a path, in any of 12 shapes: round, square, rectangle, rounded square, oval, half round, triangle, pentagon, hexagon, octagon, star or cross (hollow if you like)", icon: "pipe", fn: () => pipeCmd() },
         { id: "ad-coil", label: "Coil", title: "Springs and spirals", icon: "coil", fn: () => coilCmd() },
         { id: "ad-loft", label: "Loft", title: "Blend between profiles on different planes (square to circle, to a point, along a centerline…)", icon: "loft", fn: () => loftCmd() },
         { id: "ad-rib", label: "Rib", title: "Reinforce: straight ribs or corner gussets standing on a flat face", icon: "rib", fn: () => ribCmd() },
@@ -9679,7 +9879,7 @@ export function initAdvanced(app) {
       { id: "ad-section", label: "Section Analysis", title: "Cut the view with a plane to look inside your design (the design doesn't change)", icon: "section", fn: () => sectionCmd() },
       { id: "ad-xray", label: "X-Ray", title: "X-Ray: walls in front of the view's center fade as the view moves, so you can see and edit what is inside (click through the faded walls). Click again to turn it off.", icon: "xray", fn: () => app.xray && app.xray.toggle() },
     ]);
-    group("Makers", "", [makersItem("ad")]);
+    group("Makers", "", [makersItem("ad"), moreMakersItem("ad")]);
     // far right: the parts library, then the workshop tools (each opens in its own window)
     group("Workshop", "", [
       { id: "ad-fastbtn", label: "Fasteners", title: "Parts library: bolts, screws, nuts, washers, heat-set inserts and pins (metric and inch), with optional modeled threads", icon: "thread", fn: () => fastenerCmd() },
@@ -10107,7 +10307,7 @@ export function initAdvanced(app) {
       const box = scene.bodyTightBox(b.id);
       const size = box ? box.getSize(new THREE.Vector3()) : null;
       const dl = el("dl", {},
-        el("dt", {}, "Type"), el("dd", { style: { fontFamily: "var(--f-ui)" } }, b.node.t === "prim" ? primName(b.node.kind) : b.node.t === "group" ? "Combined" : b.node.t === "extrude" ? "Extrusion" : b.node.t === "revolve" ? "Revolution" : b.node.t === "mesh" ? (b.turned ? "Turned part (mesh)" : /^Chip carving/.test(b.name) ? "Chip carving (mesh)" : b.sculpt ? "Sculpt (mesh)" : "Mesh") : b.node.t === "step" ? "STEP solid" : ({ sweep: "Sweep", pipe: "Pipe", coil: "Coil", loft: "Loft", mirror: "Mirror" }[b.node.t] || "Solid")),
+        el("dt", {}, "Type"), el("dd", { style: { fontFamily: "var(--f-ui)" } }, b.node.t === "prim" ? primName(b.node.kind) : b.node.t === "group" ? "Combined" : b.node.t === "extrude" ? "Extrusion" : b.node.t === "revolve" ? "Revolution" : b.node.t === "mesh" ? (b.turned ? "Turned part (mesh)" : b.node.keepPos && /^Chip carving/.test(b.name) ? "Chip carving (mesh)" : b.sculpt ? "Sculpt (mesh)" : "Mesh") : b.node.t === "step" ? "STEP solid" : ({ sweep: "Sweep", pipe: "Pipe", coil: "Coil", loft: "Loft", mirror: "Mirror" }[b.node.t] || "Solid")),
         el("dt", {}, "Size"), el("dd", {}, size ? `${showLen(size.x, 1)} × ${showLen(size.y, 1)} × ${showLen(size.z, 1)} ${getUnit()}` : "–"),
         el("dt", {}, "Volume"), el("dd", {}, v && v.data && v.data.volume != null ? fmt(v.data.volume / 1000, 3) + " cm³" : "–"),
         el("dt", {}, "Features"), el("dd", {}, String((b.node.mods || []).length)));
@@ -10121,6 +10321,7 @@ export function initAdvanced(app) {
       browser.append(el("div", { class: "props" }, el("div", { style: { display: "flex", gap: "6px", marginBottom: "8px" } }, name, color), dl,
         el("div", { style: { display: "flex", gap: "6px", marginTop: "8px", flexWrap: "wrap" } },
           el("button", { class: "btn", disabled: !!b.locked, onclick: () => editBody(b) }, "Edit"),
+          el("button", { class: "btn", id: "prop-replace", onclick: () => replaceBody(b.id) }, "Replace…"), // jumpstart-3d: Replace
           fit || checking ? el("button", { class: "btn", id: "prop-makeeditable", disabled: checking, title: fit ? fitLabel(fit) : null, onclick: () => makeEditable([b.id]) }, checking ? "Checking…" : "Make editable") : null, // jumpstart-3d: make editable
           el("button", { class: "btn", id: "prop-lock", onclick: () => toggleLock([b.id]) }, b.locked ? "Unlock" : "Lock"),
           el("button", { class: "btn danger", disabled: !!b.locked, onclick: () => deleteSelected() }, "Delete"))));
@@ -10567,10 +10768,11 @@ export function initAdvanced(app) {
     },
     showBuildErrors,
     paramRows, // jumpstart-3d: parameters
-    fastener: () => fastenerCmd(), addFastener: (spec) => fasteners.add(spec), // jumpstart-3d: fasteners (one dialog: J.Siwek's library)
+    fastener: () => fastenerCmd(), addFastener: (spec) => fasteners.add(spec), // jumpstart-3d: fasteners (one dialog: the JumpStart original's library)
     holePattern: () => holePattern.cmd(), addHolePattern: (spec) => holePattern.add(spec), addHoles: (spec) => holePattern.addAt(spec), // jumpstart-3d: hole pattern, JS3D.hole
     fillOpenings: () => fillOpen.cmd(), // jumpstart-3d: fill openings
     canFitBody, fitBody, previewFitBody, fitLabel, makeEditable, // jumpstart-3d: make editable
+    replaceBody, // jumpstart-3d: Replace
     faceBox: () => faceBox.cmd(), // jumpstart-3d: box on face
     rib: () => ribCmd(), keyhole: () => keyholeCmd(), jigs: () => jigCmd(), // jumpstart-3d: Simple mode's More reaches his Rib, Keyhole slot and Jig Maker
     gear: () => gears.cmd(), addGear: (spec) => gears.add(spec), // jumpstart-3d: gears

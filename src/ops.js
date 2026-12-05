@@ -71,6 +71,8 @@ function sketchesUsed(b) {
   JSON.stringify(b.node, (k, v) => { if (k === "sketch" && typeof v === "string") out.add(v); return v; });
   return out;
 }
+// jumpstart-3d: a sketch drawn on a face depends on that body's geometry.
+export const sketchOnBody = (sketch, id) => sketch.onBody === id;
 // Deleting bodies also deletes the sketches that belonged only to them (drawn on
 // their faces or used only by their features), so no stray lines are left behind.
 export function deleteBodies(ids, label = "Delete") {
@@ -89,7 +91,7 @@ export function deleteBodies(ids, label = "Delete") {
     for (const b of gone) for (const id of sketchesUsed(b)) usedByGone.add(id);
     for (const b of doc.bodies) for (const id of sketchesUsed(b)) usedByKept.add(id);
     const before = doc.sketches.length;
-    doc.sketches = doc.sketches.filter((sk) => usedByKept.has(sk.id) || !(usedByGone.has(sk.id) || ids.includes(sk.onBody)));
+    doc.sketches = doc.sketches.filter((sk) => usedByKept.has(sk.id) || !(usedByGone.has(sk.id) || ids.some(id => sketchOnBody(sk, id)))); // jumpstart-3d: shared face attachment check
     removed = before - doc.sketches.length;
   }, label);
   return removed;

@@ -1,5 +1,5 @@
 // Sketching in Simple Beginner (src/simpleadvanced.js, src/simplemode.js): while a sketch is open, the Simple rail swaps to the sketch tools.
-// Build 36 hid J.Siwek's ribbon, so a sketch had a palette but no Line, Rectangle, Circle or Finish button (build 37 showed his ribbon as a stopgap).
+// Build 36 hid the JumpStart original's ribbon, so a sketch had a palette but no Line, Rectangle, Circle or Finish button (build 37 showed its ribbon as a stopgap).
 import { test, expect } from "@playwright/test";
 import { boot, watchErrors } from "./helpers.mjs";
 
@@ -22,7 +22,7 @@ for (const layout of ["default", "clean"]) {
     await expect(page.locator("#ribbon")).toBeHidden();
     await expect(page.locator("#sr-sketch"), "Beginner's own tools step aside while sketching").toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll").toBe(true);
-    // On a phone J.Siwek's sketch palette covers the middle of the view, where this test draws: the phone checks the tools and Finish, the desktop draws.
+    // On a phone the JumpStart original's sketch palette covers the middle of the view, where this test draws: the phone checks the tools and Finish, the desktop draws.
     const phone = info.project.name === "mobile";
     if (!phone) {
       await settle(page);

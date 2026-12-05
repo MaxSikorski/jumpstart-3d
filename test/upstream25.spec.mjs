@@ -1,4 +1,4 @@
-// Upstream 2.4 and 2.5 regressions (J.Siwek's Architect changes: log walls, landscape, flood test, floor plans, house and
+// Upstream 2.4 and 2.5 regressions (the JumpStart original's Architect changes: log walls, landscape, flood test, floor plans, house and
 // landscape export, and the CAM Studio 4th axis), shared by the site and single-file projects.
 // The author's own scripts (JumpStart-3D-v2.5-full-source/tests/ar4..ar7, cam4) show how he drives the same features.
 import { test, expect } from "@playwright/test";
@@ -110,11 +110,11 @@ test.describe("versions 2.4 and 2.5", () => {
     const label = `Version ${VERSION} · community build ${BUILD}`;
     expect(await page.locator("#sp-ver").textContent()).toBe(label); // app.js rewrites #sp-ver at start-up; smoke.spec.mjs checks the same text in src/index.html
     await page.click("#btn-about");
-    const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+    const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
     await expect(about).toContainText(label);
     await expect(about).toContainText("New in version 2.5");
     await expect(about).toContainText("New in version 2.4");
-    await expect(about).toContainText("Created by J.Siwek");
+    await expect(about).toContainText("Based on the JumpStart original");
     await page.keyboard.press("Escape");
     await expect(about).toBeHidden();
   });

@@ -1,6 +1,6 @@
 // Joins, cuts and combines that involve an imported mesh run on Manifold (a small triangle-mesh geometry engine) instead of OpenCascade.
 // OpenCascade has to turn every triangle of a mesh into a CAD face first (seconds, and fragile where faces touch); Manifold works on the
-// triangles directly. This file is ours (not J.Siwek's); kernel.js calls it from a few marked places (the import and initMeshBool, the
+// triangles directly. This file is ours (not the JumpStart original's); kernel.js calls it from a few marked places (the import and initMeshBool, the
 // top of evalNode, buildBodies, clearCache).
 //
 // The idea: a "meshy" body is a boolean (a group of two or more children, or a node with a bool mod) with an imported mesh anywhere in
@@ -14,6 +14,7 @@
 import loadManifold from "../third_party/manifold-3d/index.js";
 import { boundsOf, determinant, fullMeshAssets, indexedAsset, indexedDisplay, isDirectMeshNode, isFullMesh, mirrorMatrix, MISSING_IMPORTED_ASSET, reverseWinding, scaleMatrix, unpackIndexed } from "./fullmesh.js";
 import { IS_IOS, IS_ANDROID, LOW_MEMORY } from "./util.js"; // the device budget, as in meshimport.js
+import { bottomCentreOffset } from "./bodyplacement.js";
 
 let M = null, loading = null, loadError = null;
 export const MANIFOLD_START_LIMIT_MS = 15000;
@@ -214,7 +215,7 @@ function fromAsset(node, m) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < nv * 3; i++) { const c = i % 3; P[i] = decimalOf(V[i]) * k; if (P[i] < lo[c]) lo[c] = P[i]; if (P[i] > hi[c]) hi[c] = P[i]; }
   if (!node.keepPos && nv) {
-    const d = [-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]];
+    const d = bottomCentreOffset({ min: lo, max: hi }, node.bottom);
     for (let i = 0; i < nv * 3; i++) P[i] += d[i % 3];
   }
   const triangles = I.slice();
@@ -240,7 +241,10 @@ export function directMeshBody(node) {
   const placement = assetPlacement(node);
   const asset = indexedAsset(D.assetBytes(placement.node));
   const k = placement.node.k || 1, { min, max } = asset.bbox;
-  const offset = placement.node.keepPos ? [0, 0, 0] : [-k * (min[0] + max[0]) / 2, -k * (min[1] + max[1]) / 2, -k * min[2]];
+  const offset = placement.node.keepPos ? [0, 0, 0] : bottomCentreOffset({
+    min: (k < 0 ? max : min).map(v => v * k),
+    max: (k < 0 ? min : max).map(v => v * k),
+  }, placement.node.bottom);
   const matrix = D.m4Mul(placement.matrix, scaleMatrix([k, k, k], offset));
   const det = determinant(matrix);
   // Keep the large translation outside the Float32 vertex buffer when it would eat

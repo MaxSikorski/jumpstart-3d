@@ -34,6 +34,10 @@ test.afterAll(async () => { await sender?.close(); });
 test.afterEach(() => { expect(senderErrors, "console or page errors on the sender's page").toEqual([]); });
 
 const fragmentOf = (link) => link.slice(link.indexOf("#") + 1);
+// Go to a page the way navigateKeepingStorage does, but when the runner lost the storage and the helper goes again, start from a blank page: the share link
+// is taken off the address bar by the first document, so going again to the same address with its fragment would only be a hash change in the old
+// document (which consumes the fragment and is then reloaded without it), never a fresh start.
+const visit = (page, url) => { let n = 0; return navigateKeepingStorage(page, async () => { if (n++) await page.goto("about:blank"); await page.goto(url); }); };
 const receiverUrl = (frag, query = "") => info0.project.use.baseURL + query + "#" + frag;
 const isSite = () => buildOf(info0) === "site";
 
@@ -272,6 +276,7 @@ const mine = () => {
 };
 
 test("existing work: Keep current design changes nothing; Open as new design adds one, keeps the old bytes and never reuses the sender's id", async ({ browser }) => {
+  test.setTimeout(240_000);
   const sourceDoc = fixture("advanced-wall-bracket");
   const s = await share(sourceDoc);
   const r = await receiver(browser);
@@ -289,7 +294,7 @@ test("existing work: Keep current design changes nothing; Open as new design add
     const stlBefore = await stlOf(page);
 
     // 1. Keep current design
-    await navigateKeepingStorage(page, () => page.goto(receiverUrl(s.frag, "?visit=1")));
+    await visit(page, receiverUrl(s.frag, "?visit=1"));
     await ready(page);
     await expect(page.locator("#share-offer")).toBeVisible();
     await page.click("#share-decline");
@@ -298,21 +303,21 @@ test("existing work: Keep current design changes nothing; Open as new design add
     expect((await storedDesigns(page)).map((d) => [d.id, withoutStamp(d.doc)])).toEqual(before.map((d) => [d.id, withoutStamp(d.doc)]));
     expect(await stlOf(page)).toBe(stlBefore);
     // Escape and the close button also decline
-    await navigateKeepingStorage(page, () => page.goto(receiverUrl(s.frag, "?visit=2")));
+    await visit(page, receiverUrl(s.frag, "?visit=2"));
     await ready(page);
     await expect(page.locator("#share-offer")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.locator("#share-offer")).toHaveCount(0);
     expect((await storedDesigns(page)).length).toBe(before.length);
     // a reload makes no copy: the fragment was taken off the address and kept nowhere
-    await navigateKeepingStorage(page, () => page.goto(info0.project.use.baseURL + "?visit=3"));
+    await visit(page, info0.project.use.baseURL + "?visit=3");
     await ready(page);
     expect(await noLinkPending(page), "the reload captured a link").toBe(true); // the offers above show the page does ask when it holds a link
     await expect(page.locator("#share-offer")).toHaveCount(0);
     expect((await storedDesigns(page)).length).toBe(before.length);
 
     // 2. Open as new design, with unsaved edits made just before: they are saved first, nothing is lost
-    await navigateKeepingStorage(page, () => page.goto(receiverUrl(s.frag, "?visit=4")));
+    await visit(page, receiverUrl(s.frag, "?visit=4"));
     await ready(page);
     await expect(page.locator("#share-offer")).toBeVisible();
     await page.evaluate(() => window.__store.update((d) => { d.name = "Mine, edited just now"; }, "Rename"));
@@ -330,7 +335,7 @@ test("existing work: Keep current design changes nothing; Open as new design add
     expect(await stlOf(page)).toBe(s.stl);
     await expect.poll(() => page.evaluate(() => localStorage.getItem("workplane.pref.v1.last")), "a built shared design is what a reload reopens").toBe(open.id);
     // and a reload now opens the new design without offering anything again
-    await navigateKeepingStorage(page, () => page.goto(info0.project.use.baseURL + "?visit=5"));
+    await visit(page, info0.project.use.baseURL + "?visit=5");
     await ready(page);
     expect((await openDoc(page)).id).toBe(open.id);
     expect(await noLinkPending(page), "the reload captured a link").toBe(true);
@@ -384,7 +389,7 @@ test("a shared design the engine rejects is not what a reload reopens", async ({
     await expect.poll(async () => (await storedDesigns(page)).some((d) => d.name === "Broken coil"), "it is saved like any design").toBe(true);
     // and a reload opens the design that was open before, not the rejected one
     expect(await page.evaluate(() => localStorage.getItem("workplane.pref.v1.last"))).toBe(a.id);
-    await navigateKeepingStorage(page, () => page.goto(info0.project.use.baseURL + "?visit=1"));
+    await visit(page, info0.project.use.baseURL + "?visit=1");
     await ready(page);
     expect((await openDoc(page)).id).toBe(a.id);
   } finally { await r.context.close(); }
@@ -509,7 +514,7 @@ test("the crash-recovery offer waits for the decision about the link", async ({ 
         open.onerror = () => rej(open.error);
       });
     }, { ...fixture("beginner-peg-block"), id: "t_recover_me", name: "Crashed work" });
-    await navigateKeepingStorage(page, () => page.goto(receiverUrl(s.frag, "?visit=1")));
+    await visit(page, receiverUrl(s.frag, "?visit=1"));
     await ready(page);
     await expect(page.locator("#share-offer")).toBeVisible();
     expect(await page.evaluate(() => new Promise((res) => { const o = indexedDB.open("jumpstart3d-recovery"); o.onsuccess = () => { const q = o.result.transaction("snaps").objectStore("snaps").count(); q.onsuccess = () => res(q.result); }; })), "the unsaved work is there to be offered").toBe(1);

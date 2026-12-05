@@ -1,6 +1,5 @@
 // Evidence labels for the printer list, and the saved "Printer plate" choice (our addition).
-// The printer rows themselves stay in printsim.js exactly as J.Siwek wrote them (so upstream edits to that table still
-// merge); printsim.js hands them to registerPrinters() right after the table, which adds the labels below to each row.
+// printsim.js hands the catalog from printers.js to registerPrinters(), which adds the labels below to each row.
 //
 // Evidence labels (bed sizes). A size is "vendor-verified" only when the maker's own page or guide gave this
 // build volume for exactly this model on the date shown. Everything else stays "unverified": the number is the

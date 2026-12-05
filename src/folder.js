@@ -62,6 +62,7 @@ export function initFolder({ ps, toast, fileSafe }) {
     fill();
     toast(`Copies of your designs will be saved to ${q()}.`);
     now();
+    return true;
   }
   async function allow() {
     try { await record.handle.requestPermission(MODE); } catch (e) {}
@@ -148,6 +149,8 @@ export function initFolder({ ps, toast, fileSafe }) {
   return {
     soon,
     now,
+    choose,
+    async info() { await loaded; return { supported, chosen: !!record, files: record ? record.files : null }; },
     async row() {
       await loaded;
       if (!supported) return null;

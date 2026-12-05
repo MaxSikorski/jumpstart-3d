@@ -375,14 +375,15 @@ test("building needs no network beyond the engine file the app already has", asy
   const note = (req) => urls.push(req.url());
   page.context().on("request", note);
   const single = info.project.name.startsWith("single");
-  if (single) await page.context().setOffline(true); // everything is inside the one file
+  const blockHttp = (route) => route.abort("internetdisconnected");
+  if (single) await page.route(/^https?:/, blockHttp); // the single file needs no HTTP(S) requests
   try {
     const r = await build({ code: await example(0) });
     expect(r.error).toBeUndefined();
     near(await volumeOf(r.id), L_BRACKET);
   } finally {
     page.context().off("request", note);
-    if (single) await page.context().setOffline(false);
+    if (single) await page.unroute(/^https?:/, blockHttp);
   }
   const origin = new URL(info.project.use.baseURL).origin;
   const outside = urls.filter((u) => !/^(blob:|data:)/.test(u) && !(single ? u.startsWith("file:") : u.startsWith(origin + "/")));

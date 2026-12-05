@@ -310,12 +310,12 @@ export class SceneSync {
     // imported models' files go to the geometry worker before anything that uses them
     // (sculpt data is only for Chisel; the kernel builds the sculpt's preview mesh)
     // jumpstart-3d: keep worker and view caches in step with a same-id asset replacement.
-    const replaced = new Set(), pending = [];
+    const replaced = new Set(), pending = new Map();
     for (const [id, a] of Object.entries(doc.assets || {})) {
       if (a.kind === "sculpt") continue;
       const held = this.kernel.assets.get(id);
       const payload = assetPayload(a);
-      if (payload.pending) pending.push(payload.pending);
+      if (payload.pending) pending.set(id, payload.pending);
       if (held?.payload === payload) continue;
       const same = held?.payload?.content && payload.content
         ? held.payload.content === payload.content
@@ -333,8 +333,8 @@ export class SceneSync {
     for (const [id, held] of this.kernel.assets) {
       if (held.payload && !Object.hasOwn(doc.assets || {}, id)) this.kernel.dropAsset(id);
     }
-    if (pending.length) {
-      const ready = this.assetHashes = Promise.all(pending);
+    if (pending.size) {
+      const ready = this.assetHashes = Promise.all(pending.values());
       ready.then(() => { if (this.assetHashes === ready && this.doc === doc) this.sync(doc); });
     } else this.assetHashes = null;
     if (replaced.size) this.kernel.clearAssetCaches(replaced);
@@ -345,15 +345,17 @@ export class SceneSync {
       try {
         resolved = resolveNode(b.node, doc);
         key = bodyKey(resolved, doc) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
-        const view = this.views.get(b.id);
-        if (view && replaced.size && [...nodeAssets(resolved)].some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
       } catch (e) {
         this.errors.set(b.id, "Couldn't read this body's sketch");
         continue;
       }
       b._key = key;
       keys.add(key);
-      if (!this.kernel.has(key)) want.push({ id: b.id, key, node: resolved });
+      const assets = replaced.size || pending.size ? [...nodeAssets(resolved)] : [];
+      const view = this.views.get(b.id);
+      if (view && assets.some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
+      // The hash callback resyncs the scene. Wait for the final cache key before building.
+      if (!this.kernel.has(key) && !assets.some((id) => pending.has(id))) want.push({ id: b.id, key, node: resolved });
     }
     this.kernel.prune(keys);
     this.kernel.request(want);
