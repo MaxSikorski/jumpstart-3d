@@ -7,10 +7,10 @@ Sikorski's additions and the combined work, is under the **GNU Affero General
 Public License v3.0 only** (AGPL-3.0-only). The full text is in
 [LICENSE](LICENSE).
 
-It is based on **JumpStart 3D by J.Siwek**, who publishes his code under the
-MIT License. His code stays MIT. His license text and copyright lines are kept
-in [LICENSES/MIT-jumpstart-3d-jsiwek.txt](LICENSES/MIT-jumpstart-3d-jsiwek.txt),
-and his credit stays in the app's About dialog.
+It is based on **the JumpStart original**, which is published under the
+MIT License. Its code stays MIT. Its license and copyright notice are kept
+in [LICENSES/MIT-jumpstart-3d-original.txt](LICENSES/MIT-jumpstart-3d-original.txt),
+and its credit stays in the app's About dialog.
 
 Builds up to and including 23 were released under the earlier terms (this
 repository's tooling and additions under MIT, and his app code under MIT). Those
@@ -25,8 +25,7 @@ recipes) are dedicated to the public domain under CC0 1.0; see
 
 ## Credit
 
-JumpStart 3D was created by **J.Siwek**. His own versions up to 1.93.8 said so
-in the About dialog; this community build keeps that line.
+This community build is based on **the JumpStart original**. Versions up to 1.93.8 included a credit in the About dialog; this community build keeps a credit there.
 
 The author's own places (the repository and the video date from 19 October
 2026):

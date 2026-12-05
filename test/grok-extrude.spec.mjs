@@ -91,7 +91,7 @@ test("Finish sketch, then Extrude on the ribbon: the only shape is picked, a cli
 });
 
 test("OK greyed out: the panel says why in one line (no shape picked, distance 0, no shape at all), and the line goes once OK works", async ({ page }) => {
-  // since J.Siwek's 3.0.4 one sketch with two drawn squares starts with both picked (and ours starts them 10 mm up, so OK works at once)
+  // since the JumpStart original's 3.0.4 one sketch with two drawn squares starts with both picked (and ours starts them 10 mm up, so OK works at once)
   await openDoc(page, newDoc("Grok extrude two", "advanced", { sketches: [squares([-20, 0, 20], [20, 0, 20])] }));
   await page.click("#ad-extrude");
   await expect.poll(() => panel(page)).toMatchObject({ command: "Extrude", picked: "2", okOff: false, why: "" });

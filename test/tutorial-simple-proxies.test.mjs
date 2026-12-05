@@ -10,7 +10,7 @@ const lookup = simple.slice(simple.indexOf('  function proxyFor(id) {'), simple.
 
 test('Simple discovers every detached Beginner menu tool and resolves tutorial targets', () => {
   const menuBlocks = [...beginner.matchAll(/dd\([^\n]+"(bb-dd-[^"]+)"[^\n]+\(\) => \{([\s\S]*?)\n    \}\);/g)];
-  assert.equal(menuBlocks.length, 4);
+  assert.equal(menuBlocks.length, 5);
   const originals = menuBlocks.flatMap(([, menu, body]) => [...body.matchAll(/"(bb-[\w-]+)", true\)/g)].map(([, id]) => ({ id, menu, getAttribute: () => id, textContent: id })));
   assert.ok(originals.some(b => b.id === 'bb-flowers') && originals.some(b => b.id === 'bb-expand'));
   const byId = new Map(originals.map(b => [b.id, b]));
@@ -25,9 +25,11 @@ test('Simple discovers every detached Beginner menu tool and resolves tutorial t
   const $ = id => byId.get(id);
   Function('document', 'TOOLS', 'other', 'proxy', discovery)(document, TOOLS, other, proxy);
   const proxyFor = Function('work', 'moreButton', 'shapeButton', '$', `${lookup}; return proxyFor;`)(work, moreButton, shapeButton, $);
-  for (const original of originals) assert.equal(proxyFor(original.id), moreButton, original.id);
+  assert.ok(originals.some((b) => b.id === 'bb-marble'));
+  for (const original of originals) assert.equal(proxyFor(original.id), original.id === 'bb-marble' ? null : moreButton, original.id);
+  assert.match(simple, /"simple-run-marble", "Marble Run Maker"/);
   // Repeated syncs must not create duplicates.
   Function('document', 'TOOLS', 'other', 'proxy', discovery)(document, TOOLS, other, proxy);
-  assert.equal(proxies.length, originals.length);
+  assert.equal(proxies.length, originals.length - 1);
   assert.equal(proxyFor('bb-nonexistent'), null);
 });

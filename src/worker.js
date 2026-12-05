@@ -1,7 +1,7 @@
 // Web Worker hosting the OpenCascade kernel.
 import opencascade from "replicad-opencascadejs";
 import { gunzip } from "./inflate.js";
-import { initKernel, buildBodies, exportMeshes, contactPairs, exportStep, clearCache, setAsset, errorText, fontsReady, puzzleInfo } from "./kernel.js";
+import { initKernel, buildBodies, exportMeshes, contactPairs, exportStep, clearCache, setAsset, dropAsset, errorText, fontsReady, puzzleInfo } from "./kernel.js";
 import { runCodeCad } from "./codecad-worker.js"; // jumpstart-3d: Code CAD
 import { startManifold, manifoldReady } from "./meshbool.js"; // jumpstart-3d: Manifold mesh booleans
 import { drawingViews } from "./kernel.js"; // jumpstart-3d: body drawing
@@ -94,7 +94,7 @@ self.onmessage = async (ev) => {
       const r = await runCodeCad(msg);
       self.postMessage({ type: "coded", req: msg.req, bytes: r.bytes }, [r.bytes]);
     } else if (msg.type === "dropasset") { // jumpstart-3d: Code CAD. frees the bytes of a file the design no longer has
-      setAsset(msg.id, "step", new Uint8Array(0));
+      dropAsset(msg.id);
     } else if (msg.type === "exportMesh") {
       // STL / 3MF: every body meshed again from its exact shape, finer than the view
       await ready;

@@ -1,4 +1,4 @@
-// Upstream 2.5.1 regressions (J.Siwek's CAM Studio update: Fanuc-style and Haas-style G-code, machines with a tool changer,
+// Upstream 2.5.1 regressions (the JumpStart original's CAM Studio update: Fanuc-style and Haas-style G-code, machines with a tool changer,
 // and toolpaths, G-code and the cutting simulation made in a Web Worker so the window never freezes), shared by the site and
 // single-file projects. His own test (JumpStart-3D-v2.5.1-full-source/tests/cam6.cjs) is data only here.
 import { test, expect } from "@playwright/test";
@@ -48,10 +48,10 @@ test.describe("version 2.5.1", () => {
     const label = `Version ${VERSION} · community build ${BUILD}`; // later releases keep the 2.5.1 notes; the version itself moves on
     expect(await page.locator("#sp-ver").textContent()).toBe(label);
     await page.click("#btn-about");
-    const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+    const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
     await expect(about).toContainText(label);
     await expect(about).toContainText("New in version 2.5.1");
-    await expect(about).toContainText("Created by J.Siwek");
+    await expect(about).toContainText("Based on the JumpStart original");
     await page.keyboard.press("Escape");
     await expect(about).toBeHidden();
   });

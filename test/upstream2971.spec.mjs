@@ -1,4 +1,4 @@
-// Upstream 2.9.7.1 (J.Siwek 2.9.4 to 2.9.7.1), shared by the site and single-file projects. One outcome test per headline feature:
+// Upstream 2.9.7.1 (the JumpStart original 2.9.4 to 2.9.7.1), shared by the site and single-file projects. One outcome test per headline feature:
 //  - About still lists his notes for 2.9.7.1 back to 2.9.4 (the version itself: the newest upstream spec)
 //  - 2.9.6 Beginner ribbon: Neon Sign and Box Maker in place of Chip Carve, Lathe and Stained Glass (all three still in Advanced);
 //    Neon Sign opens the builder and nothing leaves the machine
@@ -29,7 +29,7 @@ const steady = () => expect.poll(() => run(() => window.__app.vp.isMoving()), { 
 test("About still lists his notes for 2.9.7.1 back to 2.9.4", async () => {
   // the version and splash label are checked by the newest upstream spec (upstream298.spec.mjs)
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   for (const t of ["New in version 2.9.7.1", "Box Maker doors:", "New in version 2.9.7", "New in version 2.9.6", "New in version 2.9.5", "New in version 2.9.4", "Staging camera (C):", "New in version 2.9.3"]) await expect(about).toContainText(t);
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();

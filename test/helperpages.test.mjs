@@ -6,7 +6,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { HELPER_FILES, STAMP, helperLists, fillHelperSlots } from "../tools/helper-files.mjs";
 
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
-const site = read("docs/app.js"), single = read("dist/jumpstart-3d.html"), sw = read("docs/sw.js");
+const site = readdirSync(new URL("../docs/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => read("docs/" + f)).join("\n");
+const single = read("dist/jumpstart-3d.html"), sw = read("docs/sw.js");
 const slot = (name, source) => JSON.parse(source.match(new RegExp(`const ${name} = (\\[.*?\\]);`))[1]);
 const onDisk = readdirSync(new URL("../docs/helpers/", import.meta.url)).sort();
 
@@ -21,14 +22,26 @@ test("docs/sw.js lists each helper file in the slot of its mode, and nowhere els
     assert.equal(inPre, HELPER_FILES[f] === "precache", f);
     assert.equal(inUse, HELPER_FILES[f] === "on-use", f);
   }
-  assert.equal(precache.length + onUse.length, onDisk.length);
+  assert.equal([...precache, ...onUse].filter((f) => f.startsWith("helpers/")).length, onDisk.length);
+});
+
+test("Marble Run Maker is a first-open module on the site and is built into the single file", () => {
+  const files = readdirSync(new URL("../docs/", import.meta.url));
+  const marble = files.find((f) => /^marble-.*\.js$/.test(f));
+  assert.ok(marble);
+  assert.ok(slot("ON_USE", sw).includes(marble));
+  assert.ok(!slot("HELPERS", sw).includes(marble));
+  assert.ok(!read("docs/index.html").includes(marble));
+  assert.ok(!read("docs/app.js").includes("mr-send-go"));
+  assert.ok(read("docs/" + marble).includes("mr-send-go"));
+  assert.ok(single.includes("mr-send-go"));
 });
 
 test("every helper file carries the build stamp the app checks, the same id in each", () => {
   const ids = new Set(onDisk.map((f) => read("docs/helpers/" + f).match(new RegExp("^" + STAMP + "([0-9a-f]{10})\\n"))?.[1]));
   assert.equal(ids.size, 1);
   assert.ok(!ids.has(undefined));
-  assert.ok(site.includes(`"${[...ids][0]}"`), "docs/app.js is built with the same id");
+  assert.ok(site.includes(`"${[...ids][0]}"`), "the site bundles are built with the same id");
 });
 
 for (const f of onDisk) {

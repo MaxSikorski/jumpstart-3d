@@ -32,7 +32,7 @@ node build.mjs
 
 The Python scripts use only the standard library and expect to sit in `tools/` next to `src/`. `make_meshstep.py` also writes a stand-alone `mesh-to-step-helper.html` at the repository root; it is ignored by git.
 
-## The Floor Planner and the extra fonts (J.Siwek 2.8.1.2 and 2.8.1.1)
+## The Floor Planner and the extra fonts (the JumpStart original 2.8.1.2 and 2.8.1.1)
 
 - `src/floorplan.html` is made by `tools/make_floorplan.py` from `tools/floorplanner-source.html` (the Blueprint Floorplanner),
   `tools/fp_tutorials.js` and `tools/fp_addons.js`, with `third_party/three-r128/three.min.js` built in (the source's cdnjs
@@ -47,7 +47,7 @@ The Python scripts use only the standard library and expect to sit in `tools/` n
   (not in this repository); the TTFs it used are in `src/fontsub/more/`, their credits in `src/fontsub/more/credits.json` and
   `LICENSES/fonts-more.txt`. We take his `fonts_more.js` as it is.
 
-## The Neon Sign Builder (J.Siwek 2.9.1 to 2.9.3)
+## The Neon Sign Builder (the JumpStart original 2.9.1 to 2.9.3)
 
 - `src/neon.html` is made by `tools/make_neon.py` from `tools/neon-source.html` and `tools/neon_geo.js`. His script inlined three.js;
   ours writes the `<script>/*js3d:three*/</script>` placeholder instead (the same orbit build, `src/helper-three.html`, goes in when the

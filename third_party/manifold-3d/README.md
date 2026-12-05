@@ -15,7 +15,7 @@ The mesh-boolean engine JumpStart 3D uses for a Join, Cut or Combine that involv
 
 `manifold.wasm` is 541,470 bytes; `wasm.js` is about 274 KB. The wasm also contains Clipper2 (Angus Johnson, Boost Software License 1.0; see `LICENSES/BSL-1.0-clipper2.txt`); its hull code derives from Antti Kuukka's public-domain QuickHull.
 
-The old stand-in that J.Siwek's source carried here (`index.js` that threw "no manifold") is replaced. replicad only imports Manifold's types, so nothing else uses it.
+The old stand-in that the JumpStart original's source carried here (`index.js` that threw "no manifold") is replaced. replicad only imports Manifold's types, so nothing else uses it.
 
 ## Regenerate / check
 

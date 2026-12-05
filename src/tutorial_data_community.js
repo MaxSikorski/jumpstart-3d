@@ -1052,7 +1052,7 @@ export const COMMUNITY_TUTORIALS = [
       saveStep(), exportStep(),
     ],
   },
-  // Batch 5 (plan: tutorials cover every toolbar button): the laser cut file, and the 3D Print Sim's own toolbar (J.Siwek 2.9.8.x).
+  // Batch 5 (plan: tutorials cover every toolbar button): the laser cut file, and the 3D Print Sim's own toolbar (the JumpStart original 2.9.8.x).
   {
     id: "c5-laser-tag", mode: "beginner", level: "Easy", minutes: "4-6", item: "Laser Tag",
     title: "A flat tag for a laser cutter",
@@ -1147,7 +1147,7 @@ export const COMMUNITY_TUTORIALS = [
       saveStep(), exportStep(),
     ],
   },
-  // Batch 5: J.Siwek's makers that open in their own window (2.9.8.x): Layerscape's puzzle maker in Beginner, and where the others live in Advanced.
+  // Batch 5: the JumpStart original's makers that open in their own window (2.9.8.x): Layerscape's puzzle maker in Beginner, and where the others live in Advanced.
   {
     id: "c5-slot-puzzle", mode: "beginner", level: "Easy", minutes: "6-8", item: "Slot Puzzle",
     title: "Turn a ball into a slot-together puzzle",

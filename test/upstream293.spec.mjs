@@ -1,4 +1,4 @@
-// Upstream 2.9.3 (J.Siwek 2.8.1.4 to 2.9.3), shared by the site and single-file projects. One outcome test per headline feature:
+// Upstream 2.9.3 (the JumpStart original 2.8.1.4 to 2.9.3), shared by the site and single-file projects. One outcome test per headline feature:
 //  - the splash and About show 2.9.3 with his notes for 2.9.3 back to 2.8.1.4
 //  - Neon Sign Builder (Simulate → Signs): its page loads only when first opened (site: one fetch of helpers/neon.html, nothing at start;
 //    single file: inline), runs on the shared three.js, and nothing leaves the machine
@@ -31,9 +31,9 @@ const steady = () => expect.poll(() => run(() => window.__app.vp.isMoving()), { 
 test("About still lists his notes for 2.9.3 back to 2.8.1.4", async () => {
   // the version and splash label are checked by the newest upstream spec (upstream2971.spec.mjs)
   await page.click("#btn-about");
-  const about = page.locator(".modal", { hasText: "Created by J.Siwek" });
+  const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   for (const t of ["New in version 2.9.3", "Neon Sign Builder projects", "New in version 2.9.2", "New in version 2.9.1", "New in version 2.9.0", "New in version 2.8.2.4", "New in version 2.8.2.0", "New in version 2.8.1.4"]) await expect(about).toContainText(t);
-  await expect(about.locator("#ab-site")).toHaveText("J.Siwek's site"); // his "Visit classyapps.org" button is ours as a second link
+  await expect(about.locator("#ab-site")).toHaveText("The JumpStart original's site"); // its "Visit classyapps.org" button is ours as a second link
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();
 });

@@ -9,13 +9,13 @@ export const HELPER_FILES = {
   "flexigen.html": "precache",
   "meshstep.html": "precache",
   "helper-three.html": "precache",
-  "fonts_more.js": "precache", // J.Siwek's 42 extra Text fonts (1.9 MB): saved quietly after the engine is ready (Max, 2026-10-30); src/morefonts.js parses the text
+  "fonts_more.js": "precache", // the JumpStart original's 42 extra Text fonts (1.9 MB): saved quietly after the engine is ready (Max, 2026-10-30); src/morefonts.js parses the text
   "floorplan.html": "on-use", // the Floor Planner page (1 MB), when Architect opens it
-  "layerscape.html": "on-use", // J.Siwek's Layerscape (430 KB, 129 KB gzipped), when its button opens it (Max, 2026-11-13: include his release on our GitHub static page)
-  "pose_model.txt": "on-use", // J.Siwek's MoveNet pose model (6.4 MB, 4.6 MB gzipped), the first time motion capture starts (Chisel Puppet, Game Studio)
+  "layerscape.html": "on-use", // the JumpStart original's Layerscape (430 KB, 129 KB gzipped), when its button opens it (Max, 2026-11-13: include its release on our GitHub static page)
+  "pose_model.txt": "on-use", // the JumpStart original's MoveNet pose model (6.4 MB, 4.6 MB gzipped), the first time motion capture starts (Chisel Puppet, Game Studio)
   "tfjs_esm.txt": "on-use", // TensorFlow.js (1.3 MB) that runs the pose model, loaded with it
   "gameplayer.bundle.txt": "on-use", // Game Studio's player (790 KB), the first time a game is exported
-  "neon.html": "on-use", // J.Siwek's Neon Sign Builder (120 KB, plus the shared helper-three.html), when Simulate → Signs opens it (Max, 2026-11-05)
+  "neon.html": "on-use", // the JumpStart original's Neon Sign Builder (120 KB, plus the shared helper-three.html), when Simulate → Signs opens it (Max, 2026-11-05)
 };
 
 export const STAMP = "js3d-build:";
