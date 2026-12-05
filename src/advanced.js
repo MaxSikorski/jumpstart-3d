@@ -97,7 +97,7 @@ export function initAdvanced(app) {
     if (c) return c;
     const b = findBody(store.doc, bodyId);
     if (!b) return null;
-    const key = bodyKey(resolveNode(b.node, store.doc)) + (app.kernel.quality > 1 ? "@q" + app.kernel.quality : ""); // jumpstart-3d: the scene caches finer meshes under @q<n>
+    const key = bodyKey(resolveNode(b.node, store.doc), store.doc) + (app.kernel.quality > 1 ? "@q" + app.kernel.quality : ""); // jumpstart-3d: the scene caches finer meshes under @q<n>
     let r = app.kernel.get(key);
     // (the engine may have let go of a mesh the view still shows)
     let shown = false;
@@ -679,7 +679,10 @@ export function initAdvanced(app) {
     for (const b of doc.bodies) if (scene.errors.has(b.id) && (!store.preview || store.preview === doc)) {
       const committed = findBody(store.doc, b.id);
       // only failures this command introduced
-      if (store.preview && committed && bodyKey(resolveNode(committed.node, store.doc)) === b._key) continue;
+      if (store.preview && committed) {
+        const quality = app.kernel.quality > 1 ? "@q" + app.kernel.quality : "";
+        if (bodyKey(resolveNode(committed.node, store.doc), store.doc) + quality === b._key) continue;
+      }
       if (b._key && !app.kernel.get(b._key)) continue; // still building
       msgs.push(scene.errors.get(b.id));
     }
@@ -7555,7 +7558,7 @@ export function initAdvanced(app) {
     const toolCache = new Map();
     function toolMesh(b, m) {
       let key;
-      try { key = "feat:" + bodyKey(resolveNode(m.tool, store.doc)); } catch (e) { return null; }
+      try { key = "feat:" + bodyKey(resolveNode(m.tool, store.doc), store.doc); } catch (e) { return null; }
       const res = app.kernel.get(key);
       if (!res) {
         if (!app.kernel.isPending(key)) { try { app.kernel.request([{ id: "feat-" + m.id, key, node: resolveNode(m.tool, store.doc) }]); } catch (e) {} }

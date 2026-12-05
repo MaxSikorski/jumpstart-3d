@@ -1806,9 +1806,10 @@ app.sketchHint = function () {
 };
 
 // ------------------------------------------------------------------ shared UI helpers
-app.toast = function (msg, kind = "") {
+app.toast = function (msg, kind = "", action) { // jumpstart-3d: save failures can offer a project download
   if (kind === "err") app.lastError = String(msg); // jumpstart-3d: report (the last error is carried into the report)
   const t = el("div", { class: "toast " + kind }, msg);
+  if (action) t.append(el("button", { class: "btn", type: "button", style: { pointerEvents: "auto", marginLeft: "8px" }, onclick: action.run }, action.label)); // jumpstart-3d: actionable toast
   $("toasts").append(t);
   setTimeout(() => t.remove(), kind === "err" ? 5200 : 2600);
 };

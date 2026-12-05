@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { isSafeMediaSrc, warnUnsafeMedia } from "./safeurl.js"; // jumpstart-3d: project pictures cannot fetch URLs
 import { theme, sketchColor, sketchScaled } from "./theme.js";
 import { thickLines } from "./thickline.js";
-import { fromB64 } from "./meshimport.js";
+import { assetPayload, equalBytes, nodeAssets } from "./meshstore.js"; // jumpstart-3d: detect changed imported bytes
 import { resolveNode, bodyKey, regionsFor, sketchTexts } from "./store.js";
 import { textContours } from "./textgeo.js";
 import { resolveSketch, sampleCurve } from "./regions.js";
@@ -256,21 +256,49 @@ export class SceneSync {
     this.doc = doc;
     // imported models' files go to the geometry worker before anything that uses them
     // (sculpt data is only for Chisel; the kernel builds the sculpt's preview mesh)
-    for (const [id, a] of Object.entries(doc.assets || {})) if (a.kind !== "sculpt" && !this.kernel.hasAsset(id)) this.kernel.addAsset(id, a.kind, fromB64(a.data));
+    // jumpstart-3d: keep worker and view caches in step with a same-id asset replacement.
+    const replaced = new Set(), pending = new Map();
+    for (const [id, a] of Object.entries(doc.assets || {})) {
+      if (a.kind === "sculpt") continue;
+      const held = this.kernel.assets.get(id);
+      const payload = assetPayload(a);
+      if (payload.pending) pending.set(id, payload.pending);
+      if (held?.payload === payload) continue;
+      const same = held?.payload?.content && payload.content
+        ? held.payload.content === payload.content
+        : held && equalBytes(held.bytes, payload.value);
+      if (held && (held.kind !== a.kind || !same)) {
+        this.kernel.dropAsset(id);
+        replaced.add(id);
+      }
+      if (!this.kernel.hasAsset(id)) this.kernel.addAsset(id, a.kind, payload.value);
+      const active = this.kernel.assets.get(id);
+      active.bytes = payload.value;
+      active.payload = payload;
+    }
+    if (pending.size) {
+      const ready = this.assetHashes = Promise.all(pending.values());
+      ready.then(() => { if (this.assetHashes === ready && this.doc === doc) this.sync(doc); });
+    } else this.assetHashes = null;
+    if (replaced.size) this.kernel.clearAssetCaches(replaced);
     const want = [];
     const keys = new Set();
     for (const b of doc.bodies) {
       let resolved, key;
       try {
         resolved = resolveNode(b.node, doc);
-        key = bodyKey(resolved) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
+        key = bodyKey(resolved, doc) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
       } catch (e) {
         this.errors.set(b.id, "Couldn't read this body's sketch");
         continue;
       }
       b._key = key;
       keys.add(key);
-      if (!this.kernel.has(key)) want.push({ id: b.id, key, node: resolved });
+      const assets = replaced.size || pending.size ? [...nodeAssets(resolved)] : [];
+      const view = this.views.get(b.id);
+      if (view && assets.some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
+      // The hash callback resyncs the scene. Wait for the final cache key before building.
+      if (!this.kernel.has(key) && !assets.some((id) => pending.has(id))) want.push({ id: b.id, key, node: resolved });
     }
     this.kernel.prune(keys);
     this.kernel.request(want);
