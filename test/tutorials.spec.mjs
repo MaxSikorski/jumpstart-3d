@@ -52,14 +52,15 @@ test("tutorial data: counts, ids, levels, icons and well-formed steps", async ()
   quarantine(test.info(), [test.info().project.name], "his 3.0.6.13 lesson data (steps without a show target) needs the checks updated");
   // the number of tutorials is smoke.spec.mjs's job (it checks the About text); here: every one is in a mode the chooser has tabs for, and the walk below declares a test for each
   expect(tutorials.length).toBeGreaterThan(0);
-  expect(tutorials.filter((t) => ["beginner", "advanced", "arch", "chisel"].includes(t.mode)).length).toBe(tutorials.length);
+  expect(tutorials.filter((t) => ["beginner", "advanced", "arch", "chisel", "marble"].includes(t.mode)).length).toBe(tutorials.length);
   expect(new Set(tutorials.map((t) => t.id)).size).toBe(tutorials.length);
-  expect(tutorials.map((t) => t.id).sort(), "the ids the walk declares tests for (read from src/tutorial_data*.js) and the ids the app lists").toEqual([...BEGINNER_IDS(), ...ADVANCED_IDS(), ...ARCH_IDS(), ...CHISEL_IDS()].sort());
+  expect(tutorials.filter((t) => t.mode !== "marble").map((t) => t.id).sort(), "the ids the walk declares tests for (read from src/tutorial_data*.js) and the ids the app lists").toEqual([...BEGINNER_IDS(), ...ADVANCED_IDS(), ...ARCH_IDS(), ...CHISEL_IDS()].sort());
   const problems = [];
   // The JumpStart original's twelve Chisel tutorials (2.8.2.5) run inside Chisel's own window: they point into its frame and read its state
   // (__chisel.tut()), so they are not walked or checked here; his own tests (tchtut.cjs) drive them. Here: only that they are well formed.
   for (const t of tutorials.filter((t) => t.mode === "chisel")) if (!t.title || !t.item || t.steps.length < 5 || t.steps.some((st) => !st.title || !st.how || !st.how.length)) problems.push(`${t.id}: a Chisel tutorial without a title, item or full steps`);
-  for (const t of tutorials.filter((t) => t.mode !== "chisel")) {
+  // The JumpStart original 3.0.8.21's Marble Run lessons happen inside the studio and end with Save; upstream30821.spec.mjs walks and checks them
+  for (const t of tutorials.filter((t) => t.mode !== "chisel" && t.mode !== "marble")) {
     if (!["Easy", "Proficient", "Advanced", "Expert"].includes(t.level)) problems.push(`${t.id}: level ${t.level}`);
     if (!t.title || !t.item || !t.learn.length || !t.minutes) problems.push(`${t.id}: title, item, learn or minutes missing`);
     if (t.steps.length < 5) problems.push(`${t.id}: only ${t.steps.length} steps`);
@@ -362,7 +363,8 @@ function ARCH_IDS() { return idsOf("arch"); }
 function CHISEL_IDS() { return [...readFileSync(new URL("../src/tutorial_chisel.js", import.meta.url), "utf8").matchAll(/^\s*easy\(\{ id: "([\w-]+)"/gm)].map((m) => m[1]).concat(idsOf("chisel")); }
 
 test("the walk reached every tutorial the app lists", () => {
-  expect([...startedIds].sort()).toEqual(tutorials.filter((t) => t.mode !== "chisel").map((t) => t.id).filter((id) => !quarantined.has(id)).sort());
+  // Chisel lessons read Chisel's own state; Marble Run lessons (the JumpStart original 3.0.8.21) happen inside the studio and are walked in upstream30821.spec.mjs
+  expect([...startedIds].sort()).toEqual(tutorials.filter((t) => t.mode !== "chisel" && t.mode !== "marble").map((t) => t.id).filter((id) => !quarantined.has(id)).sort());
 });
 
 // ---------------------------------------------------------------- 3. coverage
