@@ -4,6 +4,7 @@ import { clone, cloneDoc, freezeAssetEntries, uid } from "./util.js"; // jumpsta
 import { resolveSketch, findRegions, resolveRegionRef, regionContains, polyArea } from "./regions.js";
 import { textShapes, textBounds } from "./textgeo.js";
 import { applyParams } from "./params.js"; // jumpstart-3d: parameters
+import { assetKeySuffix, prepareMeshAssets } from "./meshstore.js"; // jumpstart-3d: start hashing when assets enter the document
 
 // text entities resolved to a spec the kernel and the outline code understand
 export function sketchTexts(sk) {
@@ -34,6 +35,7 @@ export function docMode(doc) {
 const listeners = new Set();
 function commitEdit(store, next, label) {
   freezeAssetEntries(next);
+  prepareMeshAssets(next); // jumpstart-3d: immutable mesh entries share a cached digest
   store.undoStack.push({ doc: store.doc, label });
   if (store.undoStack.length > 120) store.undoStack.shift();
   store.redoStack = [];
@@ -64,6 +66,7 @@ export const store = {
   emit(kind) { if (kind === "change" || kind === "load") this.revision++; for (const f of listeners) f(kind); }, // jumpstart-3d: revision count
   load(doc) {
     this.doc = freezeAssetEntries(migrate(doc));
+    prepareMeshAssets(this.doc); // jumpstart-3d: prepare inline meshes before any save or rescue
     this.droppedUnsafeMedia = dropUnsafeMedia(this.doc); // jumpstart-3d: before any load listener can render
     applyParams(this.doc); // jumpstart-3d: parameters
     this.preview = null;
@@ -422,8 +425,9 @@ function patternFeats(m, before, doc) {
   return (m.feats || []).map((id) => before.find((x) => x.id === id)).filter((f) => f && ["hole", "emboss", "bool"].includes(f.t)).map((f) => (f.t === "bool" ? { ...f, tool: resolveNode(f.tool, doc) } : f));
 }
 
-export function bodyKey(resolved) {
-  return JSON.stringify(resolved, (k, v) => (k === "id" || k === "seq" || k === "name" || k === "color" || k === "exprs" || k === "exprUnits" ? undefined : v)); // jumpstart-3d: parameters
+export function bodyKey(resolved, doc) {
+  return JSON.stringify(resolved, (k, v) => (k === "id" || k === "seq" || k === "name" || k === "color" || k === "exprs" || k === "exprUnits" ? undefined : v))
+    + assetKeySuffix(resolved, doc?.assets);
 }
 
 // ------------------------------------------------------------- timeline

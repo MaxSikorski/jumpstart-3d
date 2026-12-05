@@ -11,10 +11,12 @@ import { CHISEL_TUTORIALS } from "./tutorial_chisel.js";
 import { LAMP_TUTORIALS } from "./tutorial_lamps.js";
 import { PROJECT_TUTORIALS } from "./tutorial_projects.js";
 import { TOOL_TUTORIALS } from "./tutorial_tools.js";
+import { MARBLE_TUTORIALS } from "./tutorial_marble.js";
+import { PIECES as MARBLE_PIECES, starterRun } from "./marbleconfig.js"; // jumpstart-3d: the studio itself loads on first open
 import { landArrays, GROUND, PLANTS } from "./archland.js";
 // jumpstart-3d: register community lessons without changing the author's data.
 import { COMMUNITY_TUTORIALS } from "./tutorial_data_community.js";
-const TUTORIALS = [...BASE_TUTORIALS, ...MORE, ...PRO_TUTORIALS, ...LAMP_TUTORIALS, ...PROJECT_TUTORIALS, ...ARCH_TUTORIALS, ...CHISEL_TUTORIALS, ...TOOL_TUTORIALS, ...COMMUNITY_TUTORIALS];
+const TUTORIALS = [...BASE_TUTORIALS, ...MORE, ...PRO_TUTORIALS, ...LAMP_TUTORIALS, ...PROJECT_TUTORIALS, ...ARCH_TUTORIALS, ...CHISEL_TUTORIALS, ...TOOL_TUTORIALS, ...MARBLE_TUTORIALS, ...COMMUNITY_TUTORIALS];
 import { store, resolveNode, bodyKey } from "./store.js"; // jumpstart-3d: read already-built volumes without asking the kernel to build
 import { el } from "./util.js";
 import { ICON } from "./icons.js";
@@ -60,7 +62,7 @@ export function initTutorials(app) {
       const volume = T.volume(g.id);
       if (!T.hasHole(g) || !Number.isFinite(volume)) return false;
       const cached = (node) => {
-        const key = bodyKey(resolveNode(node, store.doc)) + (app.scene.kernel.quality > 1 ? "@q" + app.scene.kernel.quality : "");
+        const key = bodyKey(resolveNode(node, store.doc), store.doc) + (app.scene.kernel.quality > 1 ? "@q" + app.scene.kernel.quality : "");
         const result = app.scene.kernel.get(key);
         return result?.ok && Number.isFinite(result.mesh?.volume) ? result.mesh : null;
       };
@@ -234,6 +236,33 @@ export function initTutorials(app) {
     planes: () => store.doc.planes || [],
     sectionOn: () => !!(app.section && app.section.info),
     exported: (ext) => !!cur && cur.exported.has(ext),
+    // the Marble Run Maker
+    mr: () => (app.marble && app.marble.active ? app.marble._ui() : null),
+    // jumpstart-3d: the saved run may come from any file, so every list is checked before use
+    mrRun: () => {
+      const r = (T.mr() && T.mr().run) || store.doc.marbleRun, list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object").map((x) => (x.text == null || typeof x.text === "string" ? x : { ...x, text: String(x.text) })) : []);
+      const base = { printer: "a1", lanes: 1, maxLen: 0, pieces: [], signs: [], decor: [], marbles: [] }; // no run yet: the starting printer, so "Pick your printer" waits
+      return r && typeof r === "object" ? { ...base, ...r, pieces: list(r.pieces), signs: list(r.signs), decor: list(r.decor), marbles: list(r.marbles) } : base;
+    },
+    mrHas(type, n = 1, f) { const d = Object.hasOwn(MARBLE_PIECES, type) ? MARBLE_PIECES[type].p : {}; return T.mrRun().pieces.filter((q) => q && q.type === type && (!f || f({ ...d, ...q.p }))).length >= n; },
+    mrLanes: () => T.mrRun().lanes,
+    mrMarbles: () => (T.mrRun().marbles || []).length,
+    mrView: (m) => !!T.mr() && T.mr().mode === m,
+    mrState: () => { const u = T.mr(); return u && u.mode === "test" && u.sim ? u.sim.state : null; },
+    mrRace: (n = 1) => { const s = T.mrState(); return !!s && s.running && s.order.length >= n; },
+    mrDone: () => { const s = T.mrState(); return !!s && s.done; },
+    mrGateOpen: () => { const s = T.mrState(), u = T.mr(); return !!s && !!u && u.lay.items.some((it) => it.pc.type === "gate" && s.gates.get(it.pc.id)); },
+    mrTarget: () => { const u = T.mr(); return !!u && !!u.target; },
+    mrUnder: () => T.mrRun().pieces.some((q) => q.port === 1 && T.mrRun().pieces.some((r) => r.id === q.parent && r.type === "trapdoor")),
+    mrSigns: () => (T.mrRun().signs || []).length,
+    mrSign: (f) => { const l = T.mrRun().signs || []; return l.length > 0 && !!f(l[l.length - 1]); },
+    mrDecor: (kind, f) => (T.mrRun().decor || []).some((d) => d.kind === kind && (!f || f(d))),
+    mrPrinter: () => T.mrRun().printer,
+    mrMaxLen: () => T.mrRun().maxLen || 0,
+    mrCuts: () => { const u = T.mr(); return u ? [...u.lay.cuts.values()].filter((c) => c.secs).length : 0; },
+    mrProblems: () => { const u = T.mr(); return u ? u.lay.problems.length : -1; }, // jumpstart-3d: -1 with the studio closed, so "no problems" is not true before you look
+    mrSent: () => T.bodies().some((b) => b.marble),
+    mrMoved: (id) => { const u = T.mr(); return !!u && !!u.moved && u.moved.has(id); }, // jumpstart-3d: really moved, not just placed on the floor
     // the Floor Planner (Architect → Floor Planner): its rooms, items, mode… (sizes in feet)
     fpOpen: () => !!(app.floorplan && app.floorplan.isOpen),
     fp: () => (app.floorplan && app.floorplan.state()) || { rooms: [], items: [], levels: [0], roof: {}, views: [], dl: [], done: {}, total: 0, r3: 0, shots: 0 },
@@ -284,7 +313,7 @@ export function initTutorials(app) {
           t.minWidth && innerWidth < t.minWidth ? el("div", { class: "tut-narrow" }, "Some buttons in this lesson are hidden on a screen this narrow: turn your device sideways or use a computer.") : null)); // jumpstart-3d: phone tutorials
       }
     };
-    for (const [m, label] of [["beginner", "Beginner"], ["advanced", "Advanced"], ["chisel", "Chisel"], ["arch", "Architect"], ["mechlab", "MechLab"]]) tabs.append(el("button", { "data-m": m, id: "tut-tab-" + m, onclick: () => show(m) }, label));
+    for (const [m, label] of [["beginner", "Beginner"], ["advanced", "Advanced"], ["chisel", "Chisel"], ["arch", "Architect"], ["marble", "Marble Run"], ["mechlab", "MechLab"]]) tabs.append(el("button", { "data-m": m, id: "tut-tab-" + m, onclick: () => show(m) }, label));
     const modal = el("div", { class: "modal tut-modal", role: "dialog", "aria-label": "Tutorials" },
       el("header", {}, el("h2", {}, "Tutorials"), el("button", { class: "xbtn", "aria-label": "Close", html: ICON.close, onclick: () => back.remove() })),
       el("div", { class: "mbody" },
@@ -312,6 +341,16 @@ export function initTutorials(app) {
       // Floor Planner projects happen in the planner (in Architect); the design isn't touched
       if (app.mode !== "arch") app.setMode("arch");
       if (!resume) lsSet("p." + id, null);
+    } else if (tut.mode === "marble") {
+      // Marble Run projects: a fresh design in Beginner (or Advanced), with an empty run (or the example) waiting
+      if (app.marble && app.marble.active) app.marble.close();
+      if (!resume) {
+        const m = app.mode === "advanced" ? "advanced" : "beginner";
+        if (app.mode !== m) app.setMode(m);
+        app.projects.newDesign(m);
+        store.doc.marbleRun = starterRun(tut.marbleStart || "empty");
+        lsSet("p." + id, null);
+      }
     } else if (!resume) {
       // a fresh design for the project (the current one is already saved), in the right mode
       if (app.mode !== tut.mode) app.setMode(tut.mode);
@@ -461,7 +500,7 @@ export function initTutorials(app) {
       anim,
       el("div", { class: "tut-sub" }, "How"),
       el("ol", { class: "tut-how" }, ...step.how.map((h) => el("li", { html: h }))),
-      el("div", { class: "tut-when" }, el("b", {}, "When to use it: "), step.when),
+      step.when ? el("div", { class: "tut-when" }, el("b", {}, "When to use it: "), step.when) : null, // jumpstart-3d: no empty label
       step.tip ? el("div", { class: "tut-tip" }, el("b", {}, "Tip: "), step.tip) : null);
     // naming helper: quick boxes that fill in "Last, First, Item" (also handy on phones)
     if (step.show && step.show.name) {
@@ -537,7 +576,8 @@ export function initTutorials(app) {
       const m = e && e.closest(".bb-menu"), t = m && document.getElementById(m.id.replace(/-menu$/, ""));
       if (t && t.getClientRects().length) return t;
     }
-    if (show.via) { const v = document.querySelector(show.via); if (v && v.getClientRects().length) return v; }
+    // jumpstart-3d: a list of menu buttons, the first one on screen (the same lesson starts in Beginner or Advanced)
+    for (const s of (show.via || "").split(",").map((x) => x.trim()).filter(Boolean)) { const v = document.querySelector(s); if (v && v.getClientRects().length) return v; }
     return null;
   }
   function hideSpot() {

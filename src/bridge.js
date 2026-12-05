@@ -26,7 +26,7 @@
 //              move(ids, [dx,dy,dz]), moveTo(id, [x,y,z]), rotate(ids, axis, degrees, {about})
 //              resize(id, {w,d,h,...}) plain shapes only, scale(ids, k, {about}) any shape
 //              setHole(ids, bool), setColor(ids, "#rrggbb"), rename(id, name), setHidden(ids, bool)
-//              group(ids, {name, op}) -> id, ungroup(id) -> new ids
+//              group(ids, {name, op}) -> id (Promise<id> for full-detail inputs), ungroup(id) -> new ids
 //   Parameters setParam(name, expr, {unit}) -> value, removeParam(name) -> count, bind(id, key, expr|null)
 //   History    undo(), redo() -> label or null
 //   View       select(ids), fit(), setMode("beginner"|"advanced"|"arch"), screenshot({fit, width}), screenshotDataURL({fit, width})
@@ -43,8 +43,9 @@ import { initBridgeGen } from "./bridgegen.js"; // jumpstart-3d: generator calls
 import { specCalls } from "./bridgespec.js"; // jumpstart-3d: part spec checks
 import { inspectCalls } from "./bridgeinspect.js"; // 9.2 inspect calls
 import { VERSION } from "./version.js";
-import { store, findBody, nextSeq, primName } from "./store.js";
-import { makePrimBody, PRIM_DEFAULTS, groupBodies, ungroupBody, deleteBodies, duplicateBodies, transformBodies, setBodyProps, M4, arr } from "./ops.js";
+import { store, findBody, nextSeq, primName, resolveNode } from "./store.js";
+import { makePrimBody, PRIM_DEFAULTS, groupBodiesChecked, ungroupBody, deleteBodies, duplicateBodies, transformBodies, setBodyProps, M4, arr } from "./ops.js";
+import { fullMeshAssets } from "./fullmesh.js";
 import { paramNameOk, removeParam, setExpr, evalExpr, exprScope, applyParams } from "./params.js";
 import { historyCalls } from "./bridgehistory.js";
 import { cloneDoc, uid } from "./util.js"; // jumpstart-3d: checkpoint snapshots
@@ -336,7 +337,8 @@ export function initBridge(app) {
       ids = idList(ids);
       if (ids.length < 2) throw new Error(`group needs at least two bodies, got ids ${show(ids)}. Call JS3D.list() to see the body ids.`);
       if (opts.op !== undefined && opts.op !== "intersect" && opts.op !== "cut") throw new Error(`op must be "intersect" or "cut" (leave it out to join), got ${show(opts.op)}. Remove op to join.`);
-      const id = groupBodies(ids, { name: opts.name, op: opts.op, target: opts.op === "cut" ? ids[0] : undefined });
+      const groupOpts = { name: opts.name, op: opts.op, target: opts.op === "cut" ? ids[0] : undefined };
+      const id = groupBodiesChecked(app, ids, groupOpts);
       if (!id) throw new Error(`could not group those bodies: fewer than two ids in ${show(ids)} were found in the design. Call JS3D.list() and retry with two existing ids.`);
       return id;
     },
@@ -427,6 +429,9 @@ export function initBridge(app) {
       await ready();
       // like the Export menu with nothing selected: every shown solid (named bodies too: holes and hidden ones are left out)
       const bodies = (opts.ids ? idList(opts.ids).map(need) : store.doc.bodies).filter((b) => !b.hole && !b.hidden);
+      if (kind === "step" && bodies.some(b => fullMeshAssets(resolveNode(b.node, store.doc)).size)) {
+        throw new Error("STEP export cannot include bodies containing full-detail meshes. Create CAD copies or pass only CAD body ids in opts.ids.");
+      }
       const failed = bodies.find((b) => app.scene.errors.has(b.id));
       if (failed) throw new Error(`${show(failed.name)} has a build error (${show(app.scene.errors.get(failed.id))}). ${kernelHint(app.scene.errors.get(failed.id))} Check JS3D.list() for it, then fix it or leave it out with opts.ids and export again.`);
       const items = bodies.length && (kind === "stl" || kind === "3mf") ? await app.projects.exportItems(bodies) : bodies;

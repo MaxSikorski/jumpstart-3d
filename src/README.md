@@ -21,7 +21,9 @@ Files the JumpStart original never shipped. Their first line usually says what t
 | `meshdetail.js` | Mesh detail menu: Normal, Fine, Extra fine, custom up to 32x |
 | `params.js` | Named parameters that drive sketch and feature sizes |
 | `projstore.js` | Designs kept in IndexedDB, with a localStorage fallback |
+| `meshstore.js` | Shared mesh payloads, used-asset pruning and portable project assets |
 | `folder.js` | Copies of designs in a folder the user picks |
+| `backupnudge.js` | Gentle, optional backup reminder for the single file |
 | `remote.js` | "Your server" tab: designs on a WebDAV server |
 | `sharelink.js` | Share link: a small design inside a web address |
 | `holepattern.js` | Rows, staggered rows or a circle of holes on a face |

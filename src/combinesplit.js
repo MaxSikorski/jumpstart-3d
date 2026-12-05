@@ -1,5 +1,6 @@
 // jumpstart-3d: keep editable pieces only when a cut creates new disconnected solids.
-import { store, findBody, nextSeq } from "./store.js";
+import { fullMeshAssets } from "./fullmesh.js";
+import { store, findBody, nextSeq, resolveNode } from "./store.js";
 import { clone, cloneDoc, uid } from "./util.js";
 import { isNearEmpty } from "./pieces.js";
 
@@ -32,39 +33,66 @@ export function hasLaterKeepPiece(mods = [], modId) {
   return index >= 0 && mods.slice(index + 1).some(m => m.t === "keeppiece" && !m.sole);
 }
 
-export async function commitCombine(app, prepare, label, { target, op, edit = false } = {}) {
+async function stageDesign(app, label, run) {
+  // Finish before the MCP call's 120-second timeout, including room for the reply.
+  const deadline = Date.now() + 110_000;
   const source = store.doc, mode = app.mode, command = app.command, proposed = cloneDoc(source);
   let staged = null;
-  const current = () => store.doc === source && app.mode === mode && app.command === command && store.preview === staged;
+  const checkStage = () => {
+    if (store.doc !== source || app.mode !== mode || app.command !== command || store.preview !== staged) {
+      throw new Error(`${label} cancelled because the design changed. Try again.`);
+    }
+    if (Date.now() >= deadline) throw new Error(`${label} took too long. Try again.`);
+  };
   const built = async (body) => {
-    const deadline = Date.now() + 130000;
     while (true) {
-      if (!current()) throw new Error(`${label} cancelled because the design changed. Try again.`);
+      checkStage();
       if (!body._key) throw new Error(app.scene.errors.get(body.id) || `${label} could not build this body.`);
       const result = app.kernel.get(body._key);
       if (result) {
         if (!result.ok) throw new Error(result.error);
         return result;
       }
-      if (Date.now() > deadline) throw new Error(`${label} took too long. Try again.`);
       await new Promise(resolve => setTimeout(resolve, 25));
     }
   };
   // Until the atomic commit lands, store.doc still holds the inputs: tell waiters (tests, JS3D.ready) the app is busy.
   const scene = app.scene;
   scene.holdBusy = (scene.holdBusy || 0) + 1;
+  const stage = doc => {
+    // A resolution failure must not reuse the cloned body's previous mesh key.
+    for (const b of doc.bodies) delete b._key;
+    staged = doc;
+    store.setTransient(doc);
+  };
   try {
+    return await run({ source, proposed, checkStage, stage, built });
+  } finally {
+    scene.holdBusy--;
+    if (staged && store.preview === staged) store.setPreview(null);
+  }
+}
+
+export async function commitMeshCopies(app, prepare, label) {
+  return stageDesign(app, label, async ({ source, proposed, checkStage, stage, built }) => {
+    prepare(proposed);
+    const previous = new Map(source.bodies.map(body => [body.id, JSON.stringify(body.node)]));
+    const outputs = proposed.bodies.filter(body => previous.get(body.id) !== JSON.stringify(body.node)
+      && fullMeshAssets(resolveNode(body.node, proposed)).size);
+    stage(proposed);
+    for (const body of outputs) await built(body);
+    checkStage();
+    store.update(doc => Object.assign(doc, proposed), label);
+  });
+}
+
+export async function commitCombine(app, prepare, label, { target, op, edit = false } = {}) {
+  return stageDesign(app, label, async ({ source, proposed, checkStage, stage, built }) => {
     const id = prepare(proposed);
     if (!id) return [];
     const result = findBody(proposed, id);
     const isGroup = !target && result.node.t === "group";
     const hasHoles = isGroup && result.node.children.some(c => c.hole);
-    const stage = doc => {
-      // A resolution failure must not reuse the cloned body's previous mesh key.
-      for (const b of doc.bodies) delete b._key;
-      staged = doc;
-      store.setTransient(doc);
-    };
     let before;
     if (hasHoles || target && (op === "cut" || op === "intersect")) {
       const baseline = cloneDoc(isGroup ? proposed : source);
@@ -74,7 +102,7 @@ export async function commitCombine(app, prepare, label, { target, op, edit = fa
       if (!isGroup || body.node.children.length) {
         stage(baseline);
         before = (await built(body)).mesh;
-        if (!current()) throw new Error(`${label} cancelled because the design changed. Try again.`);
+        checkStage();
       }
     }
     stage(proposed);
@@ -96,17 +124,17 @@ export async function commitCombine(app, prepare, label, { target, op, edit = fa
         piece.node.mods = piece.node.mods || [];
         piece.node.mods.push({ id: uid("f"), seq: nextSeq(proposed), t: "keeppiece", piece: i, count, ...(keep.length === 1 && count > 1 ? { sole: true } : {}) });
       });
-      // The validated compound fixes every selector index. Build outputs normally after
-      // committing; waiting for all their meshes at once would exceed the bounded cache.
+      // Full-detail piece selection must succeed before publishing the edit.
+      if (builtResult.mesh.indexed) {
+        stage(proposed);
+        for (const piece of ids) await built(findBody(proposed, piece));
+      }
     }
-    if (!current()) throw new Error(`${label} cancelled because the design changed. Try again.`);
+    checkStage();
     store.update(doc => Object.assign(doc, proposed), label);
     // The baseline (Group: the solids without their holes; Combine: the target before the cut) was built above, so this costs no extra build.
     // Editing an existing Combine starts from a baseline that already holds the cut, so the check only fits a commit that adds one.
     if (!edit && (hasHoles || op === "cut") && cutRemovedNothing(before?.volume, builtResult.mesh.volume)) app.toast(isGroup ? GROUP_CUT_NOTHING : COMBINE_CUT_NOTHING);
     return ids;
-  } finally {
-    scene.holdBusy--;
-    if (staged && store.preview === staged) store.setPreview(null);
-  }
+  });
 }

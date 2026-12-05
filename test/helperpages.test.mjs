@@ -48,10 +48,14 @@ for (const f of onDisk) {
   test(`${f}: a copy on the site, inline only in the single file`, () => {
     const text = read("docs/helpers/" + f).replace(new RegExp("^" + STAMP + "[0-9a-f]+\\n"), "");
     assert.equal(text, read("src/" + f));
-    // a run of plain characters from the middle of the file, so string escaping in the bundle cannot change it
-    const probe = text.slice(Math.floor(text.length / 2)).match(/[A-Za-z0-9 _.,;:()=+-]{60}/)[0];
-    assert.ok(!site.includes(probe), "docs/app.js must not carry " + f);
-    assert.ok(single.includes(probe), "the single file must carry " + f);
+    // runs of plain characters, so string escaping in the bundle cannot change them. The site check uses the start and the end of the
+    // file (each helper's own wrapper): helper-three.html is three.js itself, so its middle can match the site's own three.js chunk.
+    const run = (s) => s.match(/[A-Za-z0-9 _.,;:()=+-]{60}/)?.[0];
+    const head = run(text.slice(150)), tail = [...text.slice(-20000).matchAll(/[A-Za-z0-9 _.,;:()=+-]{60}/g)].pop()?.[0];
+    const probes = [head, tail, ...Array.from({ length: 8 }, (_, i) => run(text.slice(Math.floor(text.length * (i + 0.5) / 8))))].filter(Boolean);
+    assert.ok(head && tail, "enough plain text to sample in " + f);
+    assert.ok(!site.includes(head) && !site.includes(tail), "docs/app.js must not carry " + f);
+    assert.ok(probes.every((x) => single.includes(x)), "the single file must carry " + f);
   });
 }
 

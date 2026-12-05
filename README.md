@@ -213,6 +213,16 @@ you already have.
 
 **Back up all designs…** saves every design into one file. **Restore from backup…** puts them back,
 on this or another computer. Autosave checkpoints are not in the file.
+Where your browser can share files, **Back up** opens the share sheet so you can choose Drive,
+iCloud, email, or another destination.
+
+### Back up to Google Drive
+
+On Windows or Mac, install Google Drive for desktop and sign in. In Chrome or Edge, open
+Your designs, choose **Save copies into a folder…**, and pick a folder inside Google Drive.
+The app keeps copies there; Drive uploads them when online. After restarting your browser,
+you may need to open Your designs and click **Allow**. To recover them on a computer, use
+**Restore from a folder…** and select that folder.
 
 ### Save copies into a folder
 

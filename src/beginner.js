@@ -10,6 +10,7 @@ import { FACEPAT } from "./facepat.js";
 import { fillReportFor } from "./fillpick.js"; // jumpstart-3d: fill openings
 import { FONT_NAMES, fontSelect } from "./fonts.js";
 import { setExpr, exprOf } from "./params.js"; // jumpstart-3d: parameters
+import { fullMeshSummary } from "./fullmeshdialog.js"; // jumpstart-3d: show the input detail before applying
 import { commitCombine } from "./combinesplit.js"; // jumpstart-3d: separate Group pieces
 import { onEscape } from "./pivot.js"; // jumpstart-3d: pivot
 import { dragAngle, turnAbout, arcPoints, nearestArc, snapSwitch, fine, turnFeedback } from "./rotationui.js"; // jumpstart-3d: rotation access
@@ -315,6 +316,8 @@ export function initBeginner(app) {
     if (app.sel.some((id) => app.isLocked(id))) { app.toast("Unlock the shapes before grouping them."); return; }
     // jumpstart-3d: stage and split the result before the single Group commit.
     const selected = app.sel.slice();
+    const detail = fullMeshSummary(app, selected);
+    if (detail && !window.confirm(detail + "\nGroup these shapes?")) return;
     try {
       const ids = await commitCombine(app, doc => groupBodiesInDoc(doc, selected), "Group");
       if (ids.length) app.select(ids);

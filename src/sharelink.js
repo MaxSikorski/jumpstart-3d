@@ -17,6 +17,7 @@ import { evalExpr } from "./params.js";
 import { MAX_SLOTS } from "./paint3mf.js";
 import { GEAR_DEFAULTS } from "./gearlib.js";
 import { JIG_DEFAULTS } from "./jigs.js";
+import { pruneAssets, usedAssetEntries } from "./meshstore.js";
 import { cleanMarbleRun } from "./marbleguard.js";
 
 // ---------------------------------------------------------------- limits (named, and tested at their edges)
@@ -151,7 +152,7 @@ export async function readFragment(frag) { return validateEnvelope(await decodeF
 
 // ---------------------------------------------------------------- making a link
 export function snapshot(doc) {
-  const d = JSON.parse(JSON.stringify(doc)); // as a project file reads it back: a failed parameter's NaN is null
+  const d = JSON.parse(JSON.stringify(pruneAssets(doc))); // as a project file reads it back: a failed parameter's NaN is null
   delete d._updated; // storage time
   for (const b of d.bodies || []) delete b._key; // the scene's cache on each body, not part of the design
   return d;
@@ -159,8 +160,24 @@ export function snapshot(doc) {
 export function baseAddress() {
   return location.protocol === "http:" || location.protocol === "https:" ? location.origin + location.pathname : SITE;
 }
+function overAssetBudget(doc) {
+  let size = 0;
+  const count = (data, start = 0) => {
+    if (typeof data !== "string" || (data.length - start) % 4) return false;
+    size += base64Length(data, start);
+    return size > LIMITS.ASSET_BYTES;
+  };
+  const image = (data) => {
+    const header = typeof data === "string" && /^data:image\/(?:png|jpeg|webp);base64,/.exec(data);
+    return header && count(data, header[0].length);
+  };
+  for (const [, a] of usedAssetEntries(doc)) if (count(a?.data)) return true;
+  for (const m of Object.values(doc.media || {})) if (m?.kind === "image" && image(m.src)) return true;
+  return Array.isArray(doc.sketches) && doc.sketches.some((s) => image(s?.image?.src));
+}
 // { ok, url, codec } or { ok: false, reason: "unsupported" | "large", message }
 export async function makeLink(doc, base = baseAddress()) {
+  if (overAssetBudget(doc)) return { ok: false, reason: "large", message: MAX_PROBLEM };
   const env = { app: "jumpstart-3d", version: 1, doc: snapshot(doc) };
   try { validateEnvelope(env); } catch (e) {
     if (e instanceof ShareError && e.kind === "toolarge") return { ok: false, reason: "large", message: /project file/.test(e.message) ? e.message : MAX_PROBLEM };
@@ -191,7 +208,7 @@ const PIPE_COIL_SECTIONS = new Set(["circle", "square", "triangle", "triangle-in
 export const FASTENER_KINDS = new Set(["hexbolt", "shcs", "button", "flat", "set", "wood", "rod", "nut", "nyloc", "sqnut", "washer", "lockw", "insert", "dowel", "cutter"]);
 const BODY_KEYS = new Set(["id", "name", "seq", "color", "hole", "hidden", "m", "node", "brick", "media", "locked", "fastener", "bin", "binLid", "binPart", "hinge", "hingePart", "gear", "gearPart", "folder", "jig", "jigPart"]); // fastener: the Fasteners dialog's settings (the JumpStart original 2.7.8, with our thread fit)
 const NODE_TYPES = new Set(["prim", "extrude", "revolve", "sweep", "pipe", "coil", "group", "loft", "mirror", "placed", "mesh", "step"]);
-const NODE_KEYS = new Set(["t", "id", "name", "color", "hidden", "kind", "p", "mods", "exprs", "exprUnits", "children", "sketch", "profiles", "dist", "mode", "dist2", "axis", "axisWorld", "angle", "path", "orient", "taper", "tilt", "tiltDir", "twist", "chain", "section", "size", "size2", "cr", "points", "inner", "arm", "rot", "hollow", "wall", "edgeSegs", "railEdgeSegs", "railScale", "sections", "rail", "ruled", "closed", "src", "srcM", "srcBody", "plane", "asset", "k", "left", "pitch", "turns", "pos", "d", "h", "stretch", "keepPos", "regions", "op", "parts", "bottom", "firstPart"]);
+const NODE_KEYS = new Set(["t", "id", "name", "color", "hidden", "kind", "p", "mods", "exprs", "exprUnits", "children", "sketch", "profiles", "dist", "mode", "dist2", "axis", "axisWorld", "angle", "path", "orient", "taper", "tilt", "tiltDir", "twist", "chain", "section", "size", "size2", "cr", "points", "inner", "arm", "rot", "hollow", "wall", "edgeSegs", "railEdgeSegs", "railScale", "sections", "rail", "ruled", "closed", "src", "srcM", "srcBody", "plane", "asset", "k", "left", "pitch", "turns", "pos", "d", "h", "stretch", "keepPos", "regions", "op", "parts", "bottom", "firstPart", "fullDetail"]);
 const PRIM_KINDS = new Set(["box", "cylinder", "tube", "cone", "pyramid", "prism", "wedge", "sphere", "hemisphere", "torus", "text", "star", "heart", "roof", "roundroof", "paraboloid", "gem", "capsule", "arrow", "spring"]);
 const CHILD_KEYS = new Set(["node", "m", "hole", "color", "name", "hidden", "id", "seq"]);
 const MOD_TYPES = new Set(["fillopen", "fillet", "chamfer", "hole", "bool", "keeppiece", "halfspace", "sketchsplit", "splitface", "offset", "shell", "emboss", "facepat", "thread", "scale", "pattern"]);
@@ -394,9 +411,10 @@ function measure(key, x) {
   if (Math.abs(x) > LIMITS.MEASURE && !NOT_LENGTHS.has(key)) throw tooLarge();
 }
 
+const base64Length = (s, start = 0) => ((s.length - start) / 4) * 3 - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0);
 function base64Bytes(s, what) {
   if (!B64.test(s) || s.length % 4) throw damaged(what + " is not valid base64");
-  return (s.length / 4) * 3 - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0);
+  return base64Length(s);
 }
 
 export function validateEnvelope(env) {
@@ -844,6 +862,7 @@ function node(n, ctx, what) {
   if (n.stretch !== undefined && (!Array.isArray(n.stretch) || n.stretch.length !== 2 || !n.stretch.every((v) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 1e3))) throw damaged("a stretch"); // jumpstart-3d: kernel.js scales the outline by it
   if (n.edgeSegs !== undefined) { if (t !== "sweep" && t !== "pipe") throw damaged("a sweep or pipe path"); segments(n.edgeSegs); }
   if ((n.railEdgeSegs !== undefined || n.railScale !== undefined) && t !== "sweep") throw damaged("a sweep rail");
+  if (n.fullDetail !== undefined && (t !== "mesh" || !bool(n.fullDetail, "the full-detail flag"))) throw damaged("the full-detail flag");
   if (n.parts !== undefined && (t !== "step" || !bool(n.parts, "the parts flag"))) throw damaged("the parts flag"); // STEP parts (#173): one body per part of an imported file
   exprs(n, ctx);
   if (t === "coil") bounds(n, ctx, [["turns", LIMITS.TURNS, "turns"]]);

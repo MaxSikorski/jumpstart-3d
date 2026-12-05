@@ -66,6 +66,7 @@ import { initPerfPanel } from "./perfpanel.js"; // jumpstart-3d: perf panel
 // jumpstart-3d: insert supplier parts
 import { initInsertPart } from "./insertpart.js";
 import { initDropImport } from "./dropimport.js"; // jumpstart-3d: drop import
+import { initBackupNudge } from "./backupnudge.js"; // jumpstart-3d: single-file backup reminder
 import { initSimpleMode } from "./simplemode.js"; // jumpstart-3d: Simple | Original switch
 import { initGameStudio } from "./gamestudio.js";
 import { initChatBuilder } from "./chatbuilder.js";
@@ -428,6 +429,7 @@ app.voxel = initVoxel(app);
     app.refreshUI("version");
     app.tutorials.resumeIfAny();
     app.sharelink.offer(); // jumpstart-3d: share link. a design link that opened the page is offered now that the saved design is loaded
+    app.backupNudge = initBackupNudge(app); // jumpstart-3d: single-file backup reminder
   });
   load.hideSplash(); // jumpstart-3d: load. the workspace is built: let the mouse in
 }
@@ -920,6 +922,10 @@ app.showAbout = function () {
         el("a", { class: "btn", id: "ab-support", href: "https://buy.stripe.com/28E4gydyeetR0S9aNb0gw08", target: "_blank", rel: "noopener" }, "Support"),
         el("a", { class: "btn", id: "ab-site", href: SITE_URL, target: "_blank", rel: "noopener" }, "The JumpStart original's site")),
       el("p", { class: "ab-upmsg", id: "ab-upmsg", role: "status", hidden: true }),
+      sec("New in version 3.0.8.21", [
+        ["Marble Run tutorials:", "12 new tutorials on a new Marble Run tab in Tutorials, from Easy to Expert: your first run, slopes and hills, lanes and colours, gates and spinners, the spiral tower, funnels and drop towers, jumps, switches and shortcut holes, loops and peg boards, stadium day (signs, grandstands, podium), printing on your printer, and a grand marble coaster. Each step points at the tool to use and ticks itself off when it's done."],
+        ["Signs, grandstands and podiums anywhere:", "a Signs and crowd section is always in the Build panel: add a sign, grandstand or podium beside the picked piece, or on the floor in front of the run. Drag any of them in the 3D view to put it wherever you like, or nudge and turn it with the arrow buttons. Signs have four sizes (S, M, L, XL), grandstands can have words raised along the back, and podiums come in three sizes."],
+      ]),
       sec("New in version 3.0.8.2", [
         ["Grandstands and a winners' podium:", "pick a piece in the Marble Run Maker and add a grandstand beside it: 1 to 4 rows of seats, each a cup a spare marble sits in, so your audience is extra marbles (empty, half full or full). They bounce and cheer when the race goes past and at the end. A podium (2nd, 1st, 3rd, numbered) shows the first three marbles on top after each race. Both print with no supports."],
         ["Marble Run parts in your design:", "Send to design (in the Marble Run Maker's top bar, the Print view, or Send this piece on a picked piece) brings the whole run, just one piece, or one of each part into Beginner or Advanced, standing as built or laid out flat for printing. They come in as shapes you can move, resize, colour, group, cut and fillet (in Advanced, in a folder in the Browser), and the run itself stays in the Marble Run Maker to change later."],
@@ -1804,9 +1810,10 @@ app.sketchHint = function () {
 };
 
 // ------------------------------------------------------------------ shared UI helpers
-app.toast = function (msg, kind = "") {
+app.toast = function (msg, kind = "", action) { // jumpstart-3d: save failures can offer a project download
   if (kind === "err") app.lastError = String(msg); // jumpstart-3d: report (the last error is carried into the report)
   const t = el("div", { class: "toast " + kind }, msg);
+  if (action) t.append(el("button", { class: "btn", type: "button", style: { pointerEvents: "auto", marginLeft: "8px" }, onclick: action.run }, action.label)); // jumpstart-3d: actionable toast
   $("toasts").append(t);
   setTimeout(() => t.remove(), kind === "err" ? 5200 : 2600);
 };
