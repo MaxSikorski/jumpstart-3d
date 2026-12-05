@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildReport, failingSpecs } from "../tools/nightly-issue.mjs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildReport, crossSummary, failingSpecs } from "../tools/nightly-issue.mjs";
 
 const report = {
   suites: [{ specs: [{ file: "a.spec.mjs", title: "ok", tests: [{ projectName: "site", status: "expected" }] }], suites: [
@@ -18,12 +21,34 @@ test("a blocking failure opens the issue and names its specs", () => {
   assert.match(r.body, /\*\*playwright\*\*: failure\n- x \[site\]/);
 });
 
-test("Firefox and WebKit failures are listed but do not open an issue alone", () => {
-  const needs = { cross: { result: "success" }, playwright: { result: "success" } };
-  const r = buildReport({ needs, reports: { cross: ["y [site-webkit]"] }, runUrl: "U", ref: "main" });
-  assert.equal(r.open, false);
-  assert.match(r.body, /not blocking yet/);
-  assert.equal(buildReport({ needs: { cross: { result: "failure" } }, reports: {}, runUrl: "U", ref: "main", crossBlocking: true }).open, true);
+test("advisory jobs (export judge, chat judge, fuzz) run with continue-on-error: their failure, read from the job conclusions, is listed and opens the issue, apart from the gate", () => {
+  // continue-on-error makes needs.<job>.result "success"; the run's job list still says failure
+  const needs = { playwright: { result: "success" }, golden: { result: "success" }, judge: { result: "success" }, fuzz: { result: "success" } };
+  const jobs = [{ name: "playwright (1/8)", conclusion: "success" }, { name: "export judge", conclusion: "failure" }, { name: "fuzz", conclusion: "success" }];
+  const r = buildReport({ needs, jobs, reports: {}, runUrl: "U", ref: "main" });
+  assert.equal(r.open, true);
+  assert.match(r.body, /## Advisory \(not blocking\)\n\*\*judge\*\*: failure/);
+  assert.doesNotMatch(r.body, /## Failing/);
+  assert.equal(buildReport({ needs, jobs: jobs.map((j) => ({ ...j, conclusion: "success" })), reports: {}, runUrl: "U", ref: "main" }).open, false);
+});
+
+test("crossSummary: failing specs per project; a missing or unreadable shard report fails closed", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cross-"));
+  const put = (name, body) => { mkdirSync(join(dir, name), { recursive: true }); writeFileSync(join(dir, name, "pw-report.json"), body); };
+  const bad = { suites: [{ specs: [{ file: "b.spec.mjs", title: "t", tests: [{ projectName: "site-firefox", status: "unexpected" }] }] }] };
+  put("results-cross-firefox-site-1", JSON.stringify(bad));
+  put("results-cross-firefox-site-2", JSON.stringify(report));
+  let r = crossSummary(dir, 2);
+  assert.equal(r.ok, true);
+  assert.match(r.text, /2 of 2 shard reports/);
+  assert.match(r.text, /### site-firefox \(1\)\n- b\.spec\.mjs › t/);
+  r = crossSummary(dir, 3);
+  assert.equal(r.ok, false, "a missing report is never zero failures");
+  assert.match(r.text, /MISSING: 1 of 3 shard reports/);
+  put("results-cross-webkit-single-1", "<html>");
+  r = crossSummary(dir, 3);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /unreadable: results-cross-webkit-single-1/);
 });
 
 test("a skipped job is not a failure; a cancelled one is", () => {
