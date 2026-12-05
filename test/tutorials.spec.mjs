@@ -52,7 +52,7 @@ test("tutorial data: counts, ids, levels, icons and well-formed steps", async ()
   quarantine(test.info(), [test.info().project.name], "his 3.0.6.13 lesson data (steps without a show target) needs the checks updated");
   // the number of tutorials is smoke.spec.mjs's job (it checks the About text); here: every one is in a mode the chooser has tabs for, and the walk below declares a test for each
   expect(tutorials.length).toBeGreaterThan(0);
-  expect(tutorials.filter((t) => ["beginner", "advanced", "arch", "chisel"].includes(t.mode)).length).toBe(tutorials.length);
+  expect(tutorials.filter((t) => ["beginner", "advanced", "arch", "chisel", "marble"].includes(t.mode)).length).toBe(tutorials.length);
   expect(new Set(tutorials.map((t) => t.id)).size).toBe(tutorials.length);
   expect(tutorials.map((t) => t.id).sort(), "the ids the walk declares tests for (read from src/tutorial_data*.js) and the ids the app lists").toEqual([...BEGINNER_IDS(), ...ADVANCED_IDS(), ...ARCH_IDS(), ...CHISEL_IDS()].sort());
   const problems = [];
@@ -362,7 +362,8 @@ function ARCH_IDS() { return idsOf("arch"); }
 function CHISEL_IDS() { return [...readFileSync(new URL("../src/tutorial_chisel.js", import.meta.url), "utf8").matchAll(/^\s*easy\(\{ id: "([\w-]+)"/gm)].map((m) => m[1]).concat(idsOf("chisel")); }
 
 test("the walk reached every tutorial the app lists", () => {
-  expect([...startedIds].sort()).toEqual(tutorials.filter((t) => t.mode !== "chisel").map((t) => t.id).filter((id) => !quarantined.has(id)).sort());
+  // Chisel lessons read Chisel's own state; Marble Run lessons (the JumpStart original 3.0.8.21) happen inside the studio and are walked in upstream30821.spec.mjs
+  expect([...startedIds].sort()).toEqual(tutorials.filter((t) => t.mode !== "chisel" && t.mode !== "marble").map((t) => t.id).filter((id) => !quarantined.has(id)).sort());
 });
 
 // ---------------------------------------------------------------- 3. coverage

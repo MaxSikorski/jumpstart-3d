@@ -60,3 +60,10 @@ export function defaultRun() {
     pieces: [P("m1", "start", null), P("m2", "straight", "m1", { len: 2, drop: 2 }), P("m3", "curveR", "m2", { r: 1, drop: 2 }), P("m4", "wave", "m3"), P("m5", "uturnR", "m4", { drop: 1, bank: 1 }), P("m6", "straight", "m5", { len: 3, drop: 2 }), P("m7", "finish", "m6")],
   };
 }
+
+// jumpstart-3d: a tutorial starts from the example run or an empty one. Here, not in marble.js,
+// so starting a Marble Run tutorial does not load the studio before it is opened.
+export function starterRun(kind) {
+  const run = defaultRun();
+  return kind === "example" ? run : { ...run, lanes: 1, pieces: [], signs: [], decor: [] };
+}

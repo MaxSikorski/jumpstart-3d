@@ -56,3 +56,33 @@ test("saved runs reject excessive lane length before laying out sections", () =>
   assert.equal(cleanMarbleRun(defaultRun())?.pieces.length, 7);
   assert.ok(cleanMarbleRun(saved) === null, "the dense run exceeds the work budget");
 });
+
+test("signs, grandstands and podiums placed anywhere keep their spot, sizes and words (3.0.8.21)", () => {
+  const run = clean({
+    pieces: [{ id: "m1", type: "straight" }],
+    signs: [
+      { id: "s1", piece: null, x: 120.5, y: -80, h: 7, text: "GO", size: 4 },
+      { id: "s2", piece: "gone", x: 1e9, y: Number.NaN, h: 0 },
+      { id: "s3", piece: "gone" },
+      { id: "s4", piece: "m1", size: 9 },
+    ],
+    decor: [
+      { id: "d1", kind: "stand", piece: null, x: 10, y: 20, h: -1, text: "GO TEAM! ".repeat(10) },
+      { id: "d2", kind: "podium", piece: "m1", size: 3, x: 5, y: 6 },
+      { id: "d3", kind: "podium", piece: "m1", size: 99, text: "<b>" },
+    ],
+  });
+  assert.deepEqual(run.signs.map((s) => s.id), ["s1", "s4"], "free signs survive; signs on a missing piece with no spot do not");
+  const [free, onPiece] = run.signs;
+  assert.equal(free.piece, null);
+  assert.deepEqual([free.x, free.y, free.size], [120.5, -80, 4]);
+  assert.ok(Math.abs(free.h - (7 - 2 * Math.PI)) < 1e-9, "the turn is kept between -π and π");
+  assert.equal(onPiece.size, 4, "sign size stays within S, M, L, XL");
+  assert.ok(!Object.hasOwn(onPiece, "x"), "a sign that was never moved stays tied to its piece");
+  const [stand, podium, podium2] = run.decor;
+  assert.equal(stand.text, "GO TEAM! ".repeat(10).slice(0, 30));
+  assert.deepEqual([stand.x, stand.y, stand.h], [10, 20, -1]);
+  assert.deepEqual([podium.size, podium.x, podium.y, podium.h], [3, 5, 6, 0]);
+  assert.equal(podium2.size, 3);
+  assert.ok(!Object.hasOwn(podium2, "text"), "only grandstands carry words");
+});
