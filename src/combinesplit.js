@@ -34,20 +34,25 @@ export function hasLaterKeepPiece(mods = [], modId) {
 }
 
 async function stageDesign(app, label, run) {
+  // Finish before the MCP call's 120-second timeout, including room for the reply.
+  const deadline = Date.now() + 110_000;
   const source = store.doc, mode = app.mode, command = app.command, proposed = cloneDoc(source);
   let staged = null;
-  const current = () => store.doc === source && app.mode === mode && app.command === command && store.preview === staged;
+  const checkStage = () => {
+    if (store.doc !== source || app.mode !== mode || app.command !== command || store.preview !== staged) {
+      throw new Error(`${label} cancelled because the design changed. Try again.`);
+    }
+    if (Date.now() >= deadline) throw new Error(`${label} took too long. Try again.`);
+  };
   const built = async (body) => {
-    const deadline = Date.now() + 130000;
     while (true) {
-      if (!current()) throw new Error(`${label} cancelled because the design changed. Try again.`);
+      checkStage();
       if (!body._key) throw new Error(app.scene.errors.get(body.id) || `${label} could not build this body.`);
       const result = app.kernel.get(body._key);
       if (result) {
         if (!result.ok) throw new Error(result.error);
         return result;
       }
-      if (Date.now() > deadline) throw new Error(`${label} took too long. Try again.`);
       await new Promise(resolve => setTimeout(resolve, 25));
     }
   };
@@ -61,7 +66,7 @@ async function stageDesign(app, label, run) {
     store.setTransient(doc);
   };
   try {
-    return await run({ source, proposed, current, stage, built });
+    return await run({ source, proposed, checkStage, stage, built });
   } finally {
     scene.holdBusy--;
     if (staged && store.preview === staged) store.setPreview(null);
@@ -69,20 +74,20 @@ async function stageDesign(app, label, run) {
 }
 
 export async function commitMeshCopies(app, prepare, label) {
-  return stageDesign(app, label, async ({ source, proposed, current, stage, built }) => {
+  return stageDesign(app, label, async ({ source, proposed, checkStage, stage, built }) => {
     prepare(proposed);
     const previous = new Map(source.bodies.map(body => [body.id, JSON.stringify(body.node)]));
     const outputs = proposed.bodies.filter(body => previous.get(body.id) !== JSON.stringify(body.node)
       && fullMeshAssets(resolveNode(body.node, proposed)).size);
     stage(proposed);
     for (const body of outputs) await built(body);
-    if (!current()) throw new Error(label + " cancelled because the design changed. Try again.");
+    checkStage();
     store.update(doc => Object.assign(doc, proposed), label);
   });
 }
 
 export async function commitCombine(app, prepare, label, { target, op, edit = false } = {}) {
-  return stageDesign(app, label, async ({ source, proposed, current, stage, built }) => {
+  return stageDesign(app, label, async ({ source, proposed, checkStage, stage, built }) => {
     const id = prepare(proposed);
     if (!id) return [];
     const result = findBody(proposed, id);
@@ -97,7 +102,7 @@ export async function commitCombine(app, prepare, label, { target, op, edit = fa
       if (!isGroup || body.node.children.length) {
         stage(baseline);
         before = (await built(body)).mesh;
-        if (!current()) throw new Error(`${label} cancelled because the design changed. Try again.`);
+        checkStage();
       }
     }
     stage(proposed);
@@ -125,7 +130,7 @@ export async function commitCombine(app, prepare, label, { target, op, edit = fa
         for (const piece of ids) await built(findBody(proposed, piece));
       }
     }
-    if (!current()) throw new Error(`${label} cancelled because the design changed. Try again.`);
+    checkStage();
     store.update(doc => Object.assign(doc, proposed), label);
     // The baseline (Group: the solids without their holes; Combine: the target before the cut) was built above, so this costs no extra build.
     // Editing an existing Combine starts from a baseline that already holds the cut, so the check only fits a commit that adds one.

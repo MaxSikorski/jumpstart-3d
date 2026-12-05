@@ -13,6 +13,7 @@
 // A failed start leaves the legacy path available and full-detail booleans report the startup error.
 import loadManifold from "../third_party/manifold-3d/index.js";
 import { boundsOf, determinant, fullMeshAssets, indexedAsset, indexedDisplay, isDirectMeshNode, isFullMesh, mirrorMatrix, MISSING_IMPORTED_ASSET, reverseWinding, scaleMatrix, unpackIndexed } from "./fullmesh.js";
+import { IS_IOS, IS_ANDROID, LOW_MEMORY } from "./util.js"; // the device budget, as in meshimport.js
 
 let M = null, loading = null, loadError = null;
 export const MANIFOLD_START_LIMIT_MS = 15000;
@@ -100,11 +101,11 @@ const cache = new Map();
 const CACHE_MAX = 40, CACHE_BYTES = 256 * 1024 ** 2;
 // At the cache's 128 bytes per triangle, this leaves room for the source, copies and
 // union scratch space on phones as well as desktops.
-const JOINED_PATTERN_TRIANGLE_LIMIT = 300_000;
-function checkJoinedPatternSize(sourceTriangles, copies) {
-  const triangles = sourceTriangles * copies;
-  if (triangles > JOINED_PATTERN_TRIANGLE_LIMIT) {
-    throw new Error(`The joined pattern could produce ${triangles.toLocaleString("en-US")} triangles. The limit is ${JOINED_PATTERN_TRIANGLE_LIMIT.toLocaleString("en-US")}. Reduce the copy count or leave the copies separate.`);
+// A join may hold about twice what one full-detail import may (an import plus what it is joined to), on this device: 3M triangles on a desktop, 600k on a phone or a low-memory machine. Huge joined patterns are refused before any copy is built.
+const JOIN_TRIANGLE_LIMIT = 2 * (IS_IOS || IS_ANDROID || LOW_MEMORY ? 300_000 : 1_500_000);
+function checkJoinSize(triangles, operation) {
+  if (triangles > JOIN_TRIANGLE_LIMIT) {
+    throw new Error(`The ${operation} could produce ${triangles.toLocaleString("en-US")} triangles. The limit is ${JOIN_TRIANGLE_LIMIT.toLocaleString("en-US")}. Join fewer bodies or leave them separate.`);
   }
 }
 let cacheBytes = 0;
@@ -331,12 +332,15 @@ function compute(node, q) {
   if (mods.length) {
     const last = mods[mods.length - 1], prefix = { ...node, mods: mods.slice(0, -1) };
     const transforms = last.t === "pattern" ? D.patternTransforms(last) : null;
-    if (transforms) checkDirectPatternSize(prefix, transforms.length + 1);
+    const join = full && last.t === "bool" && last.op !== "cut" && last.op !== "intersect";
+    if (transforms) checkJoinSize(directJoinTriangles(prefix) * (transforms.length + 1), "joined pattern");
+    if (join) checkJoinSize(directJoinTriangles(prefix) + directJoinTriangles(last.tool), "Combine");
     const P = operand(prefix, null, q);
     if (!P) return null;
     if (last.t === "bool") {
       const tool = operand(last.tool, last.m, q);
       if (!tool) return null;
+      if (join) checkJoinSize(P.mf.numTri() + tool.mf.numTri(), "Combine");
       const r = last.op === "cut" ? P.mf.subtract(tool.mf) : last.op === "intersect" ? P.mf.intersect(tool.mf) : P.mf.add(tool.mf);
       return finish(tmp(r), full);
     }
@@ -345,7 +349,7 @@ function compute(node, q) {
       return { mf: s.translate({ x: o[0], y: o[1], z: o[2] }) };
     }
     if (transforms) {
-      checkJoinedPatternSize(P.mf.numTri(), transforms.length + 1);
+      checkJoinSize(P.mf.numTri() * (transforms.length + 1), "joined pattern");
       let result = P.mf;
       for (const matrix of transforms) {
         const copy = P.mf.transform(matrix);
@@ -370,27 +374,41 @@ function compute(node, q) {
   return groupOp(node, q);
 }
 
-function checkDirectPatternSize(source, copies) {
-  if (!isDirectMeshNode(source)) return false;
-  const { node } = assetPlacement(source);
-  const { triangles } = unpackIndexed(D.assetBytes(node));
-  checkJoinedPatternSize(triangles.length / 3, copies);
-  return true;
+// A direct mesh keeps its index count under placement. Read that count before
+// building or transforming any Manifold operands.
+function directJoinTriangles(node) {
+  if (node.t === "group" && !node.mods?.length && node.children?.length === 1) {
+    return directJoinTriangles(node.children[0].node);
+  }
+  if (!isDirectMeshNode(node)) return 0;
+  while (!isFullMesh(node)) node = node.src;
+  return unpackIndexed(D.assetBytes(node)).triangles.length / 3;
 }
 
 // buildGroup's rules: solids fused one by one, then the holes cut (an intersect group needs two solids)
 function groupOp(node, q) {
   const kids = node.children || [];
   if (node.t !== "group" || !kids.length) return null;
-  if (node.joinedPattern && fullMeshAssets(kids[0].node).size && !checkDirectPatternSize(kids[0].node, kids.length)) {
+  const full = fullMeshAssets(node).size !== 0;
+  const solidKids = kids.filter(k => !k.hole);
+  const joined = solidKids.length ? solidKids : kids;
+  const limitJoin = full && node.op !== "intersect" && joined.length > 1;
+  const operation = node.joinedPattern ? "joined pattern" : "Group";
+  if (limitJoin) checkJoinSize(joined.reduce((sum, k) => sum + directJoinTriangles(k.node), 0), operation);
+  if (limitJoin && node.joinedPattern && !directJoinTriangles(kids[0].node)) {
     const source = operand(kids[0].node, null, q);
     if (!source) return null;
-    checkJoinedPatternSize(source.mf.numTri(), kids.length);
+    checkJoinSize(source.mf.numTri() * kids.length, operation);
   }
   const solids = [], holes = [];
+  let triangles = 0;
   for (const k of kids) {
     const e = operand(k.node, k.m, q);
     if (!e) return null;
+    if (limitJoin && (!k.hole || !solidKids.length)) {
+      triangles += e.mf.numTri();
+      checkJoinSize(triangles, operation);
+    }
     (k.hole ? holes : solids).push(e.mf);
   }
   let base;
@@ -404,7 +422,7 @@ function groupOp(node, q) {
     for (let i = 1; i < list.length; i++) base = tmp(base.add(list[i]));
   }
   for (const h of holes) base = tmp(base.subtract(h));
-  return finish(base, fullMeshAssets(node).size !== 0);
+  return finish(base, full);
 }
 
 // ---------------------------------------------------------------- pieces

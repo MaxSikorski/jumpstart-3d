@@ -1,10 +1,11 @@
 // Document operations shared by both modes.
 import * as THREE from "three";
-import { store, IDENTITY, nextSeq, findBody, primName } from "./store.js";
+import { store, IDENTITY, nextSeq, findBody, primName, resolveNode } from "./store.js";
 import { uid, clone, nextColor } from "./util.js";
 import { setExpr } from "./params.js"; // jumpstart-3d: parameters
 import { fullMeshAssets } from "./fullmesh.js";
 import { nodeAssets } from "./meshstore.js";
+import { commitMeshCopies } from "./combinesplit.js";
 
 export const M4 = (arr) => new THREE.Matrix4().fromArray(arr);
 export const arr = (m) => m.toArray();
@@ -118,6 +119,16 @@ export function groupBodies(ids, opts = {}) {
   let gid = null;
   store.update((doc) => { gid = groupBodiesInDoc(doc, ids, opts); return gid ? undefined : false; }, opts.label || "Group");
   return gid;
+}
+
+export function groupBodiesChecked(app, ids, opts = {}) {
+  const hasFullDetail = ids.some(id => {
+    const body = findBody(store.doc, id);
+    return body && fullMeshAssets(resolveNode(body.node, store.doc)).size;
+  });
+  if (!hasFullDetail) return groupBodies(ids, opts);
+  let id;
+  return commitMeshCopies(app, doc => { id = groupBodiesInDoc(doc, ids, opts); }, opts.label || "Group").then(() => id);
 }
 
 // jumpstart-3d: prepare a Group without committing, so its pieces share one undo step.

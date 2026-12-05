@@ -378,13 +378,13 @@ Hides bodies from the 3D view and from exports, or shows them again. Handy to ge
 - **Since:** 1.0 · synchronous · one undo step ("Hide" / "Show")
 
 <a id="api-group"></a>
-#### `JS3D.group(ids, [opts]) -> string`
+#### `JS3D.group(ids, [opts]) -> string | Promise<string>`
 Combines two or more bodies into one new body: solids are joined and holes are cut out of them, the same group the app's Group button makes. The parts leave the body list and the group takes their place.
 - **Arguments:** `ids`: two or more body ids. `opts` (`{name, op}`): `name`, the group's name — default `"Group N"`, or `"Hole group N"` when every part is a hole; `op` — leave it out to join, `"intersect"` keeps only what all parts share, `"cut"` cuts every other part out of the first id in `ids`. With `op` the group takes the name of the part it keeps (for `"cut"`, the first id) unless you give one.
-- **Returns:** the new group's id (a string). A group's own position stays `[0, 0, 0]` (the parts keep their places inside it), so read `bbox` for where it is.
+- **Returns:** the new group's id. With full-detail mesh inputs, await the returned promise. A failed mesh build rejects the promise and preserves the input bodies. A group's own position stays `[0, 0, 0]` (the parts keep their places inside it), so read `bbox` for where it is.
 - **Errors:** throws while Chisel, CosForge or Chip Carving is open; when fewer than two ids are given; when an id is not in the design; or when `op` is neither `"intersect"` nor `"cut"`.
 - **Example:** `const box = JS3D.add("box"); const cavity = JS3D.add("box", {hole: true, size: [10, 10, 10]}); JS3D.group([box, cavity], {name: "Enclosure"})`
-- **Since:** 1.0 · synchronous · one undo step ("Group")
+- **Since:** 1.0 · one undo step ("Group")
 
 <a id="api-ungroup"></a>
 #### `JS3D.ungroup(id) -> string[]`
@@ -496,7 +496,7 @@ The same picture as `screenshot`, written as a data address instead of bytes, wh
 Makes a file from the design and hands back its bytes instead of downloading it: a model for a slicer or a CAD program, or the project itself, for a test or a tool.
 - **Arguments:** `kind`: `"stl"`, `"obj"`, `"3mf"`, `"glb"`, `"step"` or `"json"`. `ids`: optional, one body id or a list, to export only those bodies; without it every shown solid is exported, like the Export menu with nothing selected.
 - **Returns:** a promise for the file's bytes (`Uint8Array`). `"json"` is the project file (`save()` as indented text), made at once and ignoring `ids`. STL, OBJ, 3MF and GLB are the menu's own bytes; STEP differs only in its time stamp and an export counter inside the file. Holes and hidden bodies are left out, also when named in `ids`.
-- **Errors:** throws `kind must be "stl", "obj", "3mf", "glb", "step" or "json"`, an unknown body id, a build error on a selected body (the menu would export its last good shape instead), and `nothing to export: holes and hidden shapes are left out` when no solid is left.
+- **Errors:** throws `kind must be "stl", "obj", "3mf", "glb", "step" or "json"`, an unknown body id, a build error on a selected body (the menu would export its last good shape instead), and `nothing to export: holes and hidden shapes are left out` when no solid is left. STEP rejects a selection containing a full-detail mesh. Create a CAD copy or use `ids` to select CAD bodies.
 - **Example:** `const id = JS3D.add("box"); const stl = await JS3D.export("stl", {ids: [id]})`
 - **Since:** 1.0 · async: every shape is built; STL and 3MF then wait for the finer mesh the Export menu's quality setting asks for (Fine can take minutes, and the view's mesh is used if that takes over 4 minutes) · does not change the design
 
@@ -976,7 +976,7 @@ Each item passes, fails or is unverified, with a note for failures and unverifie
 | `JS3D.setColor(ids, "#rrggbb")` | |
 | `JS3D.rename(id, name)` | |
 | `JS3D.setHidden(ids, bool)` | A hidden body stays in `list()` with `hidden: true`, is not drawn and is left out of exports. |
-| `JS3D.group(ids, { name, op })` → id | Combines two or more bodies into one: solids joined, holes cut out. `op: "intersect"` keeps only what all of them share; `op: "cut"` cuts the others out of the first. |
+| `JS3D.group(ids, { name, op })` → id or promise | Combines two or more bodies into one. Await the result for full-detail mesh inputs. `op: "intersect"` keeps only what all of them share; `op: "cut"` cuts the others out of the first. |
 | `JS3D.ungroup(id)` → new ids | Splits a group back into its parts, in the same places. Throws if the body is not a group; throws when the group carries features (they would be lost); throws `this group was stretched at an angle, so it cannot be split back into shapes` when a resize cannot be pushed down into turned parts. Nothing changes when it throws. |
 
 Locks (`locked` in `list()`) are a guard for the mouse; the bridge does not

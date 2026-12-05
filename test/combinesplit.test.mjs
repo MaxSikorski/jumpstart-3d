@@ -32,9 +32,14 @@ test("Group commits 161 disconnected pieces even though the mesh cache holds onl
     });
     kernel.handle({ type: "built", results });
   });
-  // A reintroduced cache barrier fails promptly instead of waiting its 130-second deadline.
+  // A reintroduced cache barrier fails promptly once the coordinator starts polling.
   let now = 0;
-  t.mock.method(Date, "now", () => now += 150000);
+  t.mock.method(Date, "now", () => now);
+  const schedule = setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, delay, ...args) => {
+    if (delay === 25) now += 150_000;
+    return schedule(fn, delay, ...args);
+  });
   try {
     const ids = await commitCombine({ kernel, mode: "beginner", command: null, scene: { errors: new Map() } }, () => "target", "Group");
     assert.equal(ids.length, count);
