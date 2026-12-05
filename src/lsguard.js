@@ -1,5 +1,5 @@
 // jumpstart-3d: Layerscape project guard. A Layerscape diorama travels inside a design (doc.layerscape) and in its own
-// project files, so it is untrusted data. Layerscape (J.Siwek's layerscape.html, in a same-origin frame) draws its
+// project files, so it is untrusted data. Layerscape (the JumpStart original's layerscape.html, in a same-origin frame) draws its
 // pictures with new Image(), builds its piece list with innerHTML and runs loops sized by its settings, so before it
 // opens a project this rebuilds it from known fields only: pictures that are embedded raster data (never an address
 // to fetch), whole-number ids, hex colours, true/false where the app keeps true/false, and every number inside the

@@ -12,21 +12,20 @@ program. Designs can be exported for 3D printing and for CNC machines.
 
 ## Credit
 
-JumpStart 3D was created by **J.Siwek**, who publishes his original under the MIT License. Please credit him
-first.
+JumpStart 3D is based on **the JumpStart original**, which is published under the MIT License. Please credit the original app first.
 
-- Official site: https://classyapps.org/ (his own downloads)
+- Official site: https://classyapps.org/ (original downloads)
 - Source repository: https://github.com/classyapps2026/jumpstart3d
 - His video introducing version 2.0: https://youtu.be/OmoVmYzoIsk
 
 This repository is a **community fork** maintained by **Max Sikorski** with the JumpStart 3D
 community. When the original download went offline in October 2026, the fork put the app back
-online. It follows each new version of J.Siwek's release and adds its own features, listed below.
+online. It follows each new release of the JumpStart original and adds its own features, listed below.
 
 ## Key facts
 
 - **Price:** free. No account needed. Optional support goes to the maintainer's hosting (see the README).
-- **Licence:** AGPL-3.0 for the project from build 24 on; J.Siwek's original code stays MIT. Earlier builds keep their earlier terms.
+- **Licence:** AGPL-3.0 for the project from build 24 on; the JumpStart original's code stays MIT. Earlier builds keep their earlier terms.
 - **Runs in:** any current browser on Mac, Windows, Linux, Chromebook, iPad and iPhone.
 - **Offline:** after the first visit the website keeps a copy and works without internet. The
   single file needs no internet at all.

@@ -487,7 +487,7 @@ test("STEP parts (#173): the parts fields make a link and read back unchanged (s
   assert.deepEqual(read.bodies.map((b) => b.node), doc.bodies.map((b) => b.node));
 });
 
-// J.Siwek 2.8.1.3: the Fasteners dialog keeps its settings on the body (b.fastener), so the dialog can edit the part again
+// The JumpStart original 2.8.1.3: the Fasteners dialog keeps its settings on the body (b.fastener), so the dialog can edit the part again
 test("a body made by the Fasteners dialog passes with its settings; unknown fields, kinds and out-of-range values are refused", () => {
   const doc = { v: 1, id: "f", name: "F", mode: "advanced", created: 1, seq: 1, grid: 1, sketches: [], planes: [], joints: [], bodies: [
     { id: "b1", name: "Hex nut M8", seq: 1, color: "#c7ccd2", hole: false, hidden: false, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
@@ -553,7 +553,7 @@ test("new parts and sweep paths survive sharing and reject unsafe data", async (
   const y = structuredClone(s); y.bodies[0].node.rail = { sketch: 's1', ents: ['missing'] }; throwsShare(() => validateEnvelope(env(y)));
 });
 
-test("J.Siwek 2.9.5 Box Maker sets (a stacked door case) survive sharing; their part references are checked", async () => {
+test("the JumpStart original 2.9.5 Box Maker sets (a stacked door case) survive sharing; their part references are checked", async () => {
   const { BIN_DEFAULTS, binSet } = await import('../src/bins.js');
   const base = fixture('beginner-box'), body = base.bodies[0];
   const o = { ...BIN_DEFAULTS, style: 'door', units: 2, doorPull: 'bar', layout: 'print' };
@@ -577,7 +577,7 @@ test("J.Siwek 2.9.5 Box Maker sets (a stacked door case) survive sharing; their 
   }
 });
 
-test("J.Siwek 2.9.8 Box Maker grids and side joints survive sharing; only his new fields, in his ranges", async () => {
+test("the JumpStart original 2.9.8 Box Maker grids and side joints survive sharing; only its new fields, in its ranges", async () => {
   const { BIN_DEFAULTS, binSet } = await import('../src/bins.js');
   const base = fixture('beginner-box'), body = base.bodies[0];
   const make = (o) => {
@@ -611,7 +611,7 @@ test("J.Siwek 2.9.8 Box Maker grids and side joints survive sharing; only his ne
   throwsShare(() => validateEnvelope(env(twoLids)), 'damaged', /two lids/);
 });
 
-test("J.Siwek 2.9.8.1 door catch survives sharing; only none, light or firm", async () => {
+test("the JumpStart original 2.9.8.1 door catch survives sharing; only none, light or firm", async () => {
   const { BIN_DEFAULTS, binSet } = await import('../src/bins.js');
   const base = fixture('beginner-box'), body = base.bodies[0];
   const make = (o) => {
@@ -671,6 +671,29 @@ test("hinge companions and sketch guide rails check their references and setting
   for (const rv of [-1, Infinity, 100001, '2']) { const x = fixture('beginner-box'); x.bodies[0].node.p.rv = rv; throwsShare(() => validateEnvelope(env(x))); }
 });
 
+
+test("angled extrusion, smart rounding and pipe section settings round-trip", async () => {
+  const d = fixture("advanced-sketch-extrude");
+  const extrusion = d.bodies[0].node;
+  Object.assign(extrusion, { taper: 10, tilt: 20, tiltDir: 90 });
+  extrusion.mods = [{ id: "round", seq: 3, t: "fillet", r: 2, smart: true, edges: [] }];
+  d.bodies.push({ ...d.bodies[0], id: "pipe", seq: 4, node: {
+    t: "pipe", section: "star", size: 10, points: 6, inner: 0.5, rot: 30,
+    edgeSegs: [{ t: "line", a: [0, 0, 0], b: [60, 0, 0] }], mods: [],
+  } });
+  const link = await makeLink(d, BASE);
+  assert.equal(link.ok, true, link.message);
+  assert.deepEqual(await readFragment(link.url.split("#")[1]), snapshot(d));
+  for (const change of [
+    (doc) => { doc.bodies[0].node.tilt = 76; },
+    (doc) => { doc.bodies[0].node.mods[0].smart = "yes"; },
+    (doc) => { doc.bodies[1].node.points = 24.5; },
+  ]) {
+    const input = env(d);
+    change(input.doc);
+    throwsShare(() => validateEnvelope(input), "damaged");
+  }
+});
 
 test("unchecked segment fields and edge paths on other nodes are refused", () => {
   for (const key of ['pathSegs', 'railSegs']) {
@@ -793,7 +816,7 @@ test('tiny normals and conflicting part roles are refused', () => {
   }
 });
 
-// ---------------------------------------------------------------- J.Siwek 2.9.3 parts (#293): gear sets, their joints, Browser folders
+// ---------------------------------------------------------------- the JumpStart original 2.9.3 parts (#293): gear sets, their joints, Browser folders
 // A gear set as the Gears dialog's apply() in advanced.js writes it: placed at (10, 20), each gear its own body; the first holds the set.
 // fullIds: false is what the dialog really saves on a new set (only the first gear in ids; the others point back with gearPart).
 async function gearDoc(o0 = {}, { fullIds = false } = {}) {
@@ -1042,5 +1065,39 @@ test("Box Maker sets (build 31 review): all the compartments together are capped
   for (const [key, good] of [['bin3', true], ['bin4', false], ['case4', false], ['front3', true], ['front4', false], ['lid', true]]) {
     const x = structuredClone(d); x.bodies = [x.bodies[0], { ...structuredClone(body), id: 'p_extra', binPart: 'main' }]; x.bodies[0].bin.ids = { [key]: 'p_extra' };
     if (good) assert.doesNotThrow(() => validateEnvelope(env(x)), key); else throwsShare(() => validateEnvelope(env(x)), 'damaged', /past the end/);
+  }
+});
+
+test("marble runs round-trip through share links and invalid runs are refused", async () => {
+  const d = fixture("beginner-box");
+  d.marbleRun = { v: 1, lanes: 3, printer: "a1mini", pieces: [{ id: "m1", type: "straight", p: { len: 5 } }] };
+  const link = await makeLink(d, BASE);
+  assert.equal(link.ok, true, link.message);
+  const { marbleRun } = await readFragment(link.url.split("#")[1]);
+  assert.equal(marbleRun.lanes, 3);
+  assert.equal(marbleRun.printer, "a1mini");
+  assert.deepEqual(marbleRun.pieces.map(({ id, type, p }) => ({ id, type, p })), d.marbleRun.pieces);
+  assert.deepEqual((await readFragment((await makeLink({ ...d, marbleRun }, BASE)).url.split("#")[1])).marbleRun, marbleRun);
+  for (const bad of [null, { ...d.marbleRun, v: 2 }, { v: 1, pieces: Array(49).fill(d.marbleRun.pieces[0]) },
+    { v: 1, lanes: 6, marble: 25, printer: "a1mini", maxLen: 40,
+      pieces: Array.from({ length: 48 }, (_, i) => ({ id: `m${i}`, type: "straight", p: { len: 8, drop: 7 } })) }]) {
+    const input = env({ ...d, marbleRun: bad });
+    assert.equal((await makeLink(input.doc, BASE)).ok, false);
+    await rejects(() => readFragment(fragOf("d", deflateRawSync(utf8(input)))), "damaged", /marble run/i);
+  }
+});
+
+test("pipe and coil links only accept named sections", () => {
+  const pipe = fixture("beginner-box");
+  pipe.bodies[0].node = { t: "pipe", size: 2, edgeSegs: [{ t: "line", a: [0, 0, 0], b: [10, 0, 0] }], mods: [] };
+  const coil = fixture("advanced-coil");
+  for (const [doc, valid] of [[pipe, "hexagon"], [coil, "triangle-in"]]) {
+    const node = doc.bodies[0].node;
+    node.section = valid;
+    validateEnvelope(env(doc));
+    for (const section of [[valid], "hexgon", "constructor", "toString"]) {
+      node.section = section;
+      throwsShare(() => validateEnvelope(env(doc)), "damaged", /section/);
+    }
   }
 });

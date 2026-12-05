@@ -193,7 +193,7 @@ test("a plain rectangle's badges stay by their own lines, on the outside", async
     const r = near.g.rect, [bx, by] = centre(r);
     const along = (bx - m[0]) * u[0] + (by - m[1]) * u[1], off = out * ((bx - m[0]) * nrm[0] + (by - m[1]) * nrm[1]);
     const half = (Math.abs(nrm[0]) * (r[2] - r[0]) + Math.abs(nrm[1]) * (r[3] - r[1])) / 2;
-    // J.Siwek 3.0.6: Select shows a size tag by each undimensioned line (one per pair of rectangle sides), near the middle: a badge may slide along its line to keep clear of it
+    // The JumpStart original 3.0.6: Select shows a size tag by each undimensioned line (one per pair of rectangle sides), near the middle: a badge may slide along its line to keep clear of it
     const tag = sc.tags.find((t) => t.eid === "e" + a);
     if (tag) expect(overlapped(r, tag.rect, 1), `${letter} badge on its line's size tag`).toBe(false);
     expect(Math.abs(along), `${letter} badge centred along its line`).toBeLessThan(tag ? 18 : 4);

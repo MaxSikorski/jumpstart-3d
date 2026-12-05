@@ -1,7 +1,7 @@
 // Accessible names for icon-only controls: a button that shows only a tooltip (a title) and no text, aria-label or
 // aria-labelledby (Undo, Redo, the view buttons, ...) gets its tooltip as aria-label, at start and when added later; a
 // top-bar button whose text sits only in a .lbl span (hidden by CSS on narrow screens) gets that short text instead of
-// falling back to its long tooltip. J.Siwek's markup stays as it is; a name someone else sets is never touched.
+// falling back to its long tooltip. The JumpStart original's markup stays as it is; a name someone else sets is never touched.
 const SEL = 'button, [role="button"], select, input:not([type="hidden"])';
 const MARK = "data-a11y-tip"; // marks a name we added, so we can refresh or withdraw it
 const WORD = /[\p{L}\p{N}]/u; // a name needs a letter or digit; a glyph like "▶" or "×" is not one

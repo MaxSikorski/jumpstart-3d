@@ -7,7 +7,7 @@ globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null)
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { printsimStub } from "./printsim-rows.mjs";
-// printsim.js owns the rows and registers them with printerpresets.js; bundle both (printsim's other imports stubbed).
+// printsim.js registers the catalog with printerpresets.js; bundle both with app dependencies stubbed.
 const root = fileURLToPath(new URL("../", import.meta.url));
 const bundle = await build({
   stdin: { contents: 'import "./src/printsim.js"; export { PRINTERS, PLATE_PRINTERS, PLATE_KEY, plateDims, getPlatePref, setPlatePref, onPlatePref } from "./src/printerpresets.js"; export { PRINTERS as SIM_PRINTERS } from "./src/printsim.js";', resolveDir: root },

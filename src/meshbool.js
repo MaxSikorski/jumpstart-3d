@@ -1,6 +1,6 @@
 // Joins, cuts and combines that involve an imported mesh run on Manifold (a small triangle-mesh geometry engine) instead of OpenCascade.
 // OpenCascade has to turn every triangle of a mesh into a CAD face first (seconds, and fragile where faces touch); Manifold works on the
-// triangles directly. This file is ours (not J.Siwek's); kernel.js calls it from a few marked places (the import and initMeshBool, the
+// triangles directly. This file is ours (not the JumpStart original's); kernel.js calls it from a few marked places (the import and initMeshBool, the
 // top of evalNode, buildBodies, clearCache).
 //
 // The idea: a "meshy" body is a boolean (a group of two or more children, or a node with a bool mod) with an imported mesh anywhere in

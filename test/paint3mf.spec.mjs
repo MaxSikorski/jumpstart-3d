@@ -84,7 +84,7 @@ async function paintTheCube() {
   await page.waitForFunction(() => document.querySelector("#ps-status")?.textContent.startsWith("Sliced"));
   const paint = async (slot, side) => { await page.click("#ps-frow-" + slot); await clickSide(page, side); };
   const settled = async () => { await page.waitForTimeout(400); await page.waitForFunction(() => document.querySelector("#ps-status")?.textContent.startsWith("Sliced")); };
-  await page.click("#ps-tab-objects"); // J.Siwek 2.9.8.9.x: Orientation moved into the Objects tab
+  await page.click("#ps-tab-objects"); // the JumpStart original 2.9.8.9.x: Orientation moved into the Objects tab
   await page.click("#ps-rx"); // the cube lies on another side: the face that was at the back is on top
   await settled();
   await clickSide(page, "top"); // F5
@@ -178,7 +178,7 @@ test("a body edited into another number of faces loses its face paint in the sim
   await openMenuFor(page, "#bb-printsim"); await page.click("#bb-printsim");
   await page.selectOption("#ps-printer", "p1s");
   await page.click("#ps-frow-1");
-  await page.click("#ps-paint button:has-text(\"Faces\")"); // since J.Siwek's 3.0 picking a filament arms the Brush, not Faces
+  await page.click("#ps-paint button:has-text(\"Faces\")"); // since the JumpStart original's 3.0 picking a filament arms the Brush, not Faces
   await clickSide(page, "top");
   expect(await page.evaluate(() => window.__app.advanced.printSim.st.paint.get("b1").size)).toBe(1);
   await page.click("#cmd-ok");
