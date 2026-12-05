@@ -116,7 +116,9 @@ function failureOf(result) {
   const code = failingCode(errors[0]?.snippet ?? result.error?.snippet);
   const signature = code ? `${first} @ ${code}` : first;
   // a crash anywhere in the attempt wins: a known timeout must never hide one
-  if (messages.some((line) => /\bcrash(?:ed|es)?\b|\bworker process exited\b|\btarget page, context or browser has been closed\b|\bSIG(?:KILL|SEGV|ABRT|BUS)\b/i.test(line))) {
+  // a real crash word anywhere wins; "browser has been closed" is a crash only as the FIRST error (after a test timeout it is the timeout's consequence)
+  if (messages.some((line) => /\bcrash(?:ed|es)?\b|\bworker process exited\b|\bSIG(?:KILL|SEGV|ABRT|BUS)\b/i.test(line)) ||
+      /\btarget page, context or browser has been closed\b/i.test(messages[0] ?? "")) {
     return { reason: "crash", signature };
   }
   if (result.status === "timedOut" || errors.some((error) => error?.name === "TimeoutError") ||

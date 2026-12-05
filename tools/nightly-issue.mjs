@@ -168,7 +168,7 @@ export function crossSummary(dir, ledger = [], today = new Date().toISOString().
   const issue = (reason, signature) => signature ? `${reason}: ${signature}` : reason;
   if (classified.new.length) lines.push("### NEW", ...list(classified.new.map((entry) => `${label(entry)} — ${issue(entry.reason, entry.signature)}`)), "");
   if (changed.length) lines.push("### CHANGED", ...list(changed.map((entry) => `${label(entry)} — ${issue(entry.reason, entry.observedSignature)} (ledger: ${entry.signature})`)), "");
-  if (classified.fixed.length) lines.push("### FIXED (remove from the ledger)", ...list(classified.fixed.map(label)), "");
+  if (classified.fixed.length) lines.push("### FIXED: passed this time (many Firefox/WebKit failures are flaky; remove an entry after a few clean runs)", ...list(classified.fixed.map(label)), "");
   if (notRun.length) lines.push("### Ledger tests that DID NOT RUN", ...list(notRun.map(label)), "");
   // a known failure that no longer runs (renamed, removed, newly skipped) is red until its entry is taken out; a skip entry is expected not to run
   const ok = !problems.length && !errors.length && !classified.new.length && !changed.length && !notRun.some((e) => e.mode !== "skip");

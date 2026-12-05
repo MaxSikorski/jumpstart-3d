@@ -6,7 +6,7 @@ To add an entry, copy the project, file, full title path, and stable first error
 
 ## Seeded 2026-12-05
 
-Draft entries came from 22 of 24 reports in the main nightly run 47541031229. The missing reports were `results-cross-firefox-single-4` and `results-cross-webkit-single-5`. Each entry below still needs review. The five timeout drafts are recorded with `reason: timeout`, so they count as KNOWN (not red); each still needs a look, and one seen only once may not repeat.
+Entries came from two real runs on 2026-12-05: 22 of 24 reports of main's nightly 47541031229 and all 24 of cross-browser run 47556809963 (the newer run's signature wins). Firefox/WebKit failures are flaky from run to run, so an entry that passes once is not removed until it has passed a few times. The missing reports were `results-cross-firefox-single-4` and `results-cross-webkit-single-5`. Each entry below still needs review. The five timeout drafts are recorded with `reason: timeout`, so they count as KNOWN (not red); each still needs a look, and one seen only once may not repeat.
 
 ### single-firefox
 

@@ -144,11 +144,22 @@ test("review (Composer): an entry whose signature is a timeout must say reason: 
   assert.deepEqual(validate([{ ...bad, reason: "timeout" }], today).errors, []);
 });
 
-test("review (Sol, Composer): today's real failures replay against the checked-in ledger as 21 KNOWN, 0 NEW, 0 CHANGED; one changed signature shows", () => {
+test("review (Sol, Composer): the latest real cross-browser run (47556809963) replays against the checked-in ledger with no NEW or CHANGED failures; one changed signature shows", () => {
   const ledger = JSON.parse(readFileSync(new URL("./known-failures.json", import.meta.url), "utf8"));
   const fixture = JSON.parse(readFileSync(new URL("./fixtures/cross-seed-failures.json", import.meta.url), "utf8"));
   const r = classify(fixture, ledger, today);
-  assert.deepEqual([r.new.length, r.changed.filter((e) => e.reason !== "not-run").length, r.known.length], [0, 0, 21]);
+  assert.deepEqual([r.new.length, r.changed.filter((e) => e.reason !== "not-run").length], [0, 0]);
+  assert.ok(r.known.length >= 30, "the run's 30-odd known failures are recognised, got " + r.known.length);
   const mutated = ledger.map((e, i) => (i === 0 ? { ...e, signature: e.signature + " (edited)" } : e));
   assert.equal(classify(fixture, mutated, today).changed.filter((e) => e.reason !== "not-run").length, 1);
+});
+
+test("a test timeout followed by the page closing is a timeout (the closing is its consequence); a page crash anywhere is still a crash", () => {
+  const timeoutThenClosed = { status: "timedOut", errors: [{ message: "Test timeout of 120000ms exceeded." }, { message: "Error: page.waitForFunction: Target page, context or browser has been closed" }] };
+  const known = { ...entry, reason: "timeout", signature: "Test timeout of 120000ms exceeded." };
+  assert.deepEqual(classify([report([timeoutThenClosed])], [known], today).known, [known]);
+  const closedFirst = { status: "failed", errors: [{ message: "Error: locator.click: Target page, context or browser has been closed" }] };
+  assert.equal(classify([report([closedFirst])], [{ ...entry, signature: "Error: locator.click: Target page, context or browser has been closed" }], today).changed[0].reason, "crash");
+  const crashLater = { status: "timedOut", errors: [{ message: "Test timeout of 120000ms exceeded." }, { message: "Error: page crashed" }] };
+  assert.equal(classify([report([crashLater])], [known], today).changed[0].reason, "crash");
 });

@@ -75,7 +75,7 @@ test("crossSummary: known failures and clean passes stay green, changed and new 
   fixed.suites[0].specs[0].tests[0] = { projectName: "site-firefox", status: "expected", results: [{ status: "passed" }] };
   r = summarize(fixed);
   assert.equal(r.ok, true, r.text);
-  assert.match(r.text, /FIXED.*remove from the ledger[\s\S]*b\.spec\.mjs › t/);
+  assert.match(r.text, /FIXED: passed this time[\s\S]*b\.spec\.mjs › t/);
   r = summarize(pass);
   assert.equal(r.ok, false, "a known failure that no longer runs is red: take it out of the ledger (review, Composer)");
   assert.match(r.text, /DID NOT RUN[\s\S]*b\.spec\.mjs › t/);
