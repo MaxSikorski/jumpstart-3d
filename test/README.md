@@ -43,7 +43,7 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 
 ## How CI runs it
 
-The merge gate (`.github/workflows/test.yml`) is small on purpose: it builds both outputs, then runs the smoke spec and the golden exports on each, and takes about 3 minutes, plus the specs a pull request adds or changes. Everything slower runs every night (see below). The full suite runs three ways:
+The merge gate (`.github/workflows/test.yml`) is small on purpose: it builds both outputs, then runs the smoke spec and the golden exports on each, and takes about 3 minutes, plus the specs a pull request adds or changes. Everything slower runs every night (see below). The full suite runs four ways:
 
 - **Merge gate** (`test.yml`, every pull request): both builds, smoke, golden, plus the changed specs.
 - **Nightly** (`nightly.yml`, 07:00 UTC and on main pushes): the whole suite on Chromium and the golden exports (these decide its colour), plus the export judge, the chat judge and the long fuzz as advisory jobs.

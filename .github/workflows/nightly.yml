@@ -62,7 +62,7 @@ jobs:
           [[ "$PROJECTS" == *firefox* ]] && browsers="$browsers firefox"
           [[ "$PROJECTS" == *webkit* ]] && browsers="$browsers webkit"
           if [ "$browsers" = chromium ]; then npx playwright install chromium; else npx playwright install --with-deps $browsers; fi
-      # Headless Firefox on the runner finds no GL driver; the cross job below explains the Xvfb + Mesa route
+      # Headless Firefox on the runner finds no GL driver; cross-browser.yml explains the Xvfb + Mesa route
       - name: Virtual screen for Firefox
         if: ${{ contains(inputs.projects, 'firefox') }}
         timeout-minutes: 5
@@ -367,6 +367,8 @@ jobs:
     name: nightly failures issue
     needs: [playwright, golden, judge, chat-judge, fuzz, lighthouse]
     # only the scheduled or full run on main writes the issue, never a selected-specs run or another branch
+    # continue-on-error: a refused issue write or an unreadable job list marks this job red, never the run (only the ten gate jobs decide its colour)
+    continue-on-error: true
     if: ${{ always() && !cancelled() && inputs.specs == '' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

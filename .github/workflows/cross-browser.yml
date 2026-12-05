@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: cross-browser-${{ github.ref }}
+  # per event too: a manual run never replaces a queued scheduled one
+  group: cross-browser-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -103,4 +104,4 @@ jobs:
           pattern: results-cross-*
           path: reports
       - name: Failing specs per project (fails if a shard report is missing)
-        run: node tools/nightly-issue.mjs --cross-summary reports 24 >> "$GITHUB_STEP_SUMMARY"
+        run: node tools/nightly-issue.mjs --cross-summary reports >> "$GITHUB_STEP_SUMMARY"
