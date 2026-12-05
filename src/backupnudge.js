@@ -71,13 +71,14 @@ export function initBackupNudge(app) {
   const quiet = () => document.visibilityState === "visible" && !busy && (quick || Date.now() - lastActive >= IDLE_MS);
 
   const hide = () => { clearTimeout(timer); timer = null; if (bar) { bar.remove(); bar = null; } };
-  const answer = (patch) => { writeState(store, { answered: Date.now(), ...patch }); hide(); };
+  let sessionAnswer = null; // kept in memory too, so a full localStorage cannot bring the reminder straight back
+  const answer = (patch) => { sessionAnswer = { answered: Date.now(), ...patch }; try { writeState(store, sessionAnswer); } catch (e) { /* storage full: this tab still remembers */ } hide(); };
 
   async function evaluate() {
     const ps = app.projects._store, folder = app.projects._folder;
     const designs = await ps.list();
     const info = await folder.info();
-    const state = readState(store);
+    const state = { ...readState(store), ...(sessionAnswer || {}) };
     const r = shouldAsk({ now: Date.now(), online: navigator.onLine, designs, state, folderFiles: info.files });
     return { ...r, folder: info };
   }

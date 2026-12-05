@@ -800,8 +800,10 @@ export function initProjects(app) {
     const data = JSON.stringify({ app: "jumpstart-3d", backup: 1, when: now.toISOString(), last: ls.get(LS_PREF + ".last"), designs });
     if (share) {
       const file = new File([data], filename, { type: "application/json" });
-      try { if (!navigator.canShare({ files: [file] })) { app.toast("This browser can't share that backup file.", "err"); return; } await navigator.share({ files: [file], title: "JumpStart 3D backup" }); }
-      catch (e) { if (!e || e.name !== "AbortError") app.toast("Couldn't share the backup file.", "err"); return; }
+      let shared = false;
+      try { if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "JumpStart 3D backup" }); shared = true; } }
+      catch (e) { if (e && e.name === "AbortError") return; } // the person closed the share sheet
+      if (!shared && !await offer(filename, data)) return; // this browser would not share the real file: download it instead
     } else if (!await offer(filename, data)) return;
     app.toast(`Backed up ${n(designs.length)}` + (bad ? `, ${n(bad)} could not be read` : ""), bad ? "err" : undefined);
     if (!bad) window.dispatchEvent(new CustomEvent("js3d:backup-done", { detail: { at: started } })); // jumpstart-3d: backup reminder
