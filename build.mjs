@@ -11,7 +11,7 @@
 // tools/helpers/README.md to regenerate them.
 
 import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, statSync, readdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { build } from "esbuild";
 import { createHash } from "node:crypto"; // jumpstart-3d: offline
 import { gzipSize, checkBudget } from "./tools/size-budget.mjs"; // jumpstart-3d: size budget
@@ -61,7 +61,7 @@ const helperImports = (inline) => ({ name: "helper-files", setup(b) {
 rmSync(out, { recursive: true, force: true });
 const appBuild = { ...common, entryPoints: [join(src, "app.js")], format: "esm", loader: { ".html": "text" } };
 const wasmParts = JSON.stringify([{ url: "occt-gz.wasm", gz: true, size: wasmSize }]);
-await build({ ...appBuild, outfile: join(out, "app.js"), plugins: [camWorkerPlugin, helperImports(false)], define: { __WASM_PARTS__: wasmParts, __HELPERS_ID__: JSON.stringify(HELPERS_ID) } }); // the site
+const siteBuild = await build({ ...appBuild, outdir: out, splitting: true, chunkNames: "[name]-[hash]", metafile: true, plugins: [camWorkerPlugin, helperImports(false)], define: { __WASM_PARTS__: wasmParts, __HELPERS_ID__: JSON.stringify(HELPERS_ID) } }); // the site
 await build({ ...appBuild, outfile: join(out, "app.single.js"), plugins: [camWorkerPlugin, helperImports(true)], define: { __WASM_PARTS__: wasmParts, __HELPERS_ID__: '""' } }); // the single file: helper pages inline, nothing to check
 await build({ ...common, entryPoints: [join(src, "worker.js")], format: "esm", outfile: join(out, "worker.js"), external: ["node:*"] });
 await build({ ...common, entryPoints: [join(src, "worker.js")], format: "iife", outfile: join(out, "worker.iife.js"), external: ["node:*"],
@@ -86,7 +86,18 @@ for (const s of [app, appSingle, worker]) if (/<\/script/i.test(s)) throw new Er
 
 // jumpstart-3d: size budget. The gzipped app may grow 5 % over size-budget.json; node build.mjs --bump-budget records a deliberate growth.
 const budgetFile = join(root, "size-budget.json");
-const appGz = gzipSize(app);
+// jumpstart-3d: count shared chunks with the entry script so splitting cannot hide startup growth.
+const siteModules = new Map(Object.entries(siteBuild.metafile.outputs).map(([file, info]) => [basename(file), info.imports]));
+const startupModules = new Set();
+function addStartupModule(file) {
+  if (startupModules.has(file)) return;
+  startupModules.add(file);
+  for (const dep of siteModules.get(file)) if (!dep.external && dep.kind !== "dynamic-import") addStartupModule(basename(dep.path));
+}
+addStartupModule("app.js");
+const marbleModule = [...siteModules.keys()].find((f) => /^marble-.*\.js$/.test(f));
+if (!marbleModule || startupModules.has(marbleModule)) throw new Error("Marble Run Maker must load only when opened");
+const appGz = [...startupModules].reduce((n, f) => n + gzipSize(read(join(out, f))), 0);
 const stamped = (f) => STAMP + HELPERS_ID + "\n" + read(join(src, f)); // jumpstart-3d: helper pages load on demand: the file as docs/helpers/ gets it
 const helpersGz = Object.keys(HELPER_FILES).reduce((n, f) => n + gzipSize(stamped(f)), 0); // the gzipped total of docs/helpers/
 if (process.argv.includes("--bump-budget")) { writeFileSync(budgetFile, JSON.stringify({ "docs/app.js gzip bytes": appGz, "docs/helpers gzip bytes": helpersGz }, null, 2) + "\n"); console.log("size budget recorded:", appGz, "and helpers", helpersGz); }
@@ -106,7 +117,8 @@ if (!shell.includes(fontMarker)) throw new Error('src/index.html is missing ' + 
 const fontCss = read(join(src, "webfonts.css"));
 const fontFiles = readdirSync(join(src, "fonts")).filter((f) => f.endsWith(".woff2"));
 for (const f of fontFiles) if (!fontCss.includes("url(fonts/" + f + ")")) throw new Error("src/webfonts.css has no rule for fonts/" + f);
-const siteShell = shell.replace(fontMarker, () => '<style id="js3d-fonts">' + fontCss + "</style>");
+const preloads = [...startupModules].filter((f) => f !== "app.js").map((f) => '<link rel="modulepreload" href="' + f + '">\n').join("");
+const siteShell = shell.replace(fontMarker, () => '<style id="js3d-fonts">' + fontCss + "</style>\n" + preloads);
 const singleShell = shell.replace(fontMarker, () => '<style id="js3d-fonts">' + fontCss.replace(/url\(fonts\/([^)]+)\)/g, (_, f) => "url(" + dataUri("fonts/" + f, "font/woff2") + ")") + "</style>");
 
 // ---------- site ----------
@@ -116,6 +128,7 @@ writeFileSync(join(docs, "index.html"), siteShell);
 cpSync(join(src, "fonts"), join(docs, "fonts"), { recursive: true });
 cpSync(join(root, "LICENSES", "OFL-1.1-fonts.txt"), join(docs, "fonts", "OFL.txt")); // the license travels with the fonts
 writeFileSync(join(docs, "app.js"), app);
+for (const f of siteModules.keys()) if (f !== "app.js") cpSync(join(out, f), join(docs, f));
 mkdirSync(join(docs, "helpers"), { recursive: true }); // jumpstart-3d: helper pages load on demand
 for (const f of Object.keys(HELPER_FILES)) writeFileSync(join(docs, "helpers", f), stamped(f));
 cpSync(join(out, "worker.js"), join(docs, "worker.js"));
@@ -129,6 +142,11 @@ writeFileSync(join(docs, ".nojekyll"), "");
 // jumpstart-3d: offline. the site's service worker; its cache name comes from the files it keeps, so every build gets its own cache. Not in the single file.
 const swFonts = fontFiles.map((f) => "fonts/" + f); // the fonts are cached too, and part of the cache name
 const swLists = helperLists(); // jumpstart-3d: helper pages load on demand: "precache" ones are saved once the engine is ready, "on-use" ones the first time they are fetched
+for (const f of siteModules.keys()) {
+  if (f === "app.js") continue;
+  // Existing modules remain available offline. The Marble Run Maker entry is cached on first open.
+  (f === marbleModule ? swLists.onUse : swLists.precache).push(f);
+}
 const swHelpers = [...swLists.precache, ...swLists.onUse]; // all of them are part of the cache name
 const swVersion = createHash("sha256").update(Buffer.concat(["index.html", "app.js", "worker.js", "occt-gz.wasm", ...swFonts, ...swHelpers].map((f) => readFileSync(join(docs, f))))).digest("hex").slice(0, 10);
 const swSource = read(join(src, "sw.js"));
@@ -153,5 +171,6 @@ writeFileSync(join(dist, "jumpstart-3d.html"), single);
 
 const mb = (n) => (n / 1048576).toFixed(2) + " MB";
 console.log("docs/app.js:", mb(app.length), " docs/worker.js:", mb(statSync(join(docs, "worker.js")).size), " docs/occt-gz.wasm:", mb(wasmSize));
+console.log("Marble Run Maker (on use):", gzipSize(read(join(docs, marbleModule))), "bytes gzipped");
 console.log("dist/jumpstart-3d.html:", mb(Buffer.byteLength(single)), " (fonts inlined: " + mb(Buffer.byteLength(singleShell) - Buffer.byteLength(siteShell)) + ")");
 console.log("docs/sw.js:", swVersion); // jumpstart-3d: offline

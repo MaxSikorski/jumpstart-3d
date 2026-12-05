@@ -109,6 +109,7 @@ function INIT(cfg) {
       if (!localStorage.getItem("workplane.index.v1")) {
         localStorage.setItem("workplane.index.v1", JSON.stringify(cfg.seedLs.index));
         for (const [id, s] of Object.entries(cfg.seedLs.docs)) localStorage.setItem("workplane.doc.v1." + id, s);
+        if (cfg.seedToken) localStorage.setItem(cfg.marker, cfg.seedToken); // the next page finds it unless the runner dropped the storage
       }
     } catch (e) {}
   }
@@ -241,7 +242,7 @@ async function openOnce(w, cfg) {
   await page.addInitScript(() => { try { if (localStorage.getItem("jumpstart.face") === null) localStorage.setItem("jumpstart.face", "original"); } catch {} });
   await page.addInitScript(INIT, { db: DB, marker: MARKER, noKernel: true, ...cfg });
   const expected = w.tokens;
-  if (cfg.dieEarly) { await page.goto(w.url, { waitUntil: "commit" }); w.tokens = []; return page; }
+  if (cfg.dieEarly) { await page.goto(w.url, { waitUntil: "commit" }); w.tokens = cfg.seedToken ? [cfg.seedToken] : []; return page; }
   await page.goto(w.url);
   await started(page);
   await checkToken(w, page, expected);
@@ -372,13 +373,13 @@ scenario("killed while the older localStorage designs are copied into IndexedDB:
     const w2 = await newWorld(w.context.browser(), w.info); // a fresh storage for each kill point
     try {
       const killed = w2.expectKill();
-      const page = await openPage(w2, { dieEarly: true, seedLs, kill: { kind, at, armed: true } });
+      const page = await openPage(w2, { dieEarly: true, seedLs, seedToken: `seed-${Date.now()}-${at}`, kill: { kind, at, armed: true } });
       const out = await Promise.race([killed, new Promise((res) => setTimeout(() => res("booted"), 8000))]); // no page call is left waiting on a page that may be spinning
       console.log(`chaos migration kill ${kind} #${at} -> ${out}${w2.killWhy ? " at " + w2.killWhy : ""}`);
       if (out !== "killed") continue;
       fired = true;
       await page.close({ runBeforeUnload: false }).catch(() => {});
-      const after = await openPage(w2);
+      const after = await openPage(w2); // throws StorageLost (the scenario retries) when the seed and its marker are gone: the runner dropped the storage, not the app
       const snap = await readAll(after);
       const got = Object.fromEntries(snap.items.map((i) => [i.entry.id, i.doc]));
       for (const id of ids) expect(got[id], `kill #${at}: ${id} after the copy was interrupted`).toBe(docs[id]); // byte for byte

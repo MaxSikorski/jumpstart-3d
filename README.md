@@ -6,14 +6,14 @@ A free 3D CAD tool that runs in your web browser. No install, no account, no ser
 between Tinkercad and a real CAD program: drag shapes together in Beginner mode, or sketch,
 extrude, fillet and shell in Advanced mode.
 
-Created by **J.Siwek**, who publishes his original under the MIT License. Find him at the
-[official site](https://classyapps.org/) (his own downloads), his
-[source repository on GitHub](https://github.com/classyapps2026/jumpstart3d) and his
+Based on **the JumpStart original**, which is published under the MIT License. Find it at the
+[official site](https://classyapps.org/) (original downloads), its
+[source repository on GitHub](https://github.com/classyapps2026/jumpstart3d) and its
 [video introducing 2.0](https://youtu.be/OmoVmYzoIsk).
 
 This repository is the community fork, maintained by **Max Sikorski** with the jumpstart-3d
 community. It put the app back online when the original download disappeared, follows each of
-J.Siwek's releases, and adds some work of its own, listed in
+the JumpStart original's releases, and adds some work of its own, listed in
 [What this repository adds on top of the original](#what-this-repository-adds-on-top-of-the-original).
 See [NOTICE.md](NOTICE.md) for credit and licensing.
 
@@ -104,7 +104,7 @@ const stl = await app.export("stl", { ids: [id] });
 
 For AI agents, see the [MCP server guide](mcp/README.md).
 
-License: From build 24, Max's code is AGPL-3.0-only; if you host a modified copy for others, offer them its source. J.Siwek's original code stays MIT.
+License: From build 24, Max's code is AGPL-3.0-only; if you host a modified copy for others, offer them its source. The JumpStart original's code stays MIT.
 
 ## What people make with it
 
@@ -115,7 +115,7 @@ people named, not by this project.
 
 [![JumpStart 3D Design is BACK! Version 2.0](https://img.youtube.com/vi/OmoVmYzoIsk/hqdefault.jpg)](https://youtu.be/OmoVmYzoIsk)
 
-J.Siwek's own tour of version 2.0, at [Make and Remake](https://www.youtube.com/@MakeandRemake-z5c),
+The JumpStart original's own tour of version 2.0, at [Make and Remake](https://www.youtube.com/@MakeandRemake-z5c),
 October 2026: the three modes, Lathe, 3D Sketch, patterns, the print simulator, Chisel's animator
 and the projector (12½ minutes).
 
@@ -137,7 +137,7 @@ yours could be the first. Questions go in [Discussions](https://github.com/MaxSi
 ### Learn it
 
 JumpStart 3D has 131 step-by-step lessons with animations, behind the **Tutorials** button
-in the top bar: J.Siwek's own (his About text counts fifty-one; he keeps adding, such as the
+in the top bar: the JumpStart original's own (its About text counts fifty-one; more have been added, such as the
 lamp and workshop projects) and the rest added by this community build, first of all "Your first
 print: a box with a hole", then lessons for the toolbar buttons that had none, among them roofs, a snowman, cutter shapes, turning and snapping,
 a tour of the top bar, how the model looks on screen, sketch constraints, a laser cut file, getting a plate
@@ -152,9 +152,9 @@ work; we do not copy it.
 ## What it can do
 
 JumpStart 3D works on Mac, iPad and iPhone as well as Windows, Linux and Chromebooks. It has two
-groups of features: J.Siwek's own, and the ones this community build adds.
+groups of features: the JumpStart original's own, and the ones this community build adds.
 
-### J.Siwek's features
+### The JumpStart original's features
 
 - **Beginner mode:** drag shapes, group them and cut holes, on a 256 × 256 mm build plate.
 - **Advanced mode:** sketches, extrude, revolve, loft, sweep, fillet, chamfer, shell, patterns and
@@ -169,7 +169,7 @@ groups of features: J.Siwek's own, and the ones this community build adds.
   and export of the house with its landscape.
 - **CAM Studio** (new in 2.3): plan and simulate CNC router, mill or laser cuts and save G-code.
   Sending it to a machine over USB asks the browser's own permission first. 2.5 adds a 4th axis
-  (rotary) for round parts, with G-code that has A moves. 2.5.1 (J.Siwek) brings 48 machine
+  (rotary) for round parts, with G-code that has A moves. 2.5.1 (the JumpStart original) brings 48 machine
   profiles (7 with a rotary axis; your own machines can have a rotary axis and a tool changer),
   Fanuc-style and Haas-style G-code (program number, G54, tool length offsets), more materials
   and bits, and toolpaths, G-code and the cutting simulation made in a background worker so the
@@ -359,8 +359,8 @@ and in NOTICE.md.
 
 ## What this repository adds on top of the original
 
-This is the full list of what the JumpStart 3D community build adds to J.Siwek's app. It is all
-ours, not his. The code for each sits in its own module or in a short, marked block, so a new
+This is the full list of what the JumpStart 3D community build adds to the JumpStart original's app. It is all
+our additions. The code for each sits in its own module or in a short, marked block, so a new
 upstream version stays easy to merge.
 
 ### Making things
@@ -450,7 +450,7 @@ upstream version stays easy to merge.
 - The website keeps the 7 MB kernel as a separate file, so the page itself is about 5 MB, against
   about 16 MB for the single file.
 - The About dialog has **Check for updates**, **Visit the community build**, **Support** and
-  **J.Siwek's site**. The update check contacts our GitHub releases only when you click it.
+  **The JumpStart original's site**. The update check contacts our GitHub releases only when you click it.
 
 ### AI and scripting
 
@@ -629,8 +629,8 @@ From build 24 (v2.5.1-community.24) on, this project is licensed under the
 anyone who runs a changed version for others, including as a website, must share their source
 under the same license.
 
-It is based on J.Siwek's JumpStart 3D, which is MIT licensed. His code stays MIT, and his license
-and copyright are kept in [LICENSES/MIT-jumpstart-3d-jsiwek.txt](LICENSES/MIT-jumpstart-3d-jsiwek.txt).
+It is based on the JumpStart original, which is MIT licensed. Its code stays MIT, and its license
+and copyright notice are kept in [LICENSES/MIT-jumpstart-3d-original.txt](LICENSES/MIT-jumpstart-3d-original.txt).
 Builds up to 23 were released under the earlier terms and keep them. Bundled libraries keep their
 own licenses ([THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)). Credit, history and details are
 in [NOTICE.md](NOTICE.md).

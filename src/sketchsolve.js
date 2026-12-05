@@ -1,5 +1,5 @@
 // The sketch solver: one damped least-squares (Levenberg-Marquardt) solve over the whole sketch, the rank count of what
-// is still free, and the plain-English words for a clash. Ours; J.Siwek's constraints.js re-exports it (his solver turned one
+// is still free, and the plain-English words for a clash. Ours; the JumpStart original's constraints.js re-exports it (its solver turned one
 // line at a time and got stuck when two constraints wanted the same line: the hexagon bug). The constraints themselves
 // (what they are, how they are added) stay in constraints.js.
 import { CONSTRAINTS, pruneConstraints } from "./constraints.js";

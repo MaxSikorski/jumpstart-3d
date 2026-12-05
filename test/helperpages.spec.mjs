@@ -227,7 +227,7 @@ test("an on-use helper file is not saved at install; the service worker keeps it
   quarantine(info, ["site-webkit"], "WebKit's internal error with a service worker under Playwright on Linux");
   test.skip(buildOf(info) !== "site", SITE_ONLY);
   test.setTimeout(240_000);
-  // a copy of docs/, so the server can be stopped; helpers/floorplan.html (J.Siwek's Floor Planner) is on-use in tools/helper-files.mjs
+  // a copy of docs/, so the server can be stopped; helpers/floorplan.html (the JumpStart original's Floor Planner) is on-use in tools/helper-files.mjs
   const live = mkdtempSync(join(tmpdir(), "js3d-onuse-"));
   cpSync("docs", live, { recursive: true });
   expect(readFileSync(join(live, "sw.js"), "utf8")).toContain('"helpers/floorplan.html"');

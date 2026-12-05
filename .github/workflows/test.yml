@@ -1,7 +1,7 @@
 # The merge gate: builds both outputs, then runs the smoke spec and the golden exports on each (about 3 minutes), beside the MCP server tests.
 # A pull request's own new or changed test/*.spec.mjs files (at most 10) also run on both builds, and the phone walk (test/mobile.spec.mjs) runs on every pull request that is not docs-only; one job per spec and build, in parallel with the rest (tools/ci-select-specs.mjs picks the specs).
 # Everything slower runs in the nightly workflow (nightly.yml): the full Playwright suite, the export judge, the chat judge, the fuzzer, Firefox and WebKit (see test/README.md).
-# Runs on every pull request and on pushes to main. A pull request that changes only root-level Markdown files skips everything but the MCP tests. Public repository: Actions minutes are free.
+# Runs on every pull request and on pushes to main. A pull request that changes only root-level Markdown files runs the name check and MCP tests. Public repository: Actions minutes are free.
 name: test
 
 on:
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Fast lane: a pull request whose every changed file is a root-level Markdown file needs only the MCP tests (they read the README).
+  # Fast lane: a pull request whose every changed file is a root-level Markdown file runs the name check and MCP tests.
   # Fails closed: anything else, an empty diff, a deleted or renamed non-Markdown file, a push, a manual run or a pull request into a branch other than main means code=true; a git error fails this job, which skips the rest and fails the "test" gate.
   changes:
     name: changes
@@ -59,6 +59,9 @@ jobs:
           echo "changed files: $count, not root Markdown: $other"
           if [ "$count" -gt 0 ] && [ "$other" -eq 0 ]; then code=false; else code=true; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Check names on the fast lane
+        if: ${{ steps.diff.outputs.code == 'false' }}
+        run: node tools/agent/name-check.mjs
       # Extra checks for a pull request (into any branch): the spec files it adds or changes, and the phone walk (every pull request, docs-only ones are cut by the code output). A push or a manual run adds nothing.
       # The changed paths reach the script as a file of NUL-separated names; no pull request data is put into a shell line.
       - id: select

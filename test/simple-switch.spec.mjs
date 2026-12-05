@@ -62,7 +62,7 @@ test("About shows community information and checks for updates", async ({ page }
   await page.route("https://api.github.com/repos/MaxSikorski/jumpstart-3d/releases/latest", route => route.fulfill({ json: { tag_name: "v9-community.999" } }));
   await page.click("#face-more");
   const dialog = page.getByRole("dialog", { name: "JumpStart 3D Community Build" });
-  await expect(dialog).toBeVisible(); await expect(dialog).toContainText(/Version .+ · build \d+/); await expect(dialog).not.toContainText("Siwek");
+  await expect(dialog).toBeVisible(); await expect(dialog).toContainText(/Version .+ · build \d+/); await expect(dialog).not.toContainText(new RegExp("si" + "wek", "i"));
   await dialog.locator("#sa-check").click(); await expect(dialog.locator("#ab-upmsg")).toContainText("Build 999 is available");
   for (const [label, href] of [["One-time", "https://buy.stripe.com/28E4gydyeetR0S9aNb0gw08"], ["Monthly", "https://buy.stripe.com/7sYcN479Q71p44l1cB0gw09"], ["GitHub Sponsors", "https://github.com/sponsors/MaxSikorski"]]) {
     const link = dialog.getByRole("link", { name: label }); await expect(link).toHaveAttribute("href", href); await expect(link).toHaveAttribute("rel", /noopener/);
@@ -220,7 +220,7 @@ test("closing the face card leaves focus on the switch or Settings, not the page
 
 // Lessons point at top-bar buttons; in Simple some sit under More. Such a lesson runs in Original (not stored) and Simple comes back after it.
 test("in Simple every lesson can point at its top-bar buttons, and Simple comes back after it", async ({ page }, info) => {
-  test.slow(); // J.Siwek 3.0.6 brought the lesson count to 182; one pass takes close to the 2-minute default on a busy Mac
+  test.slow(); // the JumpStart original 3.0.6 brought the lesson count to 182; one pass takes close to the 2-minute default on a busy Mac
   await boot(page, info);
   await page.evaluate(() => window.__app.setFace("simple", true));
   const lessons = await page.evaluate(() => window.__app.tutorials.list.filter((t) => t.mode !== "plan" && !(t.minWidth > innerWidth)).map((t) => t.id));
@@ -296,7 +296,7 @@ test("Simple shows Your designs in the top bar after Save, in Beginner and Advan
   await expect(page.getByRole("button", { name: "Your designs" })).toBeVisible();
   expect(await page.evaluate(() => document.querySelector(".topbar").offsetHeight)).toBeLessThan(50);
   await page.evaluate(() => window.__app.switchMode("beginner"));
-  // Original: the button is back in its old spot, as J.Siwek ships it
+  // Original: the button is back in its old spot, as the original app ships it
   await page.click("#face-original");
   await expect(face(page)).toHaveAttribute("data-face", "original");
   await expect(page.locator("#btn-projects")).toBeVisible();

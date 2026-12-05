@@ -173,7 +173,7 @@ test("Offset face: head grab corridor and a 60 px drag change the offset", async
   expect(Number(await page.locator("#of-d").inputValue())).toBeGreaterThan(before);
 });
 
-// J.Siwek 3.0 "Extrude on faces like Fusion 360" with our shared arrow: press on a flat face and drag pulls it; a second face on the same plane is added
+// The JumpStart original 3.0 "Extrude on faces like Fusion 360" with our shared arrow: press on a flat face and drag pulls it; a second face on the same plane is added
 test("Press Pull: with Extrude open, a press on a body's top face and a drag up pulls that face", async () => {
   await loadDoc(page, newDoc("Press pull", "advanced", { bodies: [box()] }));
   await page.evaluate(() => { const v = window.__app.vp; v.view.az = -0.5; v.view.el = 0.65; window.__app.fit(); });

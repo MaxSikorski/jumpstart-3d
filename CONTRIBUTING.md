@@ -102,7 +102,7 @@ UPSTREAM-README.md         the author's README from the source release
 - Do not commit `docs/` or `dist/`. Pull requests carry source only: the
   maintainer's release step builds `docs/` onto the `release` branch (the
   site) and attaches the single file to the release.
-- Keep "Created by J.Siwek" in the About dialog. Our additions are listed in the README, not claimed as the original.
+- Keep "Based on the JumpStart original" in the About dialog. Our additions are listed in the README, not claimed as the original.
 
 ### The short version
 
@@ -125,7 +125,7 @@ UPSTREAM-README.md         the author's README from the source release
 
 ### Things we will ask you to keep
 
-- **The credit.** "Created by J.Siwek" in the About dialog stays. Our own
+- **The credit.** "Based on the JumpStart original" in the About dialog stays. Our own
   additions are listed in the README ("[What this repository adds on top of the original](README.md#what-this-repository-adds-on-top-of-the-original)"), not claimed as the original.
 - **One file, no install.** Any change must still work from the single
   offline file as well as the website.

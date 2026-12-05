@@ -216,6 +216,17 @@ app.colorLitho = initColorLitho(app);
 // jumpstart-3d: match the static splash before the app loads.
 { const sv = document.getElementById("sp-ver"); if (sv) sv.textContent = "Version " + BUILD_LABEL; }
 app.bricks = initBricks(app);
+// jumpstart-3d: load the studio on its first open, sharing one import across clicks.
+let marbleLoading;
+app.openMarble = async () => {
+  try {
+    marbleLoading ??= import("./marble.js").then(({ initMarble }) => (app.marble = initMarble(app)));
+    (await marbleLoading).open();
+  } catch (error) {
+    marbleLoading = undefined;
+    app.toast("Could not open Marble Run Maker: " + error.message, "err");
+  }
+};
 app.voxel = initVoxel(app);
   // Save makes a new version (v1, v2...); the number shows next to the name
   app.onVersion = () => app.refreshUI && app.refreshUI("version");
@@ -907,8 +918,27 @@ app.showAbout = function () {
         el("a", { class: "btn primary", id: "ab-community", href: "https://github.com/MaxSikorski/jumpstart-3d", target: "_blank", rel: "noopener" }, "Visit the community build"),
         // jumpstart-3d: support link (community build), at the top of About
         el("a", { class: "btn", id: "ab-support", href: "https://buy.stripe.com/28E4gydyeetR0S9aNb0gw08", target: "_blank", rel: "noopener" }, "Support"),
-        el("a", { class: "btn", id: "ab-site", href: SITE_URL, target: "_blank", rel: "noopener" }, "J.Siwek's site")),
+        el("a", { class: "btn", id: "ab-site", href: SITE_URL, target: "_blank", rel: "noopener" }, "The JumpStart original's site")),
       el("p", { class: "ab-upmsg", id: "ab-upmsg", role: "status", hidden: true }),
+      sec("New in version 3.0.8.2", [
+        ["Grandstands and a winners' podium:", "pick a piece in the Marble Run Maker and add a grandstand beside it: 1 to 4 rows of seats, each a cup a spare marble sits in, so your audience is extra marbles (empty, half full or full). They bounce and cheer when the race goes past and at the end. A podium (2nd, 1st, 3rd, numbered) shows the first three marbles on top after each race. Both print with no supports."],
+        ["Marble Run parts in your design:", "Send to design (in the Marble Run Maker's top bar, the Print view, or Send this piece on a picked piece) brings the whole run, just one piece, or one of each part into Beginner or Advanced, standing as built or laid out flat for printing. They come in as shapes you can move, resize, colour, group, cut and fillet (in Advanced, in a folder in the Browser), and the run itself stays in the Marble Run Maker to change later."],
+      ]),
+      sec("New in version 3.0.8.1", [
+        ["More Marble Run pieces:", "a Drop tower made of round sections that stack and push together (1 to 8: add sections to drop the track lower wherever you want), a Loop-the-loop in two sizes with its own steep run-in (too slow and the marble falls off), a Peg board where marbles bounce off pegs like a pinball game and come out in any lane, and a Shortcut hole where slow marbles drop through to a track underneath while fast ones jump over it. The Spiral funnel now comes in four sizes and the Spiral tower in three."],
+        ["Signs:", "put a sign on a post beside any piece: type up to three lines of words (three letter styles), or trace a picture (its dark shapes are raised on the sign), pick the size, post height and side. Signs print flat with the words raised 1 mm and stand in a little stand with a slot."],
+        ["Still no supports:", "the new parts print flat side down too: tower sections stand up with a 45° socket, the loop is printed in two halves lying flat with 45° sides inside, and pegs and holes go straight up and down."],
+      ]),
+      sec("New in version 3.0.8", [
+        ["Marble Run Maker:", "a studio in More (Beginner and Advanced). Snap together a marble run from 20 kinds of piece: straights, curves, U-turns, S-bends, wiggles, hills, drop steps, jumps, a spiral tower, a funnel, gates, a switch, a merge, a paddle wheel, a pinwheel, and the start and finish. Pick 1 to 6 lanes carved for your marble size (½ inch to 1 inch), set each piece's length, slope and more, and the run stands on roller-coaster poles made for every joint."],
+        ["Test it:", "race up to six marbles in the colours you pick down the run, in slow motion if you like. Gates open and close, the switch sends marbles each way in turn, wheels spin as marbles pass, fast marbles clear the jump and slow ones fall short, and the finish shows who won (and which marbles fell off or got stuck)."],
+        ["Print it:", "every part is made to print flat side down with no supports. Pick your printer and the longest piece it can take (say 160 mm): longer pieces are cut into parts that meet on a pole, and poles taller than the printer are cut into sections that slot together. Export one 3MF with every part laid out on beds, a zip of STL files with how many of each to print, or add the run to the design, standing or laid out for printing. The run is saved in your design, with undo."],
+      ]),
+      sec("New in version 3.0.7", [
+        ["Extrude at an angle:", "Extrude has an Angle section. Taper angle leans the sides as the shape is pushed out: positive narrows it (like a mold's draft), negative widens it. Tilt leans the whole extrusion over, toward X, Y or any angle you type, keeping its height. Both work with Symmetric, Two sides and Cut, and with any drawn shape, holes included."],
+        ["Smart fillet and chamfer:", "with Smart on (it is, unless you turn it off), no edge makes the whole fillet or chamfer fail: each picked edge gets the biggest size that fits, up to the one asked for, or stays sharp, and a note says which edges were made smaller. Smart pick adds Similar edges (like the one picked), every Outside corner or every Inside corner of the shape."],
+        ["Pipe shapes:", "Pipe has 12 section shapes to pick from: round, square, rectangle, rounded square, oval, half round, triangle, pentagon, hexagon, octagon, star (any number of points) and cross, each with its own sizes and a Turn angle, solid or hollow with an even wall, and as an open channel too."],
+      ]),
       sec("New in version 3.0.6.13", [
         ["Feature labels are the same every time:", "faces, edges and holes are numbered by where they are on the body (top to bottom, front to back, left to right, then biggest first), not by the order the geometry engine lists them. Everyone who builds the same design, such as a tutorial project, sees the same names (A-F1 is the same face for the whole class), on any computer, at any performance setting, and wherever the body has been moved or turned. Which tags show still depends on the zoom and the Fewer ↔ More slider, but a feature's name doesn't change."],
       ]),
@@ -1535,7 +1565,7 @@ app.showAbout = function () {
         ["Mesh detail:", "Normal, Fine, Extra fine or a custom level up to 32× in the Customize menu: how finely curved surfaces are divided into triangles, in the view and in STL, OBJ and 3MF exports. STEP is exact at every level. The menu shows the triangle count of your design and estimates it for other levels; above 500,000 it asks first, because building can take minutes."], // jumpstart-3d: Customize replaces the theme icon
         ["Help:", "press ? for every keyboard shortcut; right-click a shape for copy, paste, duplicate and delete."]]),
       // the author's credit from v1.93.8 stays in this community build (see NOTICE.md)
-      el("p", { class: "ab-credit" }, "Created by J.Siwek"),
+      el("p", { class: "ab-credit" }, "Based on the JumpStart original"),
       el("p", { class: "ab-credit-sub" }, "Created with Vibe Coding Assistance"),
       el("p", { class: "ab-credit-sub" }, "Community build maintained by Max Sikorski · ",
         el("a", { href: "https://github.com/MaxSikorski/jumpstart-3d", target: "_blank", rel: "noopener" }, "github.com/MaxSikorski/jumpstart-3d")),
@@ -1882,7 +1912,7 @@ app.promptValue = function ({ at, label, value, onOk, onCancel, unit = getUnit()
 };
 
 // ------------------------------------------------------------------ keyboard
-import { initEscapeKey } from "./escapekey.js"; // jumpstart-3d: Escape and dialogs (imported here, not at the top, so J.Siwek's import list merges cleanly)
+import { initEscapeKey } from "./escapekey.js"; // jumpstart-3d: Escape and dialogs (imported here, not at the top, so the JumpStart original's import list merges cleanly)
 // jumpstart-3d: keyboard access. true from a mouse press until the next key press: a button focused this way still hands Tab to the size box (:focus-visible cannot tell, the browser has already seen the key)
 let focusByMouse = false, keyAfterMouse = false;
 document.addEventListener("pointerdown", () => { focusByMouse = true; }, true);

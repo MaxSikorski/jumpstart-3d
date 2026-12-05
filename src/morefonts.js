@@ -1,4 +1,4 @@
-// jumpstart-3d: the 42 extra Text fonts (J.Siwek's fonts_more.js, 1.9 MB) are not part of the app: helperAsset gives his file as text
+// jumpstart-3d: the 42 extra Text fonts (the JumpStart original's fonts_more.js, 1.9 MB) are not part of the app: helperAsset gives its file as text
 // (inline in the single file; on the site from helpers/, which the service worker saves quietly once the engine is ready, so they work
 // offline after the first visit). It is read here as data, never run as code. The page reads them when a font picker is built (the
 // picker lists them once they are in) and before any build or STEP export of a body whose text uses a font other than the three
