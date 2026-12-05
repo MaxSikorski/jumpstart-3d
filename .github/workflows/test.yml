@@ -61,12 +61,7 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
       - name: Check names on the fast lane
         if: ${{ steps.diff.outputs.code == 'false' }}
-        run: |
-          if [ -f tools/agent/name-check.mjs ]; then
-            node tools/agent/name-check.mjs
-          else
-            echo "Name check is not available yet; skipping"
-          fi
+        run: node tools/agent/name-check.mjs
       # Extra checks for a pull request (into any branch): the spec files it adds or changes, and the phone walk (every pull request, docs-only ones are cut by the code output). A push or a manual run adds nothing.
       # The changed paths reach the script as a file of NUL-separated names; no pull request data is put into a shell line.
       - id: select
