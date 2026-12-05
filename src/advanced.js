@@ -1708,14 +1708,17 @@ export function initAdvanced(app) {
           if (st.mode === "two") body.append(row("Side 2", app.numField({ value: st.dist2, id: "ex-dist2", min: 0, step: 1, live: true, expr: exprOf(st, "dist2"), onCommit: (v, t) => { st.dist2 = v; setExpr(st, "dist2", t); refresh(false); } }), "ex-dist2")); // jumpstart-3d: parameters
           // at an angle: taper the sides, or lean the whole extrusion over
           if (kind === "extrude") {
-            body.append(el("div", { class: "subhead" }, "Angle"));
-            body.append(row("Taper angle", app.numField({ value: st.taper || 0, id: "ex-taper", min: -60, max: 60, step: 1, angle: true, unit: "°", live: true, onCommit: (v) => { st.taper = Math.max(-60, Math.min(60, v)); refresh(false); } }), "ex-taper"));
-            body.append(row("Tilt", app.numField({ value: st.tilt || 0, id: "ex-tilt", min: -75, max: 75, step: 5, angle: true, unit: "°", live: true, onCommit: (v) => { st.tilt = Math.max(-75, Math.min(75, v)); refresh(false); } }), "ex-tilt"));
+            // folded until opened (open by itself when the extrusion already has a taper or tilt), so the panel stays short
+            const ang = el("details", { class: "sh-more", id: "ex-angle", open: st.angleOpen || st.taper || st.tilt || undefined, ontoggle: () => { st.angleOpen = ang.open; } });
+            ang.append(el("summary", {}, "Angle"));
+            ang.append(row("Taper angle", app.numField({ value: st.taper || 0, id: "ex-taper", min: -60, max: 60, step: 1, angle: true, unit: "°", live: true, onCommit: (v) => { st.taper = Math.max(-60, Math.min(60, v)); refresh(false); } }), "ex-taper"));
+            ang.append(row("Tilt", app.numField({ value: st.tilt || 0, id: "ex-tilt", min: -75, max: 75, step: 5, angle: true, unit: "°", live: true, onCommit: (v) => { st.tilt = Math.max(-75, Math.min(75, v)); refresh(false); } }), "ex-tilt"));
             // (always shown, so typing a tilt never rebuilds the panel under the cursor)
             const dirs = [[0, "→ X"], [90, "↑ Y"], [180, "← −X"], [270, "↓ −Y"]];
-            body.append(row("Lean toward", seg(dirs.map(([v, l]) => [String(v), l]), dirs.some(([v]) => v === st.tiltDir) ? String(st.tiltDir) : null, (v) => { st.tiltDir = +v; refresh(); }, "ex-tiltdir")));
-            body.append(row("…or angle", app.numField({ value: st.tiltDir || 0, id: "ex-tiltdir-n", min: -360, max: 360, step: 15, angle: true, unit: "°", live: true, onCommit: (v) => { st.tiltDir = ((v % 360) + 360) % 360; refresh(false); } }), "ex-tiltdir-n"));
-            body.append(el("div", { class: "hint", id: "ex-anglehint", style: { padding: 0 } }, "Taper leans the sides: positive narrows the shape as it goes (like a mold's draft), negative widens it. Tilt leans the whole extrusion over toward a direction of the sketch (X, Y), keeping its height. Both work with Symmetric and Two sides, and with Cut."));
+            ang.append(row("Lean toward", seg(dirs.map(([v, l]) => [String(v), l]), dirs.some(([v]) => v === st.tiltDir) ? String(st.tiltDir) : null, (v) => { st.tiltDir = +v; refresh(); }, "ex-tiltdir")));
+            ang.append(row("…or angle", app.numField({ value: st.tiltDir || 0, id: "ex-tiltdir-n", min: -360, max: 360, step: 15, angle: true, unit: "°", live: true, onCommit: (v) => { st.tiltDir = ((v % 360) + 360) % 360; refresh(false); } }), "ex-tiltdir-n"));
+            ang.append(el("div", { class: "hint", id: "ex-anglehint", style: { padding: 0 } }, "Taper leans the sides: positive narrows the shape as it goes (like a mold's draft), negative widens it. Tilt leans the whole extrusion over toward a direction of the sketch (X, Y), keeping its height. Both work with Symmetric and Two sides, and with Cut."));
+            body.append(ang);
           }
         }
         if (!editing || editing.mod) {

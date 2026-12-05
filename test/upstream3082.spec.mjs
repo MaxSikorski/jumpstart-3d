@@ -35,6 +35,8 @@ test("taper and tilt change an extrusion while its distance stays bound to a par
 
   await page.evaluate((id) => window.__app.advanced.editBody(id), plain.id);
   await expect(page.locator("#ex-dist")).toHaveValue("rise");
+  await expect(page.locator("#ex-angle")).not.toHaveAttribute("open", ""); // folded while the extrusion is plain
+  await page.locator("#ex-angle > summary").click();
   await field(page, "ex-taper", 10);
   await field(page, "ex-tilt", 20);
   await page.locator("#ex-tiltdir").getByRole("button", { name: "↑ Y", exact: true }).click();
