@@ -811,6 +811,19 @@ test.describe("in the app", () => {
   });
 
   // jumpstart-3d: review fix H6 (rf-shell): the units' columns were at least 300 px wide
+  // jumpstart-3d: the form focused First name 50 ms after opening, which on a slow machine pulled typing out of Last name (CI, 2026-12-09)
+  test("Academy: a new profile form leaves the focus where the user put it", async ({ page }) => {
+    await page.locator("#btn-tutorials").click();
+    await page.locator("#tut-academy").click();
+    await page.locator("#ac-new").click();
+    await page.locator("#ac-last").focus();
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => document.activeElement && document.activeElement.id)).toBe("ac-last");
+    await page.keyboard.type("Lopez");
+    await expect(page.locator("#ac-last")).toHaveValue("Lopez");
+    await expect(page.locator("#ac-first")).toHaveValue("");
+  });
+
   test("Academy: the units fit a 360 px phone", async ({ page }) => {
     const errors = watchErrors(page);
     await loadDoc(page, newDoc("On a phone", "beginner"));

@@ -78,7 +78,8 @@ export function initAcademyUI(app, core) { // jumpstart-3d: was initAcademy; the
           home(kept);
           if (isNew) app.toast(`Welcome to the Academy, ${kept.first}!`);
         } }, isNew ? "Make my profile" : "Save"))));
-    setTimeout(() => first.focus(), 50);
+    // jumpstart-3d: only when nothing else has focus yet: on a slow machine the late focus pulled typing out of Last name into First name
+    setTimeout(() => { const f = document.activeElement; if (!f || f === document.body || !f.closest || !f.closest("input, select, textarea, button")) first.focus(); }, 50);
   }
 
   function home(p) {
