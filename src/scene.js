@@ -382,6 +382,7 @@ export class SceneSync {
         key = bodyKey(resolved, doc) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
       } catch (e) {
         this.errors.set(b.id, "Couldn't read this body's sketch");
+        delete b._key; // jumpstart-3d: rf5-key-stl. a body whose recipe can't be read has no key, so refresh never reads a cached mesh for it
         continue;
       }
       b._key = key;

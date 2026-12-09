@@ -202,7 +202,7 @@ export function parseScanProject(buf, opts = {}) {
       if (!out.I || out.I.n % 3) throw damaged("a scan's triangles are broken");
     } else {
       out = { P: coordSpec(s2.P, "a scan's points"), C: spec(s2.C, BYTES, "a scan's colors"), N: coordSpec(s2.N, "a scan's normals") };
-      if (!out.P || out.P.n < 3) throw damaged("a scan has no points");
+      if (!out.P) throw damaged("a scan has no points"); // jumpstart-3d: rf5-scan: a point list with nothing in it is dropped below
     }
     if (i < maxScans) for (const s of Object.values(out)) if (s) bytes += s.b - s.a;
     return out;
@@ -215,25 +215,27 @@ export function parseScanProject(buf, opts = {}) {
     return { img: u8.subarray(a, b), W: f.W, H: f.H, ang: cleanAngle(f.ang), photo: f.photo === true, name: cleanName(f.name) };
   });
   const scans = [];
+  let empty = 0; // jumpstart-3d: rf5-scan: scans with no usable triangles or points (cut down to nothing), left out
   for (const [i, s2] of scansIn.slice(0, maxScans).entries()) {
     const sp = scanSpecs[i];
     const sc = { name: cleanName(s2.name), source: typeof s2.source === "string" && /^[a-z]{1,20}$/.test(s2.source) ? s2.source : null, unitNow: oneOf(s2.unitNow, UNITS), visible: s2.visible !== false };
     if (sp.V) {
       const m = cleanMesh({ V: coords(sp.V), I: copy(sp.I), C: copy(sp.MC) });
-      if (!m) throw damaged("a scan has no usable triangles");
+      if (!m) { empty++; continue; } // jumpstart-3d: rf5-scan: was "damaged", which refused the scans that were fine too
       sc.mesh = m;
     } else {
       const s = cleanScan({ P: coords(sp.P), I: null, C: copy(sp.C), N: coords(sp.N) });
-      if (s.P.length < 3) throw damaged("a scan has no usable points");
+      if (s.P.length < 3) { empty++; continue; } // jumpstart-3d: rf5-scan
       sc.P = s.P; sc.C = s.C; sc.N = s.N;
     }
     scans.push(sc);
   }
+  if (!frames.length && !scans.length) throw new Error("That Scan Studio project's scans have no points or triangles left, so it wasn't opened. What you had open is still here."); // jumpstart-3d: rf5-scan
   return {
     level: oneOf(meta.level, LEVELS), quality: oneOf(meta.quality, QUALITIES), color: meta.color !== false,
     params: isObj(meta.params) ? cleanParams(meta.params, opts.params || DEFAULT_PARAMS) : null,
     device: oneOf(meta.device, DEVICES), frames, scans,
-    dropped: { frames: Math.max(0, framesIn.length - maxPics), scans: Math.max(0, scansIn.length - maxScans) },
+    dropped: { frames: Math.max(0, framesIn.length - maxPics), scans: Math.max(0, scansIn.length - maxScans), empty }, // jumpstart-3d: rf5-scan: empty
   };
 }
 
@@ -274,6 +276,23 @@ export function workSnapshot(ui, prefs, state = projectState(ui, prefs)) {
 // true when the work is still exactly the snapshot (nothing added, removed or changed since it was taken)
 export function sameWork(ui, prefs, snap) {
   return !!ui && !!snap && same(workSnapshot(ui, prefs).key, snap.key);
+}
+// jumpstart-3d: rf5-scan: what Save project writes always opens. savableScan(rec) is true when parseScanProject keeps that
+// projectState scan record: a surface with at least one usable triangle, or at least one finite point. A scan cut down to
+// nothing fails it; Save project leaves it out (and says so), and opening drops one with a note.
+export function savableScan(s) {
+  if (!s) return false;
+  if (s.V) return !!s.I && cleanMesh({ V: s.V, I: s.I, C: null }) !== null;
+  return !!s.P && cleanScan({ P: s.P, I: null, C: null, N: null }).P.length >= 3;
+}
+// jumpstart-3d: rf5-scan: a later decision wins. Every close request and every Keep working (or Escape on the prompt)
+// takes a new turn; Save project on the prompt keeps the turn it was clicked in, and when the save ends it closes the
+// studio only while that turn is still the latest, the session is the same one, and the work is still what it saved.
+export function closeTurn(ui) {
+  return ui ? (ui.closeTurn = (ui.closeTurn || 0) + 1) : 0;
+}
+export function mayCloseAfterSave(ui, mine, turn, prefs, snap) {
+  return !!snap && !!ui && ui === mine && ui.closeTurn === turn && sameWork(ui, prefs, snap);
 }
 // what closing now would throw away, leaving out `keep` (the scan Add to my design just put in the design): null when
 // nothing would be lost, else { scans, frames, other }: the scans and pictures that are new or changed since ui.saved,

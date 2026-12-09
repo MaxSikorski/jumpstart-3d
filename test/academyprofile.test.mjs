@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { initAcademy, cleanState, mergeMastered, qrText, KEY, MAX_PROFILES, MAX_BYTES } from "../src/academyprofile.js";
+import { initAcademy, cleanState, mergeMastered, qrText, KEY, MAX_PROFILES, MAX_BYTES, MAX_MASTERED } from "../src/academyprofile.js";
 
 // a localStorage stand-in; quota: setItem throws once the stored text would pass it
 function fakeStorage(seed = {}, quota = Infinity) {
@@ -491,4 +491,39 @@ test(`mastering a lesson or editing a profile also stays within ${MAX_BYTES / 10
   assert.equal(shown[0][2].fresh, false, "not shown as freshly mastered");
   assert.deepEqual(Object.keys(academy.profile().mastered), []);
   assert.ok(c.updateProfile(c.profile(), { avatar: "🐼" }), "a small edit that fits is still saved");
+});
+
+// jumpstart-3d: fifth review: the write path keeps the read path's cap on one student's mastered tutorials, so a lesson that
+// says "saved" is still there when the Academy is reopened
+test(`a student with ${MAX_MASTERED} mastered tutorials: a new lesson is refused with a toast, never saved and then dropped on read`, async () => {
+  const full500 = {};
+  for (let i = 0; i < MAX_MASTERED; i++) full500["t" + i] = rec("2026-01-01", 0, "T" + i);
+  const s = setup({ name: "Lopez, Maria, Gem trophy" });
+  const c = await (async () => { let core; const a = initAcademy(s.app, { docName: () => "", loadUI: async () => ({ initAcademyUI: (app, k) => { core = k; return {}; } }) }); await a.load(); return core; })();
+  assert.ok(c.importProfile(file(maria(full500))), `a profile file with ${MAX_MASTERED} mastered tutorials opens`);
+  assert.equal(Object.keys(s.stored().profiles[0].mastered).length, MAX_MASTERED);
+  const before = s.ls.getItem(KEY), toasts = s.toasts.length;
+  const tut = { id: "b-t-gem", title: "Gem trophy", item: "Gem trophy", mode: "beginner" };
+  const shown = [];
+  const academy = initAcademy(s.app, { docName: () => "Lopez, Maria, Gem trophy", loadUI: async () => ({ initAcademyUI: () => ({ showQR: (p, id, o) => shown.push([p, id, o]) }) }) });
+  assert.equal(academy.report({ tut, steps: [], ok: true }), true, "the pass still answers (the QR code shows)");
+  await tick(); await tick();
+  assert.equal(shown.length, 1, "the QR code still shows");
+  assert.equal(shown[0][2].fresh, false, "not shown as freshly mastered (nothing was saved)");
+  assert.equal(s.ls.getItem(KEY), before, "nothing written");
+  assert.equal(s.toasts.length, toasts + 1);
+  assert.match(s.toasts.at(-1)[0], new RegExp(`${MAX_MASTERED} tutorials`));
+  assert.equal(s.toasts.at(-1)[1], "err");
+  // whatever was written reads back whole: the stored state is exactly what cleanState keeps
+  assert.equal(JSON.stringify(cleanState(s.stored())), s.ls.getItem(KEY), "the read path keeps everything the write path stored");
+  // a lesson already among the 500 is not a new record: no toast, still fine
+  const again = setup({ seed: s.stored(), name: "Lopez, Maria, T0" });
+  again.academy.report({ tut: { id: "t0", title: "T0", item: "T0", mode: "beginner" }, steps: [], ok: true });
+  assert.equal(again.toasts.length, 0, "a lesson already recorded needs no room");
+  // one under the cap: the 500th is saved and reads back
+  const room = { ...full500 }; delete room.t499;
+  const one = setup({ seed: { profiles: [maria(room)], active: "apmaria1" }, name: "Lopez, Maria, Gem trophy" });
+  one.academy.report({ tut, steps: [], ok: true });
+  assert.equal(Object.keys(one.stored().profiles[0].mastered).length, MAX_MASTERED);
+  assert.ok(cleanState(one.stored()).profiles[0].mastered["b-t-gem"], "the 500th lesson survives the read");
 });

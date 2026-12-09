@@ -136,3 +136,50 @@ test("within one load an edit that fails keeps the last good shape (as before) a
   assert.equal(scene.views.get("b1").data, built, "the engine's own mesh for this recipe, drawn at once");
   assert.ok(!scene.errors.has("b1"), "the last design's error is not carried over");
 });
+
+// jumpstart-3d: rf5-key-stl (fourth review). A build key is always worked out by the app from the body's recipe, never read from a
+// file: a project can carry a body `_key`, and a body whose recipe cannot be read must not take the mesh cached under that key
+// (Convert answered ok:true with the previous file's shape). store.load drops `_key` from every loaded body, and the scene drops it
+// from a body it cannot read.
+const unreadable = (key) => ({ ...box(), node: { t: "group", children: null }, ...(key ? { _key: key } : {}) }); // resolveNode throws
+
+test("store.load never keeps a body _key from the file", (t) => {
+  store.load(loaded("dK", { ...box(), _key: "from the file" }));
+  assert.ok(!Object.hasOwn(store.doc.bodies[0], "_key"), "the key is the app's to work out");
+  assert.equal(store.doc.bodies[0].id, "b1", "the rest of the body is kept");
+});
+
+test("a loaded body that cannot be read never shows the mesh cached under a key the file carries", (t) => {
+  const { k, scene } = setup(t);
+  follow(t, scene);
+  const built = mesh(10);
+  store.load(loaded("dA", box()));
+  const keyA = store.doc.bodies[0]._key;
+  k.queue.delete(keyA); k.inflight = null;
+  k.meshes.set(keyA, { id: "b1", key: keyA, ok: true, mesh: built });
+  scene.refresh();
+  assert.equal(scene.views.get("b1").data, built);
+  // the next file: the same body id, a recipe that cannot be read, and the first body's key written into it
+  store.load(loaded("dB", unreadable(keyA)));
+  const v = scene.views.get("b1");
+  assert.ok(!v.data, "nothing to show: the recipe could not be read");
+  assert.ok(scene.errors.has("b1"), "the body is named as failed");
+  assert.ok(!store.doc.bodies[0]._key);
+});
+
+test("the scene drops a key it did not work out from a body it cannot read", (t) => {
+  const { k, scene } = setup(t);
+  const built = mesh(10);
+  const first = design("dA", box());
+  scene.sync(first);
+  const keyA = first.bodies[0]._key;
+  k.queue.delete(keyA); k.inflight = null;
+  k.meshes.set(keyA, { id: "b1", key: keyA, ok: true, mesh: built });
+  scene.refresh();
+  // a design handed straight to the scene (not through store.load) with the cached key on an unreadable body
+  const second = design("dB", { ...unreadable(keyA), id: "b2" }); // its own view: only the key could bring the mesh
+  scene.sync(second);
+  assert.ok(!second.bodies[0]._key, "the scene forgets a key it could not work out");
+  assert.ok(!scene.views.get("b2").data, "the cached mesh is not drawn");
+  assert.equal(scene.errors.get("b2"), "Couldn't read this body's sketch");
+});

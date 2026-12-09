@@ -293,3 +293,16 @@ for (const [fmt, s] of [["stl", 1e40], ["3mf", 1e304]]) {
     assert.deepEqual(r.files, []);
   });
 }
+
+// jumpstart-3d: rf5-key-stl (fourth review, Codex Sol). A project file can carry a body `_key`; a build key is always the app's own,
+// worked out from the recipe, so the load convert makes never hands the scene a key from the file (the scene would read the mesh
+// cached under it, even for a body whose recipe cannot be read). The real scene's side is in test/sceneseed.test.mjs.
+test("convert: a body _key in the file is gone before the scene sees the design", async (t) => {
+  const seen = [];
+  const emit = store.emit; // read ahead of every load listener (earlier tests' stand-in scenes write keys on load)
+  t.mock.method(store, "emit", function (k) { if (k === "load") seen.push(store.doc.bodies.map((b) => Object.hasOwn(b, "_key"))); return emit.call(this, k); });
+  const { app, state } = start(t);
+  state.set("a", "ok");
+  await app.convertProject(projectText([{ ...box("a", "Base"), _key: "k:a" }]), ["stl"]);
+  assert.deepEqual(seen.at(-1), [false], "no key from the file at load time");
+});

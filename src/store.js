@@ -124,6 +124,9 @@ export const store = {
 function migrate(doc) {
   const d = { ...newDoc(), ...doc };
   d.bodies = d.bodies || [];
+  // jumpstart-3d: rf5-key-stl. a build key (_key) is the app's own, worked out from the recipe on every sync (scene.js); one carried
+  // by a file is dropped here, so no load (Open, convert, the agent, a link, a saved copy) can point a body at another body's mesh
+  if (Array.isArray(d.bodies)) d.bodies = d.bodies.map((b) => (b && typeof b === "object" && Object.hasOwn(b, "_key") ? (({ _key, ...rest }) => rest)(b) : b)); // jumpstart-3d: rf5-key-stl
   d.sketches = d.sketches || [];
   d.planes = d.planes || [];
   d.joints = d.joints || [];

@@ -629,6 +629,7 @@ export function initProjects(app) {
     for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i));
     let o = 84;
     const e = new Float32Array(16);
+    const rd = (q) => dv.getFloat32(q, true); // jumpstart-3d: rf5-key-stl. a written corner coordinate, read back
     for (const { data, m, b: body } of tris) { // jumpstart-3d: rf3-seed. body, for `written`
       const M = m.elements;
       const P = data.vertices, T = data.triangles;
@@ -645,11 +646,14 @@ export function initProjects(app) {
         for (const f of [nx, ny, nz, ...a, ...b, ...c]) { dv.setFloat32(o, f, true); o += 4; }
         dv.setUint16(o, 0, true); o += 2;
         // jumpstart-3d: test the float32 coordinates actually written, keeping valid facet bytes unchanged.
-        const p = o - 50, at = (k) => [0, 1, 2].map((j) => dv.getFloat32(p + 12 + (k * 3 + j) * 4, true)); // jumpstart-3d: rf3-seed. facetArea
-        const A = at(0), B = at(1), C = at(2), fin = [...A, ...B, ...C].every(Number.isFinite); // jumpstart-3d: rf4-convert. as facetArea
-        const area = fin ? Math.hypot((B[1] - A[1]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[1] - A[1]), (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]), (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])) / 2 : NaN; // jumpstart-3d: rf4-convert
-        if (!(area > 0)) { o = p; if (Number.isNaN(area)) counted = -Infinity; } // jumpstart-3d: rf4-convert. no area, or not finite: dropped
-        else if (written && area > MIN_AREA) counted++; // jumpstart-3d: rf4-convert
+        // jumpstart-3d: rf5-key-stl. read as plain numbers, no arrays per facet: ordinary Export runs this a million times (rf4's arrays
+        // made a million-facet export about 2.5x slower). Only the `written` tally (convert mode) works out the area itself.
+        const p = o - 50, ax = rd(p + 12), ay = rd(p + 16), az = rd(p + 20), bx = rd(p + 24), by = rd(p + 28), bz = rd(p + 32), cx = rd(p + 36), cy = rd(p + 40), cz = rd(p + 44); // jumpstart-3d: rf5-key-stl
+        const ux2 = bx - ax, uy2 = by - ay, uz2 = bz - az, vx2 = cx - ax, vy2 = cy - ay, vz2 = cz - az; // jumpstart-3d: rf5-key-stl
+        const kx = uy2 * vz2 - uz2 * vy2, ky = uz2 * vx2 - ux2 * vz2, kz = ux2 * vy2 - uy2 * vx2, s = kx * kx + ky * ky + kz * kz; // jumpstart-3d: rf5-key-stl. (2 * area)²; float32 corners can't overflow or underflow it
+        if (!Number.isFinite(ax + ay + az + bx + by + bz + cx + cy + cz)) { o = p; counted = -Infinity; } // jumpstart-3d: rf4-convert. a corner that is not finite (a sum of finite float32 values is finite): dropped
+        else if (!(s > 0)) o = p; // jumpstart-3d: rf4-convert. no area: dropped (only exactly zero, as before)
+        else if (written && Math.sqrt(s) / 2 > MIN_AREA) counted++; // jumpstart-3d: rf4-convert
       }
       if (written) tally(written, body, counted); // jumpstart-3d: rf4-convert
     }

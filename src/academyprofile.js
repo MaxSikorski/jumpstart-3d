@@ -189,7 +189,7 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
   }
   // the student mastered a tutorial: record it once, and say what changed (for the window)
   function master(p0, tut) {
-    let was = null, lv0 = 0, b0 = 0, cur = null, gone = false, capped = false;
+    let was = null, lv0 = 0, b0 = 0, cur = null, gone = false, capped = false, many = false;
     const record = (p) => { // jumpstart-3d: the lesson into p (unless it is there already), noting what p had before
       was = p.mastered[tut.id] || null; lv0 = levelOf(p).n; b0 = badges(p).filter((x) => x[3]).length;
       if (!was) p.mastered[tut.id] = { date: today(), xp: lessonOf(p, tut.id) ? XP_LESSON : XP_EXTRA, lesson: lessonOf(p, tut.id), title: tut.title };
@@ -197,16 +197,19 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
     };
     // jumpstart-3d: two tabs: recorded in the stored copy (with the other tab's lessons). A profile removed in the other tab
     // stays removed (fourth review): the lesson is dropped, this tab is told and shows what is stored. A lesson already
-    // recorded writes nothing; a new one respects the 512 KB cap.
+    // recorded writes nothing; a new one respects the 512 KB cap, and the MAX_MASTERED one cleanProfile keeps on read (fifth
+    // review): a 501st lesson would be written, reported saved, then dropped the next time the store is read.
     const r = change((s) => {
       const p = byId(s, p0.id);
       if (!p) { gone = true; return false; }
       record(p);
       if (was) return false;
+      if (Object.keys(p.mastered).length > MAX_MASTERED) { many = true; return false; } // jumpstart-3d: the read path's cap
       if (!fits(s)) { capped = true; return false; }
       s.active = p.id;
     });
     if (gone) app.toast("This student was removed on this computer (in another window), so this lesson was not saved.", "err"); // jumpstart-3d
+    if (many) app.toast(`${p0.first || "This student"} has already mastered ${MAX_MASTERED} tutorials, as many as the Academy keeps for one student, so this lesson was not saved.`, "err"); // jumpstart-3d
     if (capped) full();
     if (!cur) record(cleanProfile(p0)); // jumpstart-3d: not read or removed: this tab's copy, for the QR code only
     // jumpstart-3d: p: the profile as now stored; if the lesson was not saved, a copy with it (not stored) so the QR code still

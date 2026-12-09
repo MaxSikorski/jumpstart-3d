@@ -9,6 +9,7 @@ import {
   unsavedWork, // jumpstart-3d: rf-scan
   projectState, leaveLoss, // jumpstart-3d: rf2-scan
   workSnapshot, sameWork, // jumpstart-3d: rf3-scan
+  savableScan, closeTurn, mayCloseAfterSave, // jumpstart-3d: rf5-scan
 } from "../src/scanguard.js";
 
 const enc = new TextEncoder();
@@ -203,7 +204,7 @@ test(".jsscan: no more than 32 scans, and a point scan with only NaN is refused"
   assert.equal(many.scans.length, 32);
   assert.equal(many.dropped.scans, 8);
   const nan = project((put, arr) => ({ scans: [{ P: arr(new Float32Array([NaN, 2, 3])) }] }));
-  assert.throws(() => parseScanProject(nan), /damaged/);
+  assert.throws(() => parseScanProject(nan), /no points or triangles left/); // jumpstart-3d: rf5-scan: still refused, as having nothing to open
 });
 
 // jumpstart-3d: review fixes (rf-scan) for the 3.0.8.62 port
@@ -385,4 +386,61 @@ test("a save marks the snapshot from its start: a picture added while it runs st
   ui.scans[0].edits = 1; // an edit inside the same arrays while saving also keeps it open
   assert.equal(sameWork(ui, prefs, snap), false);
   assert.equal(sameWork(null, prefs, snap), false); // the session closed meanwhile
+});
+
+// jumpstart-3d: rf5-scan (Sol4 HIGH): what Save project writes always opens. Two scans, one cut down to nothing (the cut
+// leaves an empty triangle list), then Save project: the file used to hold the empty scan and opening refused the whole
+// file, the intact scan with it. Save leaves an empty scan out (savableScan), and opening drops one with a note.
+const emptyCut = () => ({ name: "Cut", visible: true, mesh: { V: new Float32Array(0), I: new Uint32Array(0), C: null } });
+const fileOf = (state) => project((put, arr) => ({
+  ...state,
+  frames: state.frames.map((f) => ({ ...f, img: put(f.img.jpeg) })),
+  scans: state.scans.map((s) => ({ ...s, V: s.V && arr(s.V), I: s.I && arr(s.I), MC: s.MC && arr(s.MC), P: s.P && arr(s.P), C: s.C && arr(s.C), N: s.N && arr(s.N) })),
+}));
+test(".jsscan: a scan with no triangles or points left is dropped with a note, the rest of the file opens (Sol4)", () => {
+  const ui = studio(), prefs = { ...PREFS };
+  ui.scans.push({ name: "Whole", visible: true, mesh: tri() }, emptyCut(), { name: "Gone", visible: true, P: new Float32Array(0), C: null, N: null });
+  const back = parseScanProject(fileOf(projectState(ui, prefs))); // the file the old save wrote: was "damaged"
+  assert.equal(back.scans.length, 1);
+  assert.equal(back.scans[0].name, "Whole");
+  assert.equal(back.dropped.empty, 2);
+  // only empty scans and no pictures: nothing to open, refused without touching what is open
+  const none = studio(); none.scans.push(emptyCut());
+  assert.throws(() => parseScanProject(fileOf(projectState(none, prefs))), /no points or triangles left/);
+  // a scan record that is missing its triangle list is still a broken file
+  assert.throws(() => parseScanProject(project((put, arr) => ({ scans: [{ V: arr(tri().V), I: null }] }))), /damaged/);
+});
+test("savableScan: Save project leaves out exactly the scans opening would drop, so what it writes opens (Sol4)", () => {
+  const ui = studio(), prefs = { ...PREFS };
+  ui.scans.push({ name: "Whole", visible: true, mesh: tri() }, emptyCut(), { name: "Cloud", visible: true, P: new Float32Array([1, 2, 3]) },
+    { name: "NaN", visible: true, P: new Float32Array([NaN, 0, 0]) }, { name: "BadTris", visible: true, mesh: { V: tri().V, I: new Uint32Array([0, 1, 7]) } });
+  const state = projectState(ui, prefs);
+  assert.deepEqual(state.scans.map(savableScan), [true, false, true, false, false]);
+  const kept = { ...state, scans: state.scans.filter(savableScan) };
+  const back = parseScanProject(fileOf(kept));
+  assert.deepEqual(back.scans.map((s) => s.name), ["Whole", "Cloud"]);
+  assert.equal(back.dropped.empty, 0);
+});
+
+// jumpstart-3d: rf5-scan (Sol4 MEDIUM): a later decision wins. During a slow Close > Save project, Close again and Keep
+// working (or Escape): the first save, when it ends, must not close the studio. Each close request and each Keep working
+// takes a new turn (closeTurn); a Save-then-close closes only while its turn is still the latest (mayCloseAfterSave).
+test("mayCloseAfterSave: a later close request or Keep working cancels an earlier save's pending close (Sol4)", () => {
+  const ui = studio(), prefs = { ...PREFS };
+  ui.scans.push({ name: "A", visible: true, mesh: tri() });
+  closeTurn(ui); // Close: the prompt asks
+  const turn = ui.closeTurn; // Save project clicked: its turn
+  const snap = workSnapshot(ui, prefs); // the save starts
+  assert.equal(mayCloseAfterSave(ui, ui, turn, prefs, snap), true); // nothing else happened: it closes
+  closeTurn(ui); // Close again while it saves (the prompt asks again)
+  closeTurn(ui); // ... and Keep working
+  ui.saved = snap; // the first save ends
+  assert.equal(mayCloseAfterSave(ui, ui, turn, prefs, snap), false); // the later decision wins: stays open
+  const turn2 = ui.closeTurn; // a second Save-then-close from the newer prompt still closes
+  assert.equal(mayCloseAfterSave(ui, ui, turn2, prefs, snap), true);
+  assert.equal(mayCloseAfterSave(ui, ui, turn2, prefs, null), false); // the save failed
+  assert.equal(mayCloseAfterSave(null, ui, turn2, prefs, snap), false); // the studio closed meanwhile
+  assert.equal(mayCloseAfterSave(studio(), ui, turn2, prefs, snap), false); // a new session opened meanwhile
+  ui.frames.push({ W: 1, H: 1, blob: {} }); // something added while it saved (rf3-scan): stays open
+  assert.equal(mayCloseAfterSave(ui, ui, turn2, prefs, snap), false);
 });
