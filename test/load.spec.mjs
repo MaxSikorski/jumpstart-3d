@@ -14,7 +14,12 @@ import { watchErrors, buildOf, quarantine } from "./helpers.mjs";
 test.beforeEach(async ({ page }) => { await page.addInitScript(() => { try { if (localStorage.getItem("jumpstart.face") === null) localStorage.setItem("jumpstart.face", "original"); } catch {} }); });
 
 const HELPER_COUNT = helperLists().precache.length; // the helper files the service worker saves at install (tools/helper-files.mjs "precache"); "on-use" ones (the Floor Planner) are kept only once fetched
-const CHUNK_COUNT = readdirSync("docs").filter((f) => /-[A-Z0-9]{8}\.js$/.test(f) && !f.startsWith("marble-")).length; // the site build's split chunks the service worker saves at install; Marble Run Maker is cached on first open
+// jumpstart-3d: the big extras are cached on first open (build.mjs lazyModule): Marble Run Maker, and from the JumpStart original 3.0.8.4-3.0.8.62
+// Scan Studio and the shape library's picture sheet. test/helperpages.test.mjs checks this list against docs/sw.js.
+// jumpstart-3d: Send to Class Quest's code stream (beamcode) and the Academy window (academy) load on first use too, but the service
+// worker saves them at install (lazy-precache, so they work offline after a first visit): they count with the chunks below.
+const ON_USE_CHUNK = /^(marble-|scanstudio-|kitthumbs-)/; // jumpstart-3d
+const CHUNK_COUNT = readdirSync("docs").filter((f) => /-[A-Z0-9]{8}\.js$/.test(f) && !ON_USE_CHUNK.test(f)).length; // the site build's split chunks the service worker saves at install // jumpstart-3d: all on-use extras left out
 const NOT_SINGLE = "the single file embeds the engine";
 const SITE_ONLY = "the install manifest is part of the site build";
 const meshes = (page) => page.evaluate(() => window.__app.scene.meshes().length);

@@ -110,11 +110,9 @@ test("a body whose last change did not build says so", async () => {
   await openShape("box"); // the box is built and drawn; the tool is closed again before the change that cannot build
   await page.keyboard.press("Escape");
   const edge = { a: [-10, -10, 0], b: [10, -10, 0], m: [0, -10, 0], t: "LINE" };
-  await page.evaluate((edge) => { // same body id: the old drawing stays on screen while the build reports its error
-    const d = JSON.parse(JSON.stringify(window.__store.doc));
-    d.bodies[0].node.mods = [{ id: "f1", seq: 1, t: "fillet", edges: [edge], r: 500 }];
-    window.__store.load(d);
-  }, edge);
+  // jumpstart-3d: the change goes in as an edit, the way the app makes it: the old drawing stays on screen while the build reports
+  // its error. (A whole new load never keeps an earlier load's drawing since the 3.0.8.62 port, so store.load no longer fakes this.)
+  await page.evaluate((edge) => window.__store.update((d) => { d.bodies[0].node.mods = [{ id: "f1", seq: 1, t: "fillet", edges: [edge], r: 500 }]; }, "Fillet"), edge);
   await waitIdle(page);
   expect(await page.evaluate(() => window.__app.scene.errors.get("b1"))).toContain("too large");
   await openFillet();

@@ -95,8 +95,20 @@ function addStartupModule(file) {
   for (const dep of siteModules.get(file)) if (!dep.external && dep.kind !== "dynamic-import") addStartupModule(basename(dep.path));
 }
 addStartupModule("app.js");
-const marbleModule = [...siteModules.keys()].find((f) => /^marble-.*\.js$/.test(f));
-if (!marbleModule || startupModules.has(marbleModule)) throw new Error("Marble Run Maker must load only when opened");
+// jumpstart-3d: big extras load on first use, never at startup: Marble Run Maker, and from the JumpStart original 3.0.8.4-3.0.8.62
+// Scan Studio, the shape library's picture sheet (kitthumbs.js, ~195 KB gzipped) and Send to Class Quest's code stream (beamcode.js).
+// Each must be its own dynamic-import chunk outside startup. The service worker saves the big ones the first time they are fetched (on-use);
+// jumpstart-3d: the small Academy window and code stream are saved at install instead (lazy-precache): Send to Class Quest is sold as
+// working with no internet, and a first visit (before the service worker controls the page) would never keep an on-use chunk.
+const lazyModule = (name, what) => {
+  const f = [...siteModules.keys()].find((x) => x.startsWith(name + "-") && /^[a-z]+-[A-Za-z0-9_]+\.js$/.test(x));
+  if (!f || startupModules.has(f)) throw new Error(what + " must load only when opened (src/" + name + ".js must be a dynamic import only)");
+  return f;
+};
+const onUseModules = [lazyModule("marble", "Marble Run Maker"), lazyModule("scanstudio", "Scan Studio"), lazyModule("kitthumbs", "The shape library's picture sheet")]; // jumpstart-3d: lazy-on-use
+const precacheLazyModules = [lazyModule("beamcode", "Send to Class Quest's code stream"), lazyModule("academy", "JumpStart Academy's window")]; // jumpstart-3d: lazy-precache (not at startup, saved at install); academy.js loads from academyprofile.js on first open
+// jumpstart-3d: the QR encoder (qr.js: the Academy's codes, Scan Studio's print sheets) must not slip back into startup either
+for (const [f, info] of Object.entries(siteBuild.metafile.outputs)) if (startupModules.has(basename(f)) && Object.keys(info.inputs).some((p) => /(^|\/)src\/qr\.js$/.test(p))) throw new Error("src/qr.js must load only when used (" + basename(f) + " is loaded at startup)");
 const appGz = [...startupModules].reduce((n, f) => n + gzipSize(read(join(out, f))), 0);
 const stamped = (f) => STAMP + HELPERS_ID + "\n" + read(join(src, f)); // jumpstart-3d: helper pages load on demand: the file as docs/helpers/ gets it
 const helpersGz = Object.keys(HELPER_FILES).reduce((n, f) => n + gzipSize(stamped(f)), 0); // the gzipped total of docs/helpers/
@@ -144,8 +156,8 @@ const swFonts = fontFiles.map((f) => "fonts/" + f); // the fonts are cached too,
 const swLists = helperLists(); // jumpstart-3d: helper pages load on demand: "precache" ones are saved once the engine is ready, "on-use" ones the first time they are fetched
 for (const f of siteModules.keys()) {
   if (f === "app.js") continue;
-  // Existing modules remain available offline. The Marble Run Maker entry is cached on first open.
-  (f === marbleModule ? swLists.onUse : swLists.precache).push(f);
+  // Existing modules remain available offline. The on-use extras (Marble Run Maker, Scan Studio, kit pictures) are cached on first open; the lazy-precache ones (Academy window, code stream) at install with the rest.
+  (onUseModules.includes(f) ? swLists.onUse : swLists.precache).push(f); // jumpstart-3d: on-use extras
 }
 const swHelpers = [...swLists.precache, ...swLists.onUse]; // all of them are part of the cache name
 const swVersion = createHash("sha256").update(Buffer.concat(["index.html", "app.js", "worker.js", "occt-gz.wasm", ...swFonts, ...swHelpers].map((f) => readFileSync(join(docs, f))))).digest("hex").slice(0, 10);
@@ -171,6 +183,7 @@ writeFileSync(join(dist, "jumpstart-3d.html"), single);
 
 const mb = (n) => (n / 1048576).toFixed(2) + " MB";
 console.log("docs/app.js:", mb(app.length), " docs/worker.js:", mb(statSync(join(docs, "worker.js")).size), " docs/occt-gz.wasm:", mb(wasmSize));
-console.log("Marble Run Maker (on use):", gzipSize(read(join(docs, marbleModule))), "bytes gzipped");
+for (const f of onUseModules) console.log(f.replace(/-[^-]+$/, "") + " (on use):", gzipSize(read(join(docs, f))), "bytes gzipped"); // jumpstart-3d: on-use extras
+for (const f of precacheLazyModules) console.log(f.replace(/-[^-]+$/, "") + " (on use, saved at install):", gzipSize(read(join(docs, f))), "bytes gzipped"); // jumpstart-3d: lazy-precache
 console.log("dist/jumpstart-3d.html:", mb(Buffer.byteLength(single)), " (fonts inlined: " + mb(Buffer.byteLength(singleShell) - Buffer.byteLength(siteShell)) + ")");
 console.log("docs/sw.js:", swVersion); // jumpstart-3d: offline

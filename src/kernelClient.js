@@ -12,8 +12,12 @@ function meshOk(m) {
   if (!m || !(m.vertices instanceof Float32Array) || !(m.normals instanceof Float32Array) || !(m.triangles instanceof Uint32Array) || !(m.lines instanceof Float32Array)) return false;
   const nv = m.vertices.length / 3;
   if (!Number.isInteger(nv) || m.normals.length !== m.vertices.length || m.triangles.length % 3 || m.lines.length % 3) return false;
+  if (!m.triangles.length) return false; // jumpstart-3d: a shape with no triangles is no shape: that body is built from its recipe
   for (let i = 0; i < m.triangles.length; i++) if (m.triangles[i] >= nv) return false;
-  return pairsIn(m.faceGroups, m.triangles.length) && pairsIn(m.edgeGroups, m.lines.length / 3);
+  if (!pairsIn(m.faceGroups, m.triangles.length) || !pairsIn(m.edgeGroups, m.lines.length / 3)) return false; // jumpstart-3d: split so faceKids can be checked against faceGroups
+  // jumpstart-3d: a multicolour group's part of each face (the JumpStart original 3.0.8.5) must be the kernel's Int16Array, one per
+  // face: scene.js calls faceKids.forEach while drawing, so a number, text or short list from a file would stop every later body drawing
+  return m.faceKids == null || (m.faceKids instanceof Int16Array && m.faceKids.length === m.faceGroups.length); // jumpstart-3d
 }
 const DISK_MAX = 20 * 1048576;
 const diskSize = (m) => ["vertices", "normals", "triangles", "lines"].reduce((n, k) => n + ((m && m[k] && m[k].byteLength) || 0), 0);
@@ -45,6 +49,7 @@ export class KernelClient {
     this.queue = new Map(); // key -> {id,key,node}
     this.inflight = null;
     this.ready = false;
+    this.failed = null; // jumpstart-3d: why the engine could not start (Class Quest's convert frame stops waiting on it), until it is ready
     // jumpstart-3d: retain stall details after mesh-cache eviction.
     this.bad = new Map();
     this.solo = new Set(); // jumpstart-3d: keys of bodies a timed-out batch is retrying one at a time
@@ -247,7 +252,7 @@ export class KernelClient {
     this.ready = false;
     const w = (this.worker = new Worker(this.workerUrl, this.workerType === "classic" ? {} : { type: "module" })); // jumpstart-3d: w
     this.worker.onmessage = (ev) => w === this.worker && this.handle(ev.data); // jumpstart-3d: ignore a late reply from a terminated worker
-    this.worker.onerror = (e) => { this.onFail && this.onFail(e.message || "The geometry engine failed to start"); };
+    this.worker.onerror = (e) => { const why = e.message || "The geometry engine failed to start"; if (!this.ready) this.failed = why; this.onFail && this.onFail(why); }; // jumpstart-3d: failed (only while starting)
     this.worker.postMessage({ type: "init", parts: this.parts });
   }
   handle(msg) {
@@ -260,7 +265,7 @@ export class KernelClient {
         }
       } else this.onProgress?.(msg);
     }
-    else if (msg.type === "ready") { this.ready = true; this.sendFonts(this.worker); this.onReady && this.onReady(); this.pump(); }
+    else if (msg.type === "ready") { this.ready = true; this.failed = null; this.sendFonts(this.worker); this.onReady && this.onReady(); this.pump(); } // jumpstart-3d: failed
     else if (msg.type === "built") {
       // jumpstart-3d: late results cannot complete a newer batch.
       if (msg.req !== undefined && (msg.req !== this.inflightReq || !this.inflight)) return;
@@ -291,7 +296,7 @@ export class KernelClient {
       if (w) { this.stepWaiters.delete(msg.req); w.reject(new Error(msg.error)); return; }
       // jumpstart-3d: scoped errors must also belong to the current batch.
       if (msg.req !== undefined && this.ready && (msg.req !== this.inflightReq || !this.inflight)) return;
-      if (!this.ready) { this.onFail && this.onFail(msg.error); return; }
+      if (!this.ready) { this.failed = msg.error || "The geometry engine failed to start"; this.onFail && this.onFail(msg.error); return; } // jumpstart-3d: failed
       clearTimeout(this.watchdog);
       clearTimeout(this.noteTimer); // jumpstart-3d: clear the long-build note when results arrive
       const items = this.inflight || [];
@@ -353,7 +358,9 @@ export class KernelClient {
       if (sd) {
         const r = { id: it.id, key: it.key, ok: true, mesh: sd.mesh, fromFile: true };
         this.meshes.set(it.key, r); this.buildMs.set(it.key, sd.ms || 20000);
-        if (this.disk && cacheBuilt(it)) diskPut(VERSION, it.key, sd.mesh, sd.ms || 20000); // jumpstart-3d: don't persist duplicate meshes
+        // jumpstart-3d: a mesh from a file is never put in the browser's saved meshes. The file says which recipe it is for but nothing
+        // checks that it is that shape, so saving it would put a shared file's shape into the person's other designs with the same
+        // recipe on later visits. The body builds for real once on the next visit and is saved then.
         this.settleProbes([r]); // jumpstart-3d: Code CAD
         this.onResults && this.onResults([r]);
         continue;
@@ -391,6 +398,12 @@ export class KernelClient {
   seed(list) {
     // matched by looseKey when bodies are requested: the file may come from another browser
     for (const it of list) if (it && typeof it.key === "string" && meshOk(it.mesh)) this.seeded.set(looseKey(it.key), { mesh: it.mesh, ms: it.ms });
+  }
+  // jumpstart-3d: forget every mesh that came in a project file, and the bodies drawn from them, so the next file is built from its
+  // own recipe. Convert mode (Class Quest) calls this before each student's file: one file's shapes must never end up in another's print.
+  unseed() { // jumpstart-3d
+    this.seeded.clear();
+    for (const [k, r] of [...this.meshes]) if (r && r.fromFile) { this.meshes.delete(k); this.buildMs.delete(k); } // jumpstart-3d
   }
   // drop queued work nobody needs any more
   prune(neededKeys) {

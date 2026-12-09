@@ -96,3 +96,16 @@ test("saved sign and grandstand words lose control characters (a NUL broke the 3
   assert.equal(run.signs[0].text, "AB\nC");
   assert.equal(run.decor[0].text, "GOTEAM");
 });
+
+// jumpstart-3d: the JumpStart original 3.0.8.22's pole height (run.lift) comes from files too; the guard holds it to 0..400 mm
+test("saved pole height (lift, 3.0.8.22) stays a number from 0 to 400 mm", () => {
+  const lift = (value) => clean({ pieces: [{ id: "m1", type: "straight" }], lift: value }).lift; // jumpstart-3d
+  assert.equal(lift(20), 20, "a normal height is kept");
+  assert.equal(lift(400), 400);
+  assert.equal(lift(9999), 400, "too tall is cut to the top");
+  assert.equal(lift(-5), 0, "below the floor goes to the floor");
+  assert.equal(lift("abc"), 0, "words are not a height");
+  assert.equal(lift("20"), 0, "a number written as text is not trusted either");
+  for (const bad of [Number.NaN, Infinity, -Infinity, null, {}, [40], undefined]) assert.equal(lift(bad), 0, String(bad));
+  assert.equal(clean({ pieces: [{ id: "m1", type: "straight" }] }).lift, 0, "an older file with no pole height gets 0");
+});

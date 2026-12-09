@@ -38,6 +38,24 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 | `gptreview40.spec.mjs` | Open-top STL asks first with a sized repair note, closed box imports at once, Simple Find a tool ranking, OBJ export and re-import keep 20 mm |
 | `lsguard-kit.test.mjs` | Layerscape review fixtures covering crafted piece IDs, external addresses and oversized projects |
 | `marbleguard.test.mjs` | Saved Marble Run layout, trace and settings validation |
+| `scanio.test.mjs` | Scan Studio file readers (PLY, OBJ, PCD, GLB): hostile counts, cyclic nodes, bad indices, NaN points |
+| `scanguard.test.mjs` | Scan Studio .jsscan project checks, angles, settings clamps, undo memory budget, camera race |
+| `meshpack.test.mjs` | Packed meshes keep Int16Array faceKids (multicolor groups) through a project file |
+| `bendmath.test.mjs` | Bend steps: hostile fields refused, real OpenCascade fold and curve |
+| `convertseed.test.mjs` | Convert mode forgets one file's meshes before the next |
+| `convertmode.test.mjs` | Convert mode: parent-only messages, reply origin, caps, storage isolation |
+| `convert-agent.test.mjs` | Convert mode never starts the agent connection |
+| `beamsend-name.test.mjs` | Send to Class Quest: a neutral file name in the clear when a password is set |
+| `academyprofile.test.mjs` | Academy profiles: checks, merge, limits, report |
+| `tutorialgaps.test.mjs` | tutorial-gaps.json is well formed (no duplicate groups) |
+| `simpleadvrows.test.mjs` | Simple face rows for Scan Studio and Bender |
+| `convertengine.test.mjs` | Convert mode: the engine failing to start answers every queued request with an error |
+| `convertproject.test.mjs` | Convert: failed or pending bodies give ok:false; file meshes belong to their own design |
+| `facekids.test.mjs` | Multicolor groups keep part colours after a resize (real kernel) |
+| `setcolor-multi.test.mjs` | Setting a colour on a multicolor kit turns Multicolor off (page API) |
+| `beginner-port30862.test.mjs` | Simple shapes and tool search with strip categories, Ruler Escape and inch marks |
+| `beamsend-race.test.mjs` | Send to Class Quest: the newest stream always wins |
+| `sceneseed.test.mjs` | The view redraws when a design is reloaded; a file's meshes and textured copies never outlive their own load |
 | `upstream3082.spec.mjs` | Both builds: parameter-bound angled extrusion, smart fillet, hexagon pipe, and Marble Run Maker from More through Send to design |
 | `mediasrc.spec.mjs` | Both builds: no project URL requests through load or direct use; embedded pictures still display |
 
@@ -67,7 +85,7 @@ The gate's jobs:
 - `golden exports (site)` and `(single)`, then `export judge`: the golden spec with `JUDGE_EXPORTS=1`, then the judge downloads both builds' exports, installs the two consumer tools and checks all 216 files (see "Slicer and STEP judge").
 - `chat judge`: `npm run test:chat-judge`, both builds in one job, because its eight-minute mock clock is shared across both builds and only one runner can hold one clock.
 - `fuzz`: `FUZZ_RUNS=50 npm run fuzz`, only when `test/fuzz.spec.mjs` and the `fuzz` script exist (the step skips cleanly before then).
-- Firefox and WebKit: moved to `.github/workflows/cross-browser.yml` (2026-12-05): the suite on the site and the single file, 6 parts each (24 jobs, at most 6 at a time so pull requests keep runners), through the `site-firefox`, `single-firefox`, `site-webkit` and `single-webkit` projects (they exist only with `JS3D_CROSS=1`; locally run `npx playwright install firefox webkit` first). It runs at 07:30 UTC and on demand (`gh workflow run cross-browser.yml --ref <branch>`). Each job keeps `continue-on-error`; its `cross-browser summary` job lists the failing specs per project (`node tools/nightly-issue.mjs --cross-summary`) and goes red only when a shard's report is missing, because a missing report is never "zero failures". The nightly no longer waits for these jobs.
+- Firefox and WebKit: moved to `.github/workflows/cross-browser.yml` (2026-12-05): the suite on the site and the single file, 6 parts each (24 jobs, at most 6 at a time so pull requests keep runners), through the `site-firefox`, `single-firefox`, `site-webkit` and `single-webkit` projects (they exist only with `JS3D_CROSS=1`; locally run `npx playwright install firefox webkit` first). It runs at 07:30 UTC and on demand (`gh workflow run cross-browser.yml --ref <branch>`). Each shard keeps `continue-on-error`. The summary checks that all shards report usable results, then compares failures with the [known-failures ledger](known-failures.md). A failure with the same project, full test title, file, and error signature is counted as known. New or changed failures and missing shard coverage turn the summary red. Clean passes are listed for removal from the ledger, and ledger tests that did not run are listed for review. The nightly no longer waits for these jobs.
 - `lighthouse` (job `lighthouse loading check`): Lighthouse on the built site, see "Loading check (Lighthouse)" below. **Not blocking yet** (`continue-on-error`) until a baseline recorded on the runner is committed.
 - `report`: if a gate job or an advisory job failed (advisory conclusions are read from the run's job list, since `continue-on-error` reports success to the workflow), `tools/nightly-issue.mjs` opens (or updates) one open issue titled **Nightly failures** with the failing specs (read from each job's Playwright JSON report, `PLAYWRIGHT_JSON_OUTPUT_NAME`), the run link and the quarantined tests. It uses the run's `GITHUB_TOKEN` (`issues: write` on that job only), edits the existing issue rather than adding a second, and closes nothing: the maintainer closes it once the cause is fixed.
 

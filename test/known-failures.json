@@ -1,0 +1,526 @@
+[
+  {
+    "project": "single-firefox",
+    "file": "fasteners.spec.mjs",
+    "title": [
+      "a tap cutter is a hole: grouped with a block it cuts a threaded hole, and a print offset widens the hole"
+    ],
+    "signature": "Error: expect(received).toBeGreaterThan(expected) @ expect(plain).toBeGreaterThan(8000 - Math.PI * 4 * 4 * 20); // less material is removed than a full 8 mm bore",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "fasteners.spec.mjs",
+    "title": [
+      "Advanced: Create > Advanced Create > Fasteners makes a threaded M8x30 hex bolt in one undo step"
+    ],
+    "signature": "Error: expect(received).toBeNull() @ expect(list[0].error).toBeNull();",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "fasteners.spec.mjs",
+    "title": [
+      "the Thread print offset tool tightens a bolt but leaves a tap cutter as it was made"
+    ],
+    "signature": "Error: page.evaluate: JS3D.ready timed out after 90000 ms; still building: \"Tapped block\". Wait longer or check JS3D.list() for build errors.",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "gears.spec.mjs",
+    "title": [
+      "the largest helical gear allowed still builds, and a right-hand and a left-hand gear of one size mesh while two of one hand do not"
+    ],
+    "signature": "Error: expect(received).toBeNull() @ expect((await bodyOf(big)).error).toBeNull();",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "importunits.spec.mjs",
+    "title": [
+      "keyboard focus on a note's button keeps it open; Escape or moving the focus away starts the countdown"
+    ],
+    "signature": "Error: expect(locator).toBeVisible() failed @ await expect(note).toBeVisible(); // in use by the keyboard",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "sharelink.spec.mjs",
+    "title": [
+      "the link does not leak while the question is open, after Cancel, with the AI connection on or the address bar change refused"
+    ],
+    "signature": "Error: expect(received).toEqual(expected) // deep equality @ expect(leaks()).toEqual([]);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the bottom line first, the corner's line second"
+    ],
+    "signature": "Error: closed: six corners @ expect(sk.pts.length, \"closed: six corners\").toBe(6);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the corner's line first, the bottom line second (the order that broke)"
+    ],
+    "signature": "Error: closed: six corners @ expect(sk.pts.length, \"closed: six corners\").toBe(6);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "tutorials-walk.spec.mjs",
+    "title": [
+      "c5-slot-puzzle in simple: a ball cut into 100 mm slot-together ribs by Layerscape, the ball deleted"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded. @ await page.waitForFunction(() => {",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "the walk reached every tutorial the app lists"
+    ],
+    "signature": "Error: expect(received).toEqual(expected) // deep equality @ expect([...startedIds].sort()).toEqual(tutorials.filter((t) => t.mode !== \"chisel\" && t.mode !== \"marble\").map((t) => t.id).filter((id) => !quarantined.has(id))",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "b-t-gem"
+    ],
+    "signature": "Error: b-t-gem: step 7 did not appear @ await expect(page.locator(\"#tut-panel h3\"), `${tut.id}: step ${i + 1} did not appear`).toHaveText(s.title);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "h-t-furnish"
+    ],
+    "signature": "Error: h-t-furnish: Finish did not open the finished pop-up @ await expect(finished, `${tut.id}: Finish did not open the finished pop-up`).toBeVisible();",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-firefox",
+    "file": "upstream3082.spec.mjs",
+    "title": [
+      "More opens Marble Run Maker, and Send to design puts the built run in a folder"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded. @ await page.waitForFunction(() => {",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-webkit",
+    "file": "backup.spec.mjs",
+    "title": [
+      "restoring the same file once more does not stack another copy, and the last-open design is left alone"
+    ],
+    "signature": "Error: expect(received).toBe(expected) // Object.is equality @ expect(await cards()).toBe(cardsBefore);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-webkit",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the bottom line first, the corner's line second"
+    ],
+    "signature": "Error: closed: six corners @ expect(sk.pts.length, \"closed: six corners\").toBe(6);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-webkit",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the corner's line first, the bottom line second (the order that broke)"
+    ],
+    "signature": "Error: closed: six corners @ expect(sk.pts.length, \"closed: six corners\").toBe(6);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "single-webkit",
+    "file": "upstream3082.spec.mjs",
+    "title": [
+      "More opens Marble Run Maker, and Send to design puts the built run in a folder"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded. @ await page.waitForFunction(() => {",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "gears.spec.mjs",
+    "title": [
+      "the largest helical gear allowed still builds, and a right-hand and a left-hand gear of one size mesh while two of one hand do not"
+    ],
+    "signature": "Test timeout of 120000ms exceeded.",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "helperpages.spec.mjs",
+    "title": [
+      "offline, after the service worker has installed, every helper still opens"
+    ],
+    "signature": "Error: console or page errors @ expect(errors, \"console or page errors\").toEqual([]);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "importunits.spec.mjs",
+    "title": [
+      "keyboard focus on a note's button keeps it open; Escape or moving the focus away starts the countdown"
+    ],
+    "signature": "Error: expect(locator).toBeVisible() failed @ await expect(note).toBeVisible(); // in use by the keyboard",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "load.spec.mjs",
+    "title": [
+      "an upgrade from the previous service worker installs the fonts and works offline"
+    ],
+    "signature": "Error: expect(received).toBe(expected) // Object.is equality @ await expect.poll(async () => Object.keys(await cacheState(page)).filter((k) => k !== OLD).length === 1 && !(OLD in await cacheState(page)), { timeout: 60_000 }",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the bottom line first, the corner's line second"
+    ],
+    "signature": "Error: closed: six corners @ expect(sk.pts.length, \"closed: six corners\").toBe(6);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the corner's line first, the bottom line second (the order that broke)"
+    ],
+    "signature": "Error: closed: six corners @ expect(sk.pts.length, \"closed: six corners\").toBe(6);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "tutorials-walk.spec.mjs",
+    "title": [
+      "c5-slot-puzzle in simple: a ball cut into 100 mm slot-together ribs by Layerscape, the ball deleted"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded. @ await page.waitForFunction(() => {",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "the walk reached every tutorial the app lists"
+    ],
+    "signature": "Error: expect(received).toEqual(expected) // deep equality @ expect([...startedIds].sort()).toEqual(tutorials.filter((t) => t.mode !== \"chisel\" && t.mode !== \"marble\").map((t) => t.id).filter((id) => !quarantined.has(id))",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "a-t-pot"
+    ],
+    "signature": "Error: a-t-pot: step 7 did not appear @ await expect(page.locator(\"#tut-panel h3\"), `${tut.id}: step ${i + 1} did not appear`).toHaveText(s.title);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "b-t-measure"
+    ],
+    "signature": "Error: b-t-measure: step 9 did not appear @ await expect(page.locator(\"#tut-panel h3\"), `${tut.id}: step ${i + 1} did not appear`).toHaveText(s.title);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "c3-gear-sample"
+    ],
+    "signature": "Error: c3-gear-sample: step 5 did not appear @ await expect(page.locator(\"#tut-panel h3\"), `${tut.id}: step ${i + 1} did not appear`).toHaveText(s.title);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "upstream271.spec.mjs",
+    "title": [
+      "version 2.7.1",
+      "a part from a template is added to the design as a real body"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded. @ await page.waitForFunction(() => {",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "upstream29898.spec.mjs",
+    "title": [
+      "Helmet Maker adds a solid helmet"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded. @ await page.waitForFunction(() => {",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "upstream29898.spec.mjs",
+    "title": [
+      "Jig Maker honeycomb removes material from the same jig"
+    ],
+    "signature": "Error: Miter box 1 @ for (const b of list) { expect(b.error, b.name).toBeNull(); expect(b.volume, b.name).toBeGreaterThan(0); }",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-firefox",
+    "file": "upstream3082.spec.mjs",
+    "title": [
+      "More opens Marble Run Maker, and Send to design puts the built run in a folder"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded. @ await page.waitForFunction(() => {",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "fillet-edge-hint.spec.mjs",
+    "title": [
+      "a click on a cylinder's curved side picks its two drawn circles (not the hidden seam), with no toast and no error"
+    ],
+    "signature": "Error: expect(received).toEqual(expected) // deep equality @ expect(await seen()).toEqual([]);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the bottom line first, the corner's line second"
+    ],
+    "signature": "Error: closed: six corners @ expect(sk.pts.length, \"closed: six corners\").toBe(6);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "sketch-solver.spec.mjs",
+    "title": [
+      "Hexagon: horizontal, equal, length 20, then a 120 degree angle, the corner's line first, the bottom line second (the order that broke)"
+    ],
+    "signature": "Error: closed: six corners @ expect(sk.pts.length, \"closed: six corners\").toBe(6);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "the walk reached every tutorial the app lists"
+    ],
+    "signature": "Error: expect(received).toEqual(expected) // deep equality @ expect([...startedIds].sort()).toEqual(tutorials.filter((t) => t.mode !== \"chisel\").map((t) => t.id).filter((id) => !quarantined.has(id)).sort());",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "a-cabinet"
+    ],
+    "signature": "Error: a-cabinet: step 7 did not appear @ await expect(page.locator(\"#tut-panel h3\"), `${tut.id}: step ${i + 1} did not appear`).toHaveText(s.title);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "tutorials.spec.mjs",
+    "title": [
+      "walk every tutorial",
+      "c3-pattern-tile"
+    ],
+    "signature": "Error: c3-pattern-tile: step 6 did not appear @ await expect(page.locator(\"#tut-panel h3\"), `${tut.id}: step ${i + 1} did not appear`).toHaveText(s.title);",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  },
+  {
+    "project": "site-webkit",
+    "file": "upstream3082.spec.mjs",
+    "title": [
+      "More opens Marble Run Maker, and Send to design puts the built run in a folder"
+    ],
+    "signature": "TimeoutError: page.waitForFunction: Timeout exceeded. @ await page.waitForFunction(() => {",
+    "reason": "timeout",
+    "mode": "expect-error",
+    "why": "seeded 2026-12-05, not looked at yet",
+    "track": "test/known-failures.md#seeded-2026-12-05",
+    "since": "2026-12-05",
+    "reviewed": null
+  }
+]

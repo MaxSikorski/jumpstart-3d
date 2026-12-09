@@ -52,6 +52,7 @@ import { cloneDoc, uid } from "./util.js"; // jumpstart-3d: checkpoint snapshots
 import { initBridgeCad } from "./bridgecad.js"; // jumpstart-3d: advanced CAD calls
 import { embedActive } from "./embedmode.js";
 import { startEmbed } from "./embed.js";
+import { CONVERT } from "./convertmode.js"; // jumpstart-3d: no AI agent link in convert mode
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const r4 = (x) => Math.round(x * 1e4) / 1e4;
@@ -493,6 +494,7 @@ export function initBridge(app) {
       return r instanceof Uint8Array ? { $bytes: base64(r) } : r;
     },
     connect(url = AGENT_URL) {
+      if (CONVERT) throw new Error("The AI agent link is off in Class Quest's hidden convert frame."); // jumpstart-3d: an agent must never drive the frame that converts students' files
       let ok = false;
       try { ok = /^wss?:$/.test(new URL(url).protocol); } catch (e) {}
       if (!ok) throw new Error(`url must be a ws:// or wss:// address, got ${show(url)}. Try "ws://127.0.0.1:8822".`);
@@ -587,6 +589,7 @@ export function initBridge(app) {
   // the setting: on = true/false, or null to read the remembered one. quiet: apply without saving or telling.
   app.setAgent = function (on, quiet) {
     if (embedActive()) { app.toast("Open the full app to connect an AI agent."); return; }
+    if (CONVERT) return; // jumpstart-3d: Class Quest's hidden convert frame never connects (nobody sees it; a remembered "on" must not wake it)
     if (on == null) { try { on = localStorage.getItem(AGENT_KEY) === "on"; } catch (e) { on = false; } }
     if (on) api.connect(); else if (link.on) api.disconnect();
     if (quiet) return;
@@ -604,5 +607,5 @@ export function initBridge(app) {
   if (embedActive()) {
     if (app.projects) startEmbed(app, api);
   }
-  else app.setAgent(null, true); // the app has read its other settings by now (loadPrefs); this one needs window.JS3D
+  else if (!CONVERT) app.setAgent(null, true); // the app has read its other settings by now (loadPrefs); this one needs window.JS3D. jumpstart-3d: never in convert mode
 }
