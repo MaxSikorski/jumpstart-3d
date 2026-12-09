@@ -543,7 +543,24 @@ export function initMarble(app) {
   // the first piece of a run (or a piece standing on its own) can be turned and moved
   const rootOf = (id) => { let p = ui.run.pieces.find((q) => q.id === id); const ids = new Set(ui.run.pieces.map((q) => q.id)); let n = 0; while (p && p.parent && ids.has(p.parent) && n++ < 500) p = ui.run.pieces.find((q) => q.id === p.parent); return p; };
   function turnRoot(id, dir = 1) { const r0 = rootOf(id); if (!r0) return; edit((r) => { const p = r.pieces.find((q) => q.id === r0.id); p.h = (((p.h || 0) + (dir * Math.PI) / 2) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); }, "turn"); }
-  function moveRoot(id, dx, dy, dz) { const r0 = rootOf(id); if (!r0) return; edit((r) => { const p = r.pieces.find((q) => q.id === r0.id); p.x = (p.x || 0) + dx; p.y = (p.y || 0) + dy; p.z = (p.z || 0) + dz; }, "move"); }
+  // the lowest track always stands on its poles, so raising the run that holds the lowest piece
+  // means taller poles for the whole run (run.lift); another run on its own just moves up or down
+  function lowestRoot() {
+    let low = null, z = Infinity;
+    for (const it of ui.lay.items) { const v = it.M.elements[14] + it.g.base; if (v < z) { z = v; low = it.pc.id; } }
+    return low ? rootOf(low) : null;
+  }
+  function moveRoot(id, dx, dy, dz) {
+    const r0 = rootOf(id); if (!r0) return;
+    const lowR = dz ? lowestRoot() : null;
+    edit((r) => {
+      const p = r.pieces.find((q) => q.id === r0.id); p.x = (p.x || 0) + dx; p.y = (p.y || 0) + dy;
+      if (dz && lowR && lowR.id === r0.id) { const v = Math.min(400, Math.max(0, (r.lift || 0) + dz)); if (v === (r.lift || 0)) return false; r.lift = v; } // jumpstart-3d: the same 0..400 as setLift and marbleguard.js, so a raise past the top is no undo step
+      else p.z = (p.z || 0) + dz;
+    }, dz ? (dz > 0 ? "raise" : "lower") : "move");
+    if (dz && lowR && lowR.id === r0.id && (ui.run.lift || 0) === 0 && dz < 0) app.toast("That's as low as it goes: the lowest track sits just above the poles' feet.");
+  }
+  function setLift(v) { edit((r) => { const n = Math.max(0, Math.min(400, Math.round(v))); if (n === (r.lift || 0)) return false; r.lift = n; }, "pole height"); }
   function setP(id, k, v, label) { edit((r) => { const p = r.pieces.find((q) => q.id === id); if (!p) return false; p.p = { ...p.p, [k]: v }; }, label || "change " + k); }
 
   // ------------------------------------------------------------------ the side panel
@@ -607,6 +624,15 @@ export function initMarble(app) {
     if (sg) s.append(signEditor(sg));
     const dc = ui.signSel && (run.decor || []).find((g) => g.id === ui.signSel);
     if (dc) s.append(decorEditor(dc));
+    // how tall the poles are: the lowest track's height above the table
+    const low = Math.round(16 + (run.lift || 0));
+    s.append(el("small", { class: "bk-ph" }, "Pole height"),
+      el("div", { class: "mr-row", id: "mr-height" }, el("span", { title: "How high the lowest part of the track stands above the table. Every pole grows or shrinks with it." }, "Lowest track"),
+        el("div", { class: "mr-step" },
+          el("button", { class: "btn", id: "mr-lift-down", "aria-label": "Shorter poles", title: "Shorter poles (10 mm)", disabled: !(run.lift > 0), onclick: () => setLift((run.lift || 0) - 10) }, "▼"),
+          el("span", {}, low + " mm up"),
+          el("button", { class: "btn", id: "mr-lift-up", "aria-label": "Taller poles", title: "Taller poles (10 mm)", disabled: (run.lift || 0) >= 400, onclick: () => setLift((run.lift || 0) + 10) }, "▲"))), // jumpstart-3d: 400 mm is the most marbleguard.js keeps
+      el("p", { class: "hint", style: { padding: 0 } }, "Taller poles lift the whole run. To make one part higher than another, change the slopes, or add a Drop tower or Drop step where you want the track to go lower."));
     // decorations: always here (beside the picked piece, or on the floor in front of the run)
     const pickedId = ui.sel && lay.byId.has(ui.sel) ? ui.sel : null;
     s.append(el("small", { class: "bk-ph" }, "Signs and crowd"),
@@ -799,7 +825,7 @@ export function initMarble(app) {
     s.append(el("div", { class: "mr-row" },
       el("button", { class: "btn primary", id: "mr-play", title: "Open the start gate (Space)", onclick: () => play() }, st && st.running ? "▶ Again" : "▶ Play"),
       el("button", { class: "btn", id: "mr-reset", title: "Put the marbles back at the start", onclick: () => resetSim() }, "⟲ Reset"),
-      el("button", { class: "btn", id: "mr-pause", title: "Pause or carry on", onclick: () => { ui.paused = !ui.paused; renderSide(); } }, ui.paused ? "Carry on" : "Pause")),
+      el("button", { class: "btn", id: "mr-pause", title: "Pause or carry on", onclick: () => { ui.paused = !ui.paused; if (ui.paused) ui.wasPaused = true; renderSide(); } }, ui.paused ? "Carry on" : "Pause")),
       el("div", { class: "mr-row" }, el("span", {}, "Speed"), seg("mr-speed", SPEEDS, ui.speed, (v) => { ui.speed = v; renderSide(); })),
       el("label", { class: "check" }, el("input", { type: "checkbox", id: "mr-follow", checked: ui.follow, onchange: (e) => { ui.follow = e.target.checked; } }), "Follow the marbles"));
     // the marbles

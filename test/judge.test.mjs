@@ -437,3 +437,59 @@ for (const build of BUILDS) test(`${build} fresh collected regression STLs conta
     assert.equal(zeroAreaFacets(bytes), 0, fixture);
   }
 });
+
+// jumpstart-3d: rf5-key-stl (fourth review, Codex Sol). Convert mode's `written` tally must not slow down ordinary STL export: rf4's
+// per-facet arrays made a million-facet export about 2.5x slower than the writer before it (188-247 ms to 524-575 ms). Both paths
+// write the same bytes; without a tally the writer stays within 1.8x of that earlier writer, kept below as the reference (about
+// 1.1x now, 2.6x with rf4's arrays).
+const tallyWriter = () => stlWriter('src/projects.js', 'stlBytes', '  async function exportSTL', {
+  MIN_AREA: 1e-9, tally: (w, b, n) => { if (w && b) w.set(b.id, (w.get(b.id) || 0) + n); },
+});
+test('project STL writes the same bytes with or without the convert tally, and the tally counts each body', () => {
+  const nan = [0, 0, 0, NaN, 1, 0, 0, 1, 0];
+  const facets = [validFacets[0], invalidFacets[0], nan, validFacets[1], validFacets[2]];
+  const item = (id) => ({ data: indexedMesh(facets), m: { elements: IDENTITY }, b: { id } });
+  const write = tallyWriter(), written = new Map();
+  const plain = write([item('a')]), tallied = write([item('a')], written);
+  assert.deepEqual(Buffer.from(tallied), Buffer.from(plain));
+  assert.equal(stlFacets(plain).length, 3, 'zero-area and NaN facets dropped, the tiny ones kept');
+  assert.equal(written.get('a'), -Infinity, 'a body with a corner that is not finite is marked');
+  const clean = new Map();
+  write([{ ...item('b'), data: indexedMesh(validFacets) }, { ...item('c'), data: indexedMesh([validFacets[0], validFacets[0]]) }], clean);
+  assert.deepEqual([...clean], [['b', 1], ['c', 2]], 'facets above the area threshold, per body (the 1e-20 ones are written but do not count)');
+});
+// jumpstart-3d: a timing check: local only (shared CI runners are too noisy for a 1.8x limit and it must not flake the release gate)
+test('project STL without a tally is as quick as the writer before the tally', { skip: process.env.CI ? 'timing check, local only' : false }, () => {
+  const grid = 300, V = new Float32Array((grid + 1) ** 2 * 3), T = new Uint32Array(grid * grid * 6);
+  for (let y = 0, k = 0; y <= grid; y++) for (let x = 0; x <= grid; x++) { V[k++] = x * 0.1; V[k++] = y * 0.1; V[k++] = Math.sin(x * 0.3) * Math.cos(y * 0.2); }
+  for (let y = 0, k = 0; y < grid; y++) for (let x = 0; x < grid; x++) { const a = y * (grid + 1) + x, c = a + grid + 1; T.set([a, a + 1, c + 1, a, c + 1, c], k); k += 6; }
+  const items = [{ data: { vertices: V, triangles: T }, m: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1] } }];
+  function reference(tris) { // the project writer before convert's tally (build 3.0.8.62 port, 2b04940), same output for these facets
+    const count = tris.reduce((s, t) => s + t.data.triangles.length / 3, 0), dv = new DataView(new ArrayBuffer(84 + count * 50));
+    let o = 84;
+    for (const { data, m } of tris) {
+      const M = m.elements, P = data.vertices, T = data.triangles;
+      const tp = (i) => [M[0] * P[i * 3] + M[4] * P[i * 3 + 1] + M[8] * P[i * 3 + 2] + M[12], M[1] * P[i * 3] + M[5] * P[i * 3 + 1] + M[9] * P[i * 3 + 2] + M[13], M[2] * P[i * 3] + M[6] * P[i * 3 + 1] + M[10] * P[i * 3 + 2] + M[14]];
+      for (let t = 0; t < T.length; t += 3) {
+        const a = tp(T[t]), b = tp(T[t + 1]), c = tp(T[t + 2]);
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l; ny /= l; nz /= l;
+        for (const f of [nx, ny, nz, ...a, ...b, ...c]) { dv.setFloat32(o, f, true); o += 4; }
+        dv.setUint16(o, 0, true); o += 2;
+        const p = o - 50, coord = (k) => dv.getFloat32(p + 12 + k * 4, true);
+        const abx = coord(3) - coord(0), aby = coord(4) - coord(1), abz = coord(5) - coord(2), acx = coord(6) - coord(0), acy = coord(7) - coord(1), acz = coord(8) - coord(2);
+        if (aby * acz - abz * acy === 0 && abz * acx - abx * acz === 0 && abx * acy - aby * acx === 0) o = p;
+      }
+    }
+    dv.setUint32(80, (o - 84) / 50, true);
+    return new Uint8Array(dv.buffer, 0, o);
+  }
+  const write = tallyWriter();
+  const time = (f) => { const t0 = performance.now(); f(); return performance.now() - t0; };
+  assert.deepEqual(Buffer.from(write(items)).subarray(80), Buffer.from(reference(items)).subarray(80), 'the same facets');
+  let now = Infinity, before = Infinity; // the best of 8 runs each, taken in turns (a pause for garbage collection hits either)
+  for (let i = 0; i < 8; i++) { now = Math.min(now, time(() => write(items))); before = Math.min(before, time(() => reference(items))); }
+  assert.ok(now < before * 1.8, `${T.length / 3} facets: ${now.toFixed(1)} ms now, ${before.toFixed(1)} ms before the tally`);
+});

@@ -6,7 +6,7 @@ import { initPhoneFit } from "./phonefit.js";
 import { initA11yNames } from "./a11ynames.js";
 import { startPlateJob, fitsPlate, flatness, verdict, curvedBottom } from "./printcheck.js";
 import { ICON } from "./icons.js";
-import { store } from "./store.js";
+import { store, primName } from "./store.js"; // jumpstart-3d: primName names the basic shapes in More
 import { showSimpleAbout } from "./simpleabout.js";
 import { initSimpleAdvanced } from "./simpleadvanced.js";
 
@@ -51,13 +51,14 @@ function initPlate(app) {
   }
   shapes.innerHTML = '<h2>Shapes and parts</h2><p>Basic shapes and holes are in the strip at the bottom</p><div class="simple-grid"><button type="button" data-dock="objects">Shapes</button><button type="button" data-dock="holes">Holes</button></div>';
   group(shapes, "Parts", PARTS); group(shapes, "Makers", MAKERS);
-  // jumpstart-3d: search the same solid tiles as the Beginner strip. Open Objects first if Holes is showing.
+  // jumpstart-3d: search Beginner's basic shapes. The strip draws one category at a time (Basic shapes, More shapes, the ready-made
+  // objects), so the list comes from Beginner's fixed list, and a click asks Beginner to show the Basic shapes before it adds one.
   more.innerHTML = '<input id="simple-find" type="search" placeholder="Find a tool" aria-label="Find a tool"><p id="simple-empty" hidden>No tool by that name here.</p>';
   const shapeMatches = group(more, "Shapes", []);
-  for (const tile of document.querySelectorAll("#dock-track .tile[id]")) {
-    const b = document.createElement("button");
-    b.type = "button"; b.dataset.for = tile.id; b.dataset.via = "dock-objects";
-    b.textContent = tile.querySelector("span").textContent; b.title = tile.title;
+  for (const kind of app.beginner?.basicShapes || []) {
+    const b = document.createElement("button"), name = primName(kind);
+    b.type = "button"; b.dataset.for = "dock-shape-" + kind; b.dataset.via = "dock-objects"; b.dataset.shape = kind;
+    b.textContent = name; b.title = "Add a " + name.toLowerCase();
     shapeMatches.lastChild.append(b);
   }
   const ai = group(more, "AI", [], "simple-ai");
@@ -191,6 +192,7 @@ function initPlate(app) {
     if (b.dataset.dock) { $("dock-" + b.dataset.dock)?.click(); close(); return; }
     if (!b.dataset.for) return;
     if (b.id === "sr-hole" && !app.sel.length) { $("dock-holes")?.click(); app.toast("Drag a hole shape onto a solid, then Group them to cut it."); return; }
+    if (b.dataset.shape) { close(); (app.beginner?.showTile?.(b.dataset.shape, false) || $(b.dataset.for))?.click(); sync(); return; } // jumpstart-3d: Basic shapes first, then add it
     close(); if (b.dataset.via && !$(b.dataset.for)) $(b.dataset.via)?.click(); $(b.dataset.for)?.click(); sync();
   }
   function toolKeys(e) { if (e.key !== "Enter" && e.key !== " ") return; if (app.command) e.preventDefault(); else e.stopPropagation(); }

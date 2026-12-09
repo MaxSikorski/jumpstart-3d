@@ -124,6 +124,9 @@ export const store = {
 function migrate(doc) {
   const d = { ...newDoc(), ...doc };
   d.bodies = d.bodies || [];
+  // jumpstart-3d: rf5-key-stl. a build key (_key) is the app's own, worked out from the recipe on every sync (scene.js); one carried
+  // by a file is dropped here, so no load (Open, convert, the agent, a link, a saved copy) can point a body at another body's mesh
+  if (Array.isArray(d.bodies)) d.bodies = d.bodies.map((b) => (b && typeof b === "object" && Object.hasOwn(b, "_key") ? (({ _key, ...rest }) => rest)(b) : b)); // jumpstart-3d: rf5-key-stl
   d.sketches = d.sketches || [];
   d.planes = d.planes || [];
   d.joints = d.joints || [];
@@ -497,7 +500,7 @@ export function timeline(doc) {
     items.push({ seq: b.seq, kind, label: label + exprTag(n), body: b.id }); // jumpstart-3d: parameters
     for (const m of n.mods || []) {
       // jumpstart-3d: fill openings. STEP parts (#173): a keeppiece of an imported file reads "Part N of the file"
-      const lab = { fillopen: "Fill openings", keeppiece: m.src === "import" ? `Part ${m.piece + 1} of the file` : `Keep piece ${m.piece + 1}`, halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", smartremove: "Smart Remove", wrap: "Wrapped drawing", thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: m.lattice ? "Lattice" : "Pattern on face", route: "Freehand route", pattern: "Pattern", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: pattern (label)
+      const lab = { fillopen: "Fill openings", keeppiece: m.src === "import" ? `Part ${m.piece + 1} of the file` : `Keep piece ${m.piece + 1}`, halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", smartremove: "Smart Remove", wrap: "Wrapped drawing", bend: m.kind === "curve" ? `Curve ${Math.round(m.angle)}°` : `Bend ${Math.round(m.angle)}°`, thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: m.lattice ? "Lattice" : "Pattern on face", route: "Freehand route", pattern: "Pattern", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: pattern (label); bend from the JumpStart original 3.0.8.5
       if (m.src === "rib" || m.src === "keyhole") { items.push({ seq: m.seq || b.seq, kind: m.src, label: m.src === "rib" ? (m.rib && m.rib.shape === "gusset" ? "Gusset" : "Rib") + (m.rib && m.rib.count > 1 ? " ×" + m.rib.count : "") : "Keyhole slot" + (m.kh && m.kh.at.length > 1 ? " ×" + m.kh.at.length : ""), body: b.id, mod: m.id }); continue; }
       if (m.src === "clearance") { items.push({ seq: m.seq || b.seq, kind: "offset", label: "Clearance " + (m.gap || 0) + " mm", body: b.id, mod: m.id }); continue; }
       if (m.src === "combine") { items.push({ seq: m.seq || b.seq, kind: "combine", label: "Combine" + (m.op === "cut" ? " (cut)" : m.op === "intersect" ? " (intersect)" : ""), body: b.id, mod: m.id }); continue; }

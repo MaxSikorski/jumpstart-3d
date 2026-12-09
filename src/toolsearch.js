@@ -6,6 +6,7 @@
 // any mode (it switches to Advanced first).
 import { el } from "./util.js";
 import { STATIC_TOOLS } from "./toolindex.js";
+import { KIT_CATS, MORE_SHAPES } from "./kits.js";
 
 // a few extra words people use for tools, so a search finds them
 const ALIASES = {
@@ -20,6 +21,10 @@ const ALIASES = {
   hero: "action figure figurine poseable doll character", heroine: "action figure figurine poseable doll character", "ball joint kit": "action figure poseable joint socket",
   "sparse infill pattern": "infill pattern grid triangles crosshatch rectilinear", "sparse infill smooth factor": "smooth infill orca",
   flexigen: "articulated print in place", gears: "cog spur rack", "quick hinge": "hinge", fasteners: "bolt nut screw washer", hollow: "shell wall",
+  // jumpstart-3d: the JumpStart original 3.0.8.3-3.0.8.62 tools
+  "scan studio": "3d scan scanner photogrammetry webcam photos phone kinect realsense lidar mat", bender: "bend fold curve sheet metal arc ring autoform vacuum form thermoform",
+  ruler: "measure distance dimension size workplane", "jumpstart academy": "academy profile xp badges grade course lessons qr teacher check my work",
+  "send to class quest": "teacher class quest beam qr send design academy",
 };
 
 export function initToolSearch(app) {
@@ -43,6 +48,9 @@ export function initToolSearch(app) {
       }
       if (t.mode === "chisel") await waitFor(() => { const d = docOf({ frame: "chisel" }); return d && d.querySelector("#toolSec"); });
       const find = () => { const d = docOf(t); return d && d.querySelector(t.sel); };
+      // jumpstart-3d: a basic shape's tile is in the strip only while it shows Basic shapes: Beginner draws that category first
+      const tile = !t.frame && /^\.tile:not\(\.hole\)\[data-kind="([\w-]+)"\]$/.exec(t.sel || "");
+      if (tile && !find() && app.beginner && app.beginner.showTile) app.beginner.showTile(tile[1], false);
       if (t.level && app.chisel && app.chisel.level !== t.level && !find()) { app.chisel.setLevel(t.level); await sleep(300); }
       if (t.opener && !find()) { const o = document.querySelector(t.opener); if (o) o.click(); }
       if (t.tab) { const tb = await waitFor(() => document.querySelector(t.tab)); if (tb) { tb.click(); await sleep(150); } }
@@ -98,6 +106,22 @@ export function initToolSearch(app) {
       have.add(k);
       list.push({ id: "ix-" + (t.frame || "") + t.sel, label: t.label, title: t.title, group: t.group, run: () => runStatic(t) });
     }
+    // the shape library: every ready-made object and shape, added in the middle of the view
+    const addLib = (id) => { const go = () => app.beginner && app.beginner.addFromLibrary(id); if (app.mode !== "beginner") { app.switchMode("beginner"); setTimeout(go, 300); } else go(); };
+    for (const [, cname, items] of KIT_CATS) for (const [id, name] of items) list.push({ id: "kit-" + id, label: name, title: "Add a " + name.toLowerCase() + " (a group of shapes: Ungroup it to change the parts)", group: "Beginner › Objects › " + cname, run: () => addLib(id) });
+    for (const [id, name] of MORE_SHAPES) list.push({ id: "kit-" + id, label: name, title: "Add a " + name.toLowerCase(), group: "Beginner › Objects › More shapes", run: () => addLib(id) });
+    // jumpstart-3d: the JumpStart original's newer tools (3.0.8.3-3.0.8.62), found from any mode. Scan Studio loads on first
+    // open (app.scanStudio.open() imports it), so search never needs it loaded; a tool already listed (the Beginner toolbar,
+    // Advanced's ribbon) is not listed twice.
+    const inBeginner = (fn) => { if (app.mode !== "beginner") { app.switchMode("beginner"); setTimeout(fn, 300); } else fn(); };
+    const labels = new Set(list.map((t) => norm(t.label)));
+    for (const t of [
+      { id: "app-scan", label: "Scan Studio", title: "3D scan real objects with a webcam or phone photos, or open scans from 3D scanners, fix them and print them", group: "Makers", run: () => app.scanStudio && app.scanStudio.open() },
+      { id: "app-bender", label: "Bender", title: "Fold a shape like sheet metal, curve it into an arc or a ring, or vacuum form a sheet over shapes (Autoform)", group: "Beginner", run: () => { const go = () => app.advanced && app.advanced.bender && app.advanced.bender(); if (app.mode === "advanced") go(); else inBeginner(go); } },
+      { id: "app-ruler", label: "Ruler", title: "Lay a ruler on the workplane: the selected shape shows how far it is from it and its sizes", group: "Beginner", run: () => inBeginner(() => document.getElementById("bb-ruler")?.click()) },
+      { id: "app-academy", label: "JumpStart Academy", title: "Your profile, your grade's course, XP, badges and QR codes for your teacher", group: "Tutorials", run: () => app.academy && app.academy.open() },
+      { id: "app-classquest", label: "Send to Class Quest", title: "Send your design (STL, 3MF or the project) to your teacher's Class Quest as codes on the screen", group: "Tutorials", run: () => app.beamSend && app.beamSend.open() },
+    ]) if (!labels.has(norm(t.label))) { labels.add(norm(t.label)); list.push(t); }
     // the modes themselves
     for (const [m, label] of [["beginner", "Beginner mode"], ["advanced", "Advanced mode"], ["chisel", "Chisel mode (sculpting)"], ["arch", "Architect mode"]]) if (m !== mode) list.push({ id: "mode-" + m, label, title: "Switch to " + label, group: "Modes", run: () => app.switchMode(m) });
     return list;
