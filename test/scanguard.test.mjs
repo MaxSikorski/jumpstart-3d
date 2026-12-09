@@ -6,8 +6,9 @@ import assert from "node:assert/strict";
 import {
   angDiff, cleanAngle, cleanParams, voxelSize, cleanTriangles, cleanScan, cleanMesh, trimUndo, snapshotBytes,
   adoptStream, parseScanProject, DEFAULT_PARAMS, PROJECT_LIMITS, VOXEL_BUDGET,
-  workKey, unsavedWork, // jumpstart-3d: rf-scan
+  unsavedWork, // jumpstart-3d: rf-scan
   projectState, leaveLoss, // jumpstart-3d: rf2-scan
+  workSnapshot, sameWork, // jumpstart-3d: rf3-scan
 } from "../src/scanguard.js";
 
 const enc = new TextEncoder();
@@ -242,25 +243,26 @@ test(".jsscan: a scan with more points than this device opens is refused before 
   assert.throws(() => parseScanProject(m, { maxPoints: 49 }), /more than this device/);
 });
 
-const studio = () => ({ frames: [], scans: [], edits: 0, savedKey: null, params: { ...DEFAULT_PARAMS }, device: "webcam" }); // jumpstart-3d: rf2-scan
+const studio = () => ({ frames: [], scans: [], saved: null, params: { ...DEFAULT_PARAMS }, device: "webcam" }); // jumpstart-3d: rf2-scan; rf3-scan: saved snapshot
+const save = (ui, prefs) => { ui.saved = workSnapshot(ui, prefs); }; // jumpstart-3d: rf3-scan: as Save project and Open project do
 const PREFS = { level: "basic", quality: "good", color: true };
-test("workKey / unsavedWork: nothing to lose, saved, or changed since the save (S1)", () => {
+test("workSnapshot / unsavedWork: nothing to lose, saved, or changed since the save (S1)", () => {
   const sc = { id: "a", mesh: { V: new Float32Array(9) }, P: null };
   const ui = studio(), prefs = { ...PREFS };
   assert.equal(unsavedWork(ui, prefs), false); // empty studio: close at once
   ui.scans.push(sc);
   assert.equal(unsavedWork(ui, prefs), true);
-  ui.savedKey = workKey(ui, prefs);
+  save(ui, prefs);
   assert.equal(unsavedWork(ui, prefs), false); // just saved (or just opened)
-  ui.edits++;
-  assert.equal(unsavedWork(ui, prefs), true); // a brush stroke or a repair
-  ui.savedKey = workKey(ui, prefs);
+  sc.edits = 1;
+  assert.equal(unsavedWork(ui, prefs), true); // a brush stroke or a repair (rf3-scan: the scan's own counter)
+  save(ui, prefs);
   sc.mesh = { V: new Float32Array(9) };
   assert.equal(unsavedWork(ui, prefs), true); // a new surface
-  ui.savedKey = workKey(ui, prefs);
+  save(ui, prefs);
   ui.frames.push({ blob: 1 });
   assert.equal(unsavedWork(ui, prefs), true); // a new picture
-  ui.savedKey = workKey(ui, prefs);
+  save(ui, prefs);
   ui.frames = [];
   assert.equal(unsavedWork(ui, prefs), true); // the pictures saved were cleared since
   ui.scans = [];
@@ -283,7 +285,7 @@ test("unsavedWork: anything the project file holds counts, visibility and settin
   for (const change of changes) {
     const ui = studio(), prefs = { ...PREFS };
     ui.scans.push({ ...sc }); ui.frames.push({ W: 4, H: 3, ang: null, photo: true, name: "p", blob: {} });
-    ui.savedKey = workKey(ui, prefs);
+    save(ui, prefs);
     assert.equal(unsavedWork(ui, prefs), false);
     change(ui, prefs);
     assert.equal(unsavedWork(ui, prefs), true, String(change));
@@ -322,13 +324,65 @@ test("leaveLoss: what closing would throw away, leaving out the scan just added 
   const a = { name: "A", visible: true, mesh: tri() }, b = { name: "B", visible: true, mesh: tri() };
   assert.equal(leaveLoss(ui, prefs), null); // empty
   ui.scans.push(a);
-  assert.deepEqual(leaveLoss(ui, prefs), { scans: 1, frames: 0 }); // Close: the one scan would go
+  assert.deepEqual(leaveLoss(ui, prefs), { scans: 1, frames: 0, other: false }); // Close: the one scan would go
   assert.equal(leaveLoss(ui, prefs, a), null); // Add to my design with only that scan: no prompt
   ui.scans.push(b);
-  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 1, frames: 0 }); // the other scan would go
+  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 1, frames: 0, other: false }); // the other scan would go
   ui.scans.pop(); ui.frames.push({ W: 1, H: 1, blob: {} });
-  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 0, frames: 1 }); // the photos would go
-  ui.scans.push(b); ui.savedKey = workKey(ui, prefs);
+  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 0, frames: 1, other: false }); // the photos would go
+  ui.scans.push(b); save(ui, prefs);
   assert.equal(leaveLoss(ui, prefs, a), null); // all saved: nothing lost
   assert.equal(leaveLoss(ui, prefs), null);
+});
+
+// jumpstart-3d: rf3-scan (Sol3 LOW): each scan and picture has its own saved key, so the prompt names only what changed
+test("leaveLoss compares part by part: renaming one saved scan and adding it leaves nothing else unsaved (Sol3)", () => {
+  const ui = studio(), prefs = { ...PREFS };
+  const a = { name: "A", visible: true, mesh: tri() }, b = { name: "B", visible: true, mesh: tri() };
+  ui.scans.push(a, b); ui.frames.push({ W: 1, H: 1, blob: {} });
+  save(ui, prefs);
+  a.name = "A2"; // renamed after the save
+  assert.equal(leaveLoss(ui, prefs, a), null); // Sol3: was { scans: 1, frames: 1 }
+  assert.deepEqual(leaveLoss(ui, prefs), { scans: 1, frames: 0, other: false }); // Close: only the renamed scan
+  a.edits = 3; b.edits = 1; // an edit inside B's arrays
+  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 1, frames: 0, other: false });
+  ui.frames.push({ W: 2, H: 2, blob: {} }); // a new picture
+  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 1, frames: 1, other: false });
+});
+test("leaveLoss: saved settings changed, or saved items removed, count as other changes without naming untouched items (Sol3)", () => {
+  const ui = studio(), prefs = { ...PREFS };
+  const a = { name: "A", visible: true, mesh: tri() }, b = { name: "B", visible: true, mesh: tri() };
+  ui.scans.push(a, b); ui.frames.push({ W: 1, H: 1, blob: {} });
+  save(ui, prefs);
+  prefs.level = "high";
+  assert.deepEqual(leaveLoss(ui, prefs), { scans: 0, frames: 0, other: true });
+  prefs.level = PREFS.level;
+  assert.equal(leaveLoss(ui, prefs), null); // back as saved
+  ui.scans.pop(); // B deleted: reopening the file would bring it back
+  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 0, frames: 0, other: true });
+  ui.scans.push(b);
+  assert.equal(leaveLoss(ui, prefs), null);
+  // never saved: every scan and picture counts, the settings alone don't
+  const fresh = studio();
+  fresh.scans.push({ name: "C", visible: true, mesh: tri() }); prefs.level = "high";
+  assert.deepEqual(leaveLoss(fresh, prefs), { scans: 1, frames: 0, other: false });
+});
+// jumpstart-3d: rf3-scan (Sol3 HIGH): a save marks exactly the snapshot taken when it started; what was added while it
+// ran stays unsaved, and the studio may close after the save only while sameWork(snapshot) holds
+test("a save marks the snapshot from its start: a picture added while it runs stays unsaved and keeps the studio open (Sol3)", () => {
+  const ui = studio(), prefs = { ...PREFS };
+  ui.scans.push({ name: "A", visible: true, mesh: tri() }); ui.frames.push({ W: 1, H: 1, blob: {} });
+  const snap = workSnapshot(ui, prefs); // Save project starts (then reads the pictures)
+  assert.equal(sameWork(ui, prefs, snap), true);
+  ui.frames.push({ W: 2, H: 2, blob: {} }); // added while the save reads the pictures
+  ui.saved = snap; // the save ends: exactly what it wrote is saved
+  assert.equal(sameWork(ui, prefs, snap), false); // so Save-then-close doesn't close
+  assert.deepEqual(leaveLoss(ui, prefs), { scans: 0, frames: 1, other: false }); // and only the new picture is unsaved
+  assert.equal(unsavedWork(ui, prefs), true);
+  ui.frames.pop();
+  assert.equal(sameWork(ui, prefs, snap), true);
+  assert.equal(unsavedWork(ui, prefs), false);
+  ui.scans[0].edits = 1; // an edit inside the same arrays while saving also keeps it open
+  assert.equal(sameWork(ui, prefs, snap), false);
+  assert.equal(sameWork(null, prefs, snap), false); // the session closed meanwhile
 });

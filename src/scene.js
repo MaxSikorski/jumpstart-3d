@@ -4,7 +4,7 @@ import { isSafeMediaSrc, warnUnsafeMedia } from "./safeurl.js"; // jumpstart-3d:
 import { theme, sketchColor, sketchScaled } from "./theme.js";
 import { thickLines } from "./thickline.js";
 import { assetPayload, equalBytes, nodeAssets } from "./meshstore.js"; // jumpstart-3d: detect changed imported bytes
-import { resolveNode, bodyKey, regionsFor, sketchTexts } from "./store.js";
+import { store, resolveNode, bodyKey, regionsFor, sketchTexts } from "./store.js"; // jumpstart-3d: store, for the load count
 import { textContours } from "./textgeo.js";
 import { resolveSketch, sampleCurve } from "./regions.js";
 import { applyTextures, matchTextureFaces } from "./texture.js";
@@ -305,10 +305,19 @@ export function faceArea(d, fi) {
   d._fa.set(fi, a);
   return a;
 }
+// jumpstart-3d: rf3-seed. A body's view belongs to one load of a design: it only ever shows a mesh that came during that load (the
+// engine's build, or the opened file's own mesh). Body ids repeat across designs ("b1"), so a view kept across a load would keep the
+// last design's shape on screen, and in every export that reads the views, whenever the new body fails or is not built yet. So the
+// first sync after a load starts with no views and no errors; a recipe the engine has already built is drawn again in that same sync.
+// The count is kept by a listener added when this module loads, before app.js adds the listener that syncs the scene, so it is
+// always counted before that sync runs.
+let loads = 0; // jumpstart-3d: rf3-seed
+store.on((kind) => { if (kind === "load") loads++; }); // jumpstart-3d: rf3-seed
 export class SceneSync {
   constructor(vp, kernel) {
     this.vp = vp;
     this.kernel = kernel;
+    this.loads = loads; // jumpstart-3d: rf3-seed. the load the views belong to
     this.views = new Map(); // bodyId -> BodyView
     this.sketchViews = new Map();
     this.errors = new Map(); // bodyId -> message
@@ -328,6 +337,11 @@ export class SceneSync {
   // body id -> {key, node}
   sync(doc) {
     this.doc = doc;
+    if (this.loads !== loads) { // jumpstart-3d: rf3-seed. another design loaded: nothing of the last one's views or errors carries over
+      this.loads = loads;
+      for (const id of [...this.views.keys()]) this.dropView(id);
+      this.errors.clear();
+    }
     // imported models' files go to the geometry worker before anything that uses them
     // (sculpt data is only for Chisel; the kernel builds the sculpt's preview mesh)
     // jumpstart-3d: keep worker and view caches in step with a same-id asset replacement.
@@ -457,11 +471,13 @@ export class SceneSync {
       // projection media (pictures / videos on the object)
       if (this.onView) this.onView(v, b, doc);
     }
-    for (const [id, v] of this.views) if (!seen.has(id)) { this.root.remove(v.group); v.dispose(); this.views.delete(id); }
+    for (const id of [...this.views.keys()]) if (!seen.has(id)) this.dropView(id); // jumpstart-3d: rf3-seed. dropView
     this.drawEdgeHighlights();
     this.vp.request();
     this.onRefresh && this.onRefresh();
   }
+
+  dropView(id) { const v = this.views.get(id); this.root.remove(v.group); v.dispose(); this.views.delete(id); } // jumpstart-3d: rf3-seed
 
   styleFor(b) {
     const s = this.state;

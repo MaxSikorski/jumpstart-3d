@@ -237,11 +237,15 @@ export function parseScanProject(buf, opts = {}) {
   };
 }
 
-// jumpstart-3d: what Scan Studio would lose on closing. projectState(ui, prefs) is everything Save project writes, laid out
-// as the .jsscan header (pictures as their blobs, numbers as their arrays); saveProject builds the file from it, and
-// workKey(ui, prefs) is its leaves plus an edit counter (every undo step, undo and redo bumps it, for edits made inside
-// the same arrays). One source, so whatever the file holds (visibility, names, units, settings) also counts as a change.
-// unsavedWork(ui, prefs) is true when there are scans or pictures and they aren't as last saved or opened (ui.savedKey).
+// jumpstart-3d: what Scan Studio would lose on closing (rf3-scan: one rule, no special cases). projectState(ui, prefs) is
+// everything Save project writes, laid out as the .jsscan header (pictures as their blobs, numbers as their arrays);
+// saveProject builds the file from it. workSnapshot(ui, prefs) splits it into parts, each with its own key: the settings,
+// then each picture and each scan (its leaves in the file, arrays and blobs by identity, plus the scan's own edit counter
+// `sc.edits`, which every undo step, undo and redo bumps for edits made inside the same arrays). `key` is all the parts in
+// order. A save takes a snapshot when it starts and, when it ends, sets ui.saved to exactly that snapshot (Open project
+// sets it once the file is in); closing after a save only goes ahead when sameWork(ui, prefs, snapshot) still holds, so
+// anything added or changed while the save ran stays open and unsaved. leaveLoss compares part by part, so the prompt
+// names only the scans and pictures that really changed.
 export function projectState(ui, prefs) {
   return {
     app: "jumpstart-scanstudio", v: 1, level: prefs.level, quality: prefs.quality, color: prefs.color, params: { ...ui.params }, device: ui.device,
@@ -256,18 +260,34 @@ function leaves(v, out) {
   else out.push(v); // numbers, strings, and arrays or blobs by identity
   return out;
 }
-export function workKey(ui, prefs, state = projectState(ui, prefs)) {
-  return leaves(state, [ui.edits || 0]);
+const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+const SETTINGS = "settings"; // the part that isn't a picture or a scan
+export function workSnapshot(ui, prefs, state = projectState(ui, prefs)) {
+  const { frames, scans, ...settings } = state;
+  const parts = new Map([[SETTINGS, leaves(settings, [])]]);
+  ui.frames.forEach((fr, i) => parts.set(fr, leaves(frames[i], [])));
+  ui.scans.forEach((sc, i) => parts.set(sc, leaves(scans[i], [sc.edits || 0])));
+  const key = [];
+  for (const [item, k] of parts) key.push(item, k.length, ...k);
+  return { key, parts };
+}
+// true when the work is still exactly the snapshot (nothing added, removed or changed since it was taken)
+export function sameWork(ui, prefs, snap) {
+  return !!ui && !!snap && same(workSnapshot(ui, prefs).key, snap.key);
+}
+// what closing now would throw away, leaving out `keep` (the scan Add to my design just put in the design): null when
+// nothing would be lost, else { scans, frames, other }: the scans and pictures that are new or changed since ui.saved,
+// and `other` when saved settings changed or saved scans or pictures were removed
+export function leaveLoss(ui, prefs, keep = null) {
+  if (!ui || (!ui.frames.length && !ui.scans.length)) return null;
+  const was = ui.saved;
+  if (sameWork(ui, prefs, was)) return null;
+  const now = workSnapshot(ui, prefs), old = was ? was.parts : new Map();
+  const changed = (item) => !same(now.parts.get(item), old.get(item));
+  const scans = ui.scans.filter((sc) => sc !== keep && changed(sc)).length, frames = ui.frames.filter(changed).length;
+  const other = !!was && (changed(SETTINGS) || [...old.keys()].some((item) => !now.parts.has(item)));
+  return scans || frames || other ? { scans, frames, other } : null;
 }
 export function unsavedWork(ui, prefs) {
-  if (!ui || (!ui.frames.length && !ui.scans.length)) return false;
-  const now = workKey(ui, prefs), was = ui.savedKey;
-  return !Array.isArray(was) || was.length !== now.length || now.some((v, i) => !Object.is(v, was[i]));
-}
-// jumpstart-3d: what closing now would throw away, leaving out `keep` (the scan Add to my design just put in the design):
-// null when nothing would be lost, else how many scans and pictures
-export function leaveLoss(ui, prefs, keep = null) {
-  if (!unsavedWork(ui, prefs)) return null;
-  const scans = ui.scans.filter((sc) => sc !== keep).length, frames = ui.frames.length;
-  return scans || frames ? { scans, frames } : null;
+  return leaveLoss(ui, prefs) !== null;
 }

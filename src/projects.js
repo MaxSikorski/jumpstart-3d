@@ -40,6 +40,20 @@ async function unpackBuilt(j, kind) { // jumpstart-3d: a file's built meshes, un
   }
   return list;
 }
+// jumpstart-3d: rf4-convert. What is wrong with a project's bodies, or null: each needs a string id no other body has, a node with a
+// type, and a placement m of 16 finite numbers (JSON reads 1e400 as Infinity). The checks JS3D.load makes (bridge.js), plus unique ids:
+// the scene keeps one view per id, so two bodies with one id would be one shape in the view and twice in a file.
+export function bodyProblem(doc) {
+  const seen = new Map(), label = (b, i) => "body " + (i + 1) + (b && typeof b.name === "string" ? " (" + JSON.stringify(b.name.slice(0, 60)) + ")" : "");
+  for (const [i, b] of doc.bodies.entries()) {
+    if (!b || typeof b.id !== "string" || !b.node || typeof b.node.t !== "string" || !Array.isArray(b.m) || b.m.length !== 16 || !b.m.every((x) => typeof x === "number" && isFinite(x))) {
+      return label(b, i) + " needs an id, a node and a placement m of 16 finite numbers";
+    }
+    if (seen.has(b.id)) return label(doc.bodies[seen.get(b.id)], seen.get(b.id)) + " and " + label(b, i) + " share the id " + JSON.stringify(b.id.slice(0, 60)) + "; each body needs its own";
+    seen.set(b.id, i);
+  }
+  return null;
+}
 function seedFor(kernel, docId, list) { // jumpstart-3d: only this design's meshes, called right before the design is loaded
   if (!kernel || !kernel.seed) return;
   if (kernel.unseed) kernel.unseed();
@@ -591,7 +605,21 @@ export function initProjects(app) {
     if (kept) app.toast(kept + (kept === 1 ? " body uses" : " bodies use") + " the view's mesh in this file.");
     return items;
   }
-  function stlBytes(tris) {
+  // jumpstart-3d: rf3-seed. the writers fill `written` (a Map, optional) with each body's id -> how many triangles with area it put in
+  // the file, in the coordinates actually written; convert mode reads it to make sure every body is really in the print
+  // jumpstart-3d: rf4-convert. a facet's area in mm² from its corners as written, NaN if any corner is not a finite number. A facet
+  // counts only above MIN_AREA, the same in both writers (a body scaled by 1e-12 has float32 area in STL but rounds to nothing in 3MF).
+  // A body with any non-finite corner in a file is marked -Infinity in `written`, so convert names it however many good facets it has.
+  // stlBytes works the area out in its own body (test/judge.test.mjs runs that function's source alone, with nothing around it) and
+  // reads MIN_AREA and tally only when `written` is passed.
+  const MIN_AREA = 1e-9;
+  const facetArea = (a, b, c) => {
+    if (![...a, ...b, ...c].every(Number.isFinite)) return NaN;
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+  };
+  const tally = (written, b, n) => { if (written && b) written.set(b.id, (written.get(b.id) || 0) + n); };
+  function stlBytes(tris, written) { // jumpstart-3d: rf3-seed. written
     if (!tris || (tris.length && !tris[0].data)) tris = viewItems(tris || exportBodies()); // jumpstart-3d: scripting bridge (a list of bodies can be passed in)
     const count = tris.reduce((s, t) => s + t.data.triangles.length / 3, 0);
     if (!count) return null;
@@ -601,9 +629,10 @@ export function initProjects(app) {
     for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i));
     let o = 84;
     const e = new Float32Array(16);
-    for (const { data, m } of tris) {
+    for (const { data, m, b: body } of tris) { // jumpstart-3d: rf3-seed. body, for `written`
       const M = m.elements;
       const P = data.vertices, T = data.triangles;
+      let counted = 0; // jumpstart-3d: rf4-convert
       const tp = (i) => [M[0] * P[i * 3] + M[4] * P[i * 3 + 1] + M[8] * P[i * 3 + 2] + M[12], M[1] * P[i * 3] + M[5] * P[i * 3 + 1] + M[9] * P[i * 3 + 2] + M[13], M[2] * P[i * 3] + M[6] * P[i * 3 + 1] + M[10] * P[i * 3 + 2] + M[14]];
       const det = M[0] * (M[5] * M[10] - M[9] * M[6]) - M[4] * (M[1] * M[10] - M[9] * M[2]) + M[8] * (M[1] * M[6] - M[5] * M[2]);
       for (let t = 0; t < T.length; t += 3) {
@@ -616,11 +645,13 @@ export function initProjects(app) {
         for (const f of [nx, ny, nz, ...a, ...b, ...c]) { dv.setFloat32(o, f, true); o += 4; }
         dv.setUint16(o, 0, true); o += 2;
         // jumpstart-3d: test the float32 coordinates actually written, keeping valid facet bytes unchanged.
-        const p = o - 50, coord = (k) => dv.getFloat32(p + 12 + k * 4, true);
-        const abx = coord(3) - coord(0), aby = coord(4) - coord(1), abz = coord(5) - coord(2);
-        const acx = coord(6) - coord(0), acy = coord(7) - coord(1), acz = coord(8) - coord(2);
-        if (aby * acz - abz * acy === 0 && abz * acx - abx * acz === 0 && abx * acy - aby * acx === 0) o = p;
+        const p = o - 50, at = (k) => [0, 1, 2].map((j) => dv.getFloat32(p + 12 + (k * 3 + j) * 4, true)); // jumpstart-3d: rf3-seed. facetArea
+        const A = at(0), B = at(1), C = at(2), fin = [...A, ...B, ...C].every(Number.isFinite); // jumpstart-3d: rf4-convert. as facetArea
+        const area = fin ? Math.hypot((B[1] - A[1]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[1] - A[1]), (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]), (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])) / 2 : NaN; // jumpstart-3d: rf4-convert
+        if (!(area > 0)) { o = p; if (Number.isNaN(area)) counted = -Infinity; } // jumpstart-3d: rf4-convert. no area, or not finite: dropped
+        else if (written && area > MIN_AREA) counted++; // jumpstart-3d: rf4-convert
       }
+      if (written) tally(written, body, counted); // jumpstart-3d: rf4-convert
     }
     void e;
     dv.setUint32(80, (o - 84) / 50, true);
@@ -692,7 +723,7 @@ export function initProjects(app) {
     app.onExport && app.onExport("laser");
   }
   // 3MF: one object per body with its color, vertices shared so slicers see closed meshes
-  function threeMFBytes(objs) {
+  function threeMFBytes(objs, written) { // jumpstart-3d: rf3-seed. written
     if (!objs || (objs.length && !objs[0].data)) objs = viewItems(objs || exportBodies()); // jumpstart-3d: scripting bridge
     if (!objs.length) return null;
     const codes = objs.map((o) => triangleCodes(store.doc.printPaint, o.b.id, o.data)); // jumpstart-3d: painted 3MF
@@ -709,7 +740,7 @@ export function initProjects(app) {
     objs.forEach((o, k) => {
       const M = o.m.elements, P = o.data.vertices, T = o.data.triangles;
       const det = M[0] * (M[5] * M[10] - M[9] * M[6]) - M[4] * (M[1] * M[10] - M[9] * M[2]) + M[8] * (M[1] * M[6] - M[5] * M[2]);
-      const index = new Map(), verts = [], remap = new Int32Array(P.length / 3);
+      const index = new Map(), verts = [], remap = new Int32Array(P.length / 3), at = []; // jumpstart-3d: rf3-seed. at: each vertex as written
       // jumpstart-3d: 3MF weld. Corners closer than 0.1 micron become one vertex, not only those that round to the same
       // 0.01 micron: where two tori touch at one point the mesher leaves a patch of triangles that small, and rounding
       // kept one of them with no partner (fuzz seed 33). The first corner of a cluster places its vertex.
@@ -732,6 +763,7 @@ export function initProjects(app) {
         if (id === undefined) id = closeTo(x, y, z); // jumpstart-3d: 3MF weld
         if (id === undefined) {
           id = verts.length; verts.push('     <vertex x="' + num(x) + '" y="' + num(y) + '" z="' + num(z) + '"/>');
+          at.push([+num(x), +num(y), +num(z)]); // jumpstart-3d: rf3-seed
           // jumpstart-3d: 3MF weld
           placed.push([x, y, z]);
           const g = Math.floor(x / cell) + "," + Math.floor(y / cell) + "," + Math.floor(z / cell);
@@ -742,12 +774,16 @@ export function initProjects(app) {
         remap[i] = id;
       }
       const tris = [];
+      let area = 0; // jumpstart-3d: rf3-seed
       for (let t = 0; t < T.length; t += 3) {
         let a = remap[T[t]], b2 = remap[T[t + 1]], c = remap[T[t + 2]];
         if (a === b2 || b2 === c || a === c) continue; // collapsed by welding
         if (det < 0) [b2, c] = [c, b2];
         tris.push('     <triangle v1="' + a + '" v2="' + b2 + '" v3="' + c + '"' + (codes[k] && codes[k][t / 3] ? paintAttrs(codes[k][t / 3]) : "") + "/>"); // jumpstart-3d: painted 3MF
+        const fa = facetArea(at[a], at[b2], at[c]); // jumpstart-3d: rf4-convert
+        if (Number.isNaN(fa)) area = -Infinity; else if (fa > MIN_AREA) area++; // jumpstart-3d: rf4-convert
       }
+      tally(written, o.b, area); // jumpstart-3d: rf3-seed
       out.push('  <object id="' + (k + 2) + '" type="model" name="' + esc(o.b.name || "Body") + '" pid="1" pindex="' + k + '">\n   <mesh>\n    <vertices>');
       out.push(verts.join("\n"));
       out.push('    </vertices>\n    <triangles>');
@@ -952,6 +988,8 @@ export function initProjects(app) {
     const j = JSON.parse(text), doc = j && typeof j === "object" ? (j.doc || j) : null; // jumpstart-3d: null or a number is not a project
     if (!doc || typeof doc !== "object" || !Array.isArray(doc.bodies) || !Array.isArray(doc.sketches)) throw new Error("That isn't a JumpStart 3D project file.");
     if (j.backup) throw new Error("That is a backup file, not one design."); // jumpstart-3d: backup (as Open does)
+    const bad = bodyProblem(doc); // jumpstart-3d: rf4-convert. refused before anything loads
+    if (bad) throw new Error("That project file isn't well formed: " + bad + ". Save it again from JumpStart 3D and resend it.");
     if (meshRefs(doc).size) throw new Error("The project file is missing embedded mesh data."); // jumpstart-3d: as Open does, a file never points at meshes stored in this browser
     // jumpstart-3d: each student's file starts clean: the shapes an earlier file carried (by recipe) must not stand in for this one's
     // bodies, and nothing is put in the browser's saved meshes here (convertmode.js already hides IndexedDB; this is a second guard)
@@ -964,19 +1002,18 @@ export function initProjects(app) {
     // clear the workplane first, so a re-sent design (same bodies, new shapes) can't export the old shapes
     store.load(newDoc("Untitled", doc.mode || "beginner"));
     for (let i = 0; i < 40 && app.scene.views.size; i++) await new Promise((r) => setTimeout(r, 50));
-    app.scene.errors.clear(); // jumpstart-3d: errors are kept by body id, and the last file's bodies may have had the same ids
     const id = uid("d"); // jumpstart-3d: a new id, as Open gives, so it can never match a stored design
     seedFor(app.kernel, id, built); // jumpstart-3d: this file's own built meshes only, forgotten when the next file loads
     store.load({ ...doc, id }); // jumpstart-3d
     await new Promise((r) => setTimeout(r, 300));
     // jumpstart-3d: a body is done only when the view shows its own finished shape (or the engine's error for it). Shape data alone is
     // not enough: a very slow body shows an earlier step of itself (a stand-in) while it builds, and an edited body its old shape.
-    // jumpstart-3d: and the shape shown must be that result's own mesh (v.src, scene.js) with triangles in it: a body built to nothing
-    // has nothing to print, so it is named as failed instead of leaving it out of the file (a remesh that fails keeps the view's mesh)
+    // jumpstart-3d: and the shape shown must be that result's own mesh (v.src, scene.js). Whether it has anything to print is decided
+    // from the files actually written (below), not here. (The scene starts every load with no views and no errors: scene.js)
     const stateOf = (b) => {
       const v = app.scene.views.get(b.id), r = b._key && app.kernel.get ? app.kernel.get(b._key) : null;
       const shown = r && r.ok && r.mesh && v && v.data && !v.pending && v.key === b._key && v.src === r.mesh; // jumpstart-3d: v.src
-      if (shown) return r.mesh.triangles && r.mesh.triangles.length ? "ok" : "error"; // jumpstart-3d: triangles
+      if (shown) return "ok"; // jumpstart-3d: rf3-seed. nothing to print is caught in the files written
       if (app.scene.errors.has(b.id) && !(r && r.ok)) return "error";
       return "pending";
     };
@@ -997,11 +1034,16 @@ export function initProjects(app) {
     if (errors.length || pending.length) return { files: [], bodies: allSolids().length, errors, pending }; // jumpstart-3d
     let items;
     try { items = await exportItems(); } finally { convertQ = null; }
-    const files = [];
+    // jumpstart-3d: rf3-seed. ok only if every body shown put triangles with area into every file written, counted per body in the
+    // bytes themselves: a body built to nothing, or placed at zero scale, is named and nothing is exported
+    const files = [], empty = new Set();
     for (const fmt of formats) {
-      const bytes = fmt === "3mf" ? await threeMFBytes(items) : stlBytes(items);
+      const written = new Map();
+      const bytes = fmt === "3mf" ? await threeMFBytes(items, written) : stlBytes(items, written);
+      for (const b of allSolids()) if (!(written.get(b.id) > 0)) empty.add(b.name || "body"); // jumpstart-3d: rf3-seed
       if (bytes) files.push({ fmt, name: exportName() + "." + fmt, bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes) });
     }
+    if (empty.size) return { files: [], bodies: allSolids().length, errors: [...empty], pending: [] }; // jumpstart-3d: rf3-seed
     return { files, bodies: allSolids().length, errors };
   };
   // for tools that make parts to print (the Puzzlefier): the selection straight to a file

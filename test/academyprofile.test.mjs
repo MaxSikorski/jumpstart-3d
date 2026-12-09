@@ -174,15 +174,31 @@ test(`no new profile once the Academy would store more than ${MAX_BYTES / 1024} 
   assert.ok(c.addProfile({ id: "small", first: "Small", last: "One", grade: 5 }), "a small profile still fits");
 });
 
-test("a failed save shows a toast instead of failing silently", async () => {
+// jumpstart-3d: third review: a change whose save fails is dropped (the toast says so), never kept in the page to be retried later
+test("a failed save shows a toast and is dropped; a pass still shows its QR code", async () => {
   const s = withCore({ quota: 10 });
   const c = await s.core();
-  const kept = c.addProfile({ id: "apx", first: "Ana", last: "Ruiz", grade: 4 });
-  assert.ok(kept, "kept in this page");
+  assert.equal(c.addProfile({ id: "apx", first: "Ana", last: "Ruiz", grade: 4 }), null, "not saved, so not kept");
   assert.equal(s.toasts.length, 1);
   assert.match(s.toasts[0][0], /^Could not save your Academy profile on this computer/);
   assert.equal(s.toasts[0][1], "err");
-  assert.equal(s.academy.profile().first, "Ana");
+  assert.equal(s.academy.profile(), null);
+  assert.deepEqual(c.state().profiles, [], "the page shows what is stored");
+  // storage fills up after Maria was saved: her pass answers and shows its QR code (with the lesson), but nothing is stored
+  const f = withCore({ seed: { profiles: [maria()], active: "apmaria1" }, quota: 10 });
+  const fc = await f.core();
+  const tut = { id: "b-t-gem", title: "Gem trophy", item: "Gem trophy", mode: "beginner" };
+  const shown = [];
+  const academy = initAcademy(f.app, { docName: () => "Lopez, Maria, Gem trophy", loadUI: async () => ({ initAcademyUI: () => ({ showQR: (p, id, o) => shown.push([p, id, o]) }) }) });
+  assert.equal(academy.report({ tut, steps: [], ok: true }), true);
+  await tick(); await tick();
+  assert.equal(shown[0][1], "b-t-gem");
+  assert.equal(shown[0][0].mastered["b-t-gem"].xp, 30, "the QR code has the lesson");
+  assert.equal(shown[0][2].fresh, false, "not saved, so not shown as freshly mastered (fourth review)"); // jumpstart-3d
+  assert.deepEqual(f.stored().profiles[0].mastered, {}, "not stored");
+  assert.deepEqual(Object.keys(academy.profile().mastered), [], "and not shown as mastered in the page");
+  assert.match(f.toasts.at(-1)[0], /^Could not save your Academy profile/);
+  assert.equal(fc.state().profiles.length, 1);
 });
 
 test("Remove from this computer: the profile goes, and the active one is cleared", async () => {
@@ -257,14 +273,14 @@ test("two tabs: mastering different lessons for one student keeps both, and a ta
     assert.equal(B.academy.profile().id, "apmaria1", "B is still Maria's tab");
     assert.deepEqual(Object.keys(stored().profiles.find((p) => p.id === "apmaria1").mastered).sort(), ["b-bookmark", "b-marker", "b-t-gem"]);
     assert.deepEqual(stored().profiles.map((p) => p.id), ["apmaria1", "ap3"], "Lee, added by A, kept by B's save");
-    // A removes Maria while B is still working as her: B's pass keeps her (with every lesson) rather than losing the work
-    assert.equal(A.core.removeProfile("apmaria1"), true);
-    assert.equal(pass(B, "b-t-pyramid", "Pyramid paperweight"), true);
-    const back = stored().profiles.find((p) => p.id === "apmaria1");
-    assert.ok(back, "Maria is kept by the tab that just recorded her work");
-    assert.deepEqual(Object.keys(back.mastered).sort(), ["b-bookmark", "b-marker", "b-t-gem", "b-t-pyramid"]);
-    assert.equal(B.academy.profile().id, "apmaria1");
     assert.deepEqual(A.toasts.concat(B.toasts).filter(([, k]) => k === "err"), []);
+    // jumpstart-3d: fourth review: A removes Maria while B is still working as her. A removal wins: B's pass is not saved and
+    // never brings her back; B is told, and B now shows what is stored (no student picked)
+    assert.equal(A.core.removeProfile("apmaria1"), true);
+    assert.equal(pass(B, "b-t-pyramid", "Pyramid paperweight"), true, "the pass still answers (the tutorial closes)");
+    assert.deepEqual(stored().profiles.map((p) => p.id), ["ap3"], "Maria stays removed");
+    assert.equal(B.academy.profile(), null, "B refreshed");
+    assert.deepEqual(B.toasts.at(-1), ["This student was removed on this computer (in another window), so this lesson was not saved.", "err"]);
   } finally {
     if (saved) Object.defineProperty(globalThis, "addEventListener", saved); else delete globalThis.addEventListener;
   }
@@ -303,7 +319,8 @@ test("two tabs: a tab whose save failed does not write its old copy over the oth
   assert.equal(t.pass(B, "b-bookmark", "Bookmark"), true); // B saves its lesson
   A.core.setActive("ap2"); // storage works again: A switches student
   const mariaNow = t.stored().profiles.find((p) => p.id === "apmaria1");
-  assert.deepEqual(Object.keys(mariaNow.mastered).sort(), ["b-bookmark", "b-t-gem"], "B's lesson stays, and A's unsaved lesson is saved now too");
+  assert.deepEqual(Object.keys(mariaNow.mastered), ["b-bookmark"], "B's lesson stays; A's failed save was dropped (A was told), not replayed"); // jumpstart-3d: third review
+  assert.deepEqual(Object.keys(A.core.state().profiles.find((p) => p.id === "apmaria1").mastered), ["b-bookmark"], "A shows what is stored");
   assert.equal(A.academy.profile().id, "ap2");
   // A's next change after a success writes nothing old: B removes Sam, A switches back, Sam stays removed
   assert.equal(B.core.removeProfile("ap2"), true);
@@ -324,9 +341,154 @@ test("two tabs: saving a stale Edit form for a profile removed in the other tab 
   // an edit that failed to save, for a profile then removed elsewhere, is dropped too rather than brought back later
   const aMaria = A.core.state().profiles.find((p) => p.id === "apmaria1");
   t.fail(true);
-  assert.ok(A.core.updateProfile(aMaria, { ...aMaria, avatar: "🐙" }), "kept in this page");
+  assert.equal(A.core.updateProfile(aMaria, { ...aMaria, avatar: "🐙" }), null, "not saved, so dropped (third review)"); // jumpstart-3d
+  assert.equal(A.core.state().profiles.find((p) => p.id === "apmaria1").avatar, "🦊");
   t.fail(false);
   assert.equal(B.core.removeProfile("apmaria1"), true);
   assert.ok(A.core.addProfile({ id: "ap9", first: "Lee", last: "Park", grade: 6 }));
   assert.deepEqual(t.stored().profiles.map((p) => p.id), ["ap9"], "Maria's removal wins over A's unsaved edit");
+});
+
+// jumpstart-3d: third review of the 3.0.8.62 port. A failed save used to wait in a replay queue and run again before every later
+// write, on whatever was stored by then. Two bugs came from that: a replayed lesson brought back a profile the other tab had
+// removed, and a replayed addition, refused by the caps at replay time, was still written (201 profiles). Now there is no queue: a
+// change is one read-modify-write on what is stored at that moment, and a failed write drops the change (the toast says so).
+test("two tabs: a lesson whose save failed does not bring back a profile the other tab removed later", async () => {
+  const t = await twoTabs();
+  const A = await t.tab("ghostA"), B = await t.tab("ghostB");
+  t.fail(true);
+  assert.equal(t.pass(A, "b-t-gem", "Gem trophy"), true, "the pass still answers (the QR code shows)");
+  assert.match(A.toasts.at(-1)[0], /^Could not save your Academy profile/);
+  t.fail(false);
+  assert.equal(B.core.removeProfile("apmaria1"), true);
+  assert.ok(A.core.addProfile({ id: "ap9", first: "Lee", last: "Park", grade: 6 }), "A's next change saves");
+  assert.deepEqual(t.stored().profiles.map((p) => p.id), ["ap2", "ap9"], "Maria stays removed");
+  assert.equal(A.core.state().profiles.some((p) => p.id === "apmaria1"), false, "A shows what is stored");
+});
+
+test(`two tabs: an addition whose save failed is not written later past ${MAX_PROFILES} profiles`, async () => {
+  const t = await twoTabs();
+  const A = await t.tab("capA"), B = await t.tab("capB");
+  for (let i = 2; i < MAX_PROFILES - 1; i++) assert.ok(B.core.addProfile({ id: "f" + i, first: "F" + i, last: "L" + i, grade: 6 })); // 199 stored
+  assert.equal(t.stored().profiles.length, MAX_PROFILES - 1);
+  t.fail(true);
+  assert.equal(A.core.addProfile({ id: "fa", first: "Ann", last: "Add", grade: 6 }), null, "a failed save is not kept");
+  assert.match(A.toasts.at(-1)[0], /^Could not save your Academy profile/);
+  t.fail(false);
+  assert.ok(B.core.addProfile({ id: "fb", first: "Bo", last: "Add", grade: 6 }), "B fills the last slot");
+  A.core.setActive("ap2");
+  assert.equal(t.stored().profiles.length, MAX_PROFILES, "never more than the cap");
+  assert.equal(t.stored().profiles.some((p) => p.id === "fa"), false, "A's failed addition is gone");
+  assert.equal(A.core.state().profiles.length, MAX_PROFILES);
+});
+
+test("full or unreadable storage: switching student still works in this tab; nothing half-saved; a lesson never brings a removed profile back", async () => {
+  // storage full: picking a student is this tab's own choice, so it holds (with the toast); the stored choice is unchanged
+  const s = withCore({ seed: { profiles: [maria(), { id: "ap2", first: "Sam", last: "Chen", grade: 7 }], active: "apmaria1" }, quota: 10 });
+  const c = await s.core();
+  c.setActive("ap2");
+  assert.equal(s.academy.profile().id, "ap2");
+  assert.equal(s.stored().active, "apmaria1");
+  assert.match(s.toasts.at(-1)[0], /^Could not save your Academy profile/);
+  c.setActive("nobody");
+  assert.equal(s.academy.profile(), null, "only a stored profile can be picked");
+  // storage that cannot be read at all: every change says so and writes nothing; a pass still answers with its QR code
+  const u = withCore({ seed: { profiles: [maria()], active: "apmaria1" } });
+  const uc = await u.core();
+  const shown = [];
+  const academy = initAcademy(u.app, { docName: () => "Lopez, Maria, Gem", loadUI: async () => ({ initAcademyUI: () => ({ showQR: (p, id) => shown.push([p, id]) }) }) });
+  u.ls.getItem = () => { throw new Error("SecurityError"); };
+  let wrote = 0; u.ls.setItem = () => { wrote++; };
+  assert.equal(uc.removeProfile("apmaria1"), false);
+  assert.equal(uc.addProfile({ id: "n1", first: "New", last: "Kid", grade: 5 }), null);
+  assert.equal(academy.report({ tut: { id: "b-t-gem", title: "Gem trophy", item: "Gem", mode: "beginner" }, steps: [], ok: true }), true);
+  await tick(); await tick();
+  assert.equal(shown[0][0].mastered["b-t-gem"].lesson, 1, "the QR code comes from this tab's copy, with the lesson");
+  assert.deepEqual(Object.keys(academy.profile().mastered), [], "not shown as mastered: it was not saved");
+  assert.equal(wrote, 0, "never writes what it could not read first");
+  assert.ok(u.toasts.filter(([m]) => /^Could not save/.test(m)).length >= 2);
+  // two tabs: B removed Maria and then filled the last slot; A's pass never brings her back (fourth review: not even within the cap)
+  const t = await twoTabs();
+  const A = await t.tab("capbackA"), B = await t.tab("capbackB");
+  assert.equal(B.core.removeProfile("apmaria1"), true);
+  for (let i = 1; i < MAX_PROFILES; i++) assert.ok(B.core.addProfile({ id: "g" + i, first: "G" + i, last: "L" + i, grade: 6 }));
+  assert.equal(t.stored().profiles.length, MAX_PROFILES);
+  assert.equal(t.pass(A, "b-t-gem", "Gem trophy"), true, "the pass still answers");
+  assert.equal(t.stored().profiles.length, MAX_PROFILES);
+  assert.equal(t.stored().profiles.some((p) => p.id === "apmaria1"), false);
+  assert.match(A.toasts.at(-1)[0], /^This student was removed on this computer/); // jumpstart-3d: fourth review
+});
+
+// jumpstart-3d: fourth review of the 3.0.8.62 port (rf4-academy)
+test("two tabs: a lesson passed for a student the other tab removed is dropped and never re-added, even within the caps", async () => {
+  const t = await twoTabs();
+  const A = await t.tab("goneA"), B = await t.tab("goneB");
+  assert.equal(B.core.removeProfile("apmaria1"), true); // A has not heard of it (no storage event delivered)
+  assert.equal(A.academy.profile().id, "apmaria1", "A still works as Maria");
+  assert.equal(t.pass(A, "b-t-gem", "Gem trophy"), true, "the pass still answers (the tutorial closes)");
+  assert.deepEqual(t.stored().profiles.map((p) => p.id), ["ap2"], "Maria is not re-added");
+  assert.deepEqual(A.toasts.at(-1), ["This student was removed on this computer (in another window), so this lesson was not saved.", "err"]);
+  assert.equal(A.academy.profile(), null, "A refreshed: it shows what is stored");
+  assert.equal(A.core.state().profiles.some((p) => p.id === "apmaria1"), false);
+});
+
+test("a lesson that was not saved (failed write, unreadable storage) is not reported as freshly mastered", async () => {
+  const tut = { id: "b-t-gem", title: "Gem trophy", item: "Gem trophy", mode: "beginner" };
+  const run = async (quota, breakRead) => {
+    const s = setup({ seed: { profiles: [maria()], active: "apmaria1" }, quota, name: "Lopez, Maria, Gem trophy" });
+    if (breakRead) s.ls.getItem = () => { throw new Error("SecurityError"); };
+    assert.equal(s.academy.report({ tut, steps: [], ok: true }), true, "the pass still answers (the QR code shows)");
+    await tick(); await tick();
+    return s.calls.find((c) => c[0] === "qr")[2];
+  };
+  assert.deepEqual(await run(10), { fresh: false, levelUp: null, newBadge: false }, "a failed save: no Mastered! banner, XP or badge");
+  assert.deepEqual(await run(Infinity, true), { fresh: false, levelUp: null, newBadge: false }, "unreadable storage: the same");
+  assert.equal((await run()).fresh, true, "a saved lesson is still fresh");
+});
+
+test("a storage event never rolls this tab back past its own newer write: the tab re-reads the store", async () => {
+  const ls = fakeStorage({ [KEY]: JSON.stringify({ profiles: [maria()], active: "apmaria1" }) });
+  Object.defineProperty(globalThis, "localStorage", { value: ls, configurable: true, writable: true });
+  const listeners = [];
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "addEventListener");
+  Object.defineProperty(globalThis, "addEventListener", { value: (type, fn) => listeners.push([type, fn]), configurable: true, writable: true });
+  try {
+    const mod = await import("../src/academyprofile.js?rollback");
+    const app = { toast() {}, tutorials: { list: [] } };
+    const academy = mod.initAcademy(app, { docName: () => "Lopez, Maria, Gem", loadUI: async () => ({ initAcademyUI: () => ({ showQR() {} }) }) });
+    const older = ls.getItem(KEY); // what another tab wrote; its event arrives late, after this tab's own newer write
+    assert.equal(academy.report({ tut: { id: "b-t-gem", title: "Gem trophy", item: "Gem", mode: "beginner" }, steps: [], ok: true }), true);
+    for (const [type, fn] of listeners.filter(([ty]) => ty === "storage")) fn({ key: KEY, newValue: older });
+    assert.deepEqual(Object.keys(academy.profile().mastered), ["b-t-gem"], "this tab's own newer lesson is still shown");
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "addEventListener", saved); else delete globalThis.addEventListener;
+  }
+});
+
+// a store exactly `gap` characters under the 512 KB cap: Maria (small) plus big profiles, the last ones' titles trimmed to land on it
+function nearCap(gap) {
+  const big = (i, n = 500) => { const m = {}; for (let k = 0; k < n; k++) m[("tutorial-" + k).padEnd(60, "x")] = { date: "2026-11-01", xp: 15, lesson: 0, title: "T".repeat(80) }; return { id: "b" + i, first: "Big" + i, last: "Profile", grade: 8, mastered: m, created: 1 }; };
+  const seed = { profiles: [maria(), ...[0, 1, 2, 3, 4].map((i) => big(i)), big(5, 300)], active: "apmaria1" };
+  let over = JSON.stringify(cleanState(seed)).length - (MAX_BYTES - gap);
+  assert.ok(over >= 0, "the seed starts at or over the target");
+  for (const m of Object.values(seed.profiles.at(-1).mastered)) { if (over <= 0) break; const cut = Math.min(over, m.title.length); m.title = m.title.slice(cut); over -= cut; }
+  assert.equal(JSON.stringify(cleanState(seed)).length, MAX_BYTES - gap);
+  return seed;
+}
+
+test(`mastering a lesson or editing a profile also stays within ${MAX_BYTES / 1024} KB`, async () => {
+  const s = withCore({ seed: nearCap(10), name: "Lopez, Maria, Gem trophy" });
+  const c = await s.core(), before = s.ls.getItem(KEY);
+  assert.equal(c.updateProfile(c.profile(), { first: "Mariaaaaaaaaaaaaaaaaaaaaaaaaaa" }), null, "a longer name would pass the cap");
+  assert.match(s.toasts.at(-1)[0], /as many Academy profiles as it can/);
+  assert.equal(s.ls.getItem(KEY), before, "nothing written");
+  const shown = [];
+  const academy = initAcademy(s.app, { docName: () => "Lopez, Maria, Gem trophy", loadUI: async () => ({ initAcademyUI: () => ({ showQR: (p, id, o) => shown.push([p, id, o]) }) }) });
+  assert.equal(academy.report({ tut: { id: "b-t-gem", title: "Gem trophy", item: "Gem", mode: "beginner" }, steps: [], ok: true }), true, "the pass still answers");
+  await tick(); await tick();
+  assert.equal(s.ls.getItem(KEY), before, "the lesson would pass the cap: nothing written");
+  assert.match(s.toasts.at(-1)[0], /as many Academy profiles as it can/);
+  assert.equal(shown[0][2].fresh, false, "not shown as freshly mastered");
+  assert.deepEqual(Object.keys(academy.profile().mastered), []);
+  assert.ok(c.updateProfile(c.profile(), { avatar: "🐼" }), "a small edit that fits is still saved");
 });

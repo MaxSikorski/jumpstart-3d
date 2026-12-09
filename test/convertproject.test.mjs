@@ -52,6 +52,10 @@ function dom(t) {
     querySelectorAll: () => [],
     getElementById(id) { if (!ids.has(id)) ids.set(id, make()); return ids.get(id); },
   });
+  // jumpstart-3d: the app's waits below run on unref'd timers; hold the event loop open for the length of the test, or Node 22
+  // (CI) sees an empty loop mid-await and cancels the test ("Promise resolution is still pending"); Node 26 did not
+  const keep = setInterval(() => {}, 1 << 30);
+  t.after(() => clearInterval(keep));
   t.mock.method(globalThis, "setInterval", () => 0);
   const timeout = setTimeout; // the app's own later work (saves, framing) must not hold the test process open
   t.mock.method(globalThis, "setTimeout", (fn, delay) => { const h = timeout(fn, delay); h.unref && h.unref(); return h; });
@@ -67,7 +71,7 @@ function fakeScene(state) {
   const view = (id) => {
     const b = store.doc.bodies.find((x) => x.id === id), st = state.get(id) || "ok";
     if (!b) return undefined;
-    const group = { matrix: { elements: I.slice() } };
+    const group = { matrix: { elements: (b.m || I).slice() } }; // jumpstart-3d: rf3-seed. the body's own placement, as the real view has
     if (st === "ok" || st === "empty") { const m = meshOf(state, id); return { data: m, src: m, key: b._key, pending: false, group }; } // jumpstart-3d: rf2-seed
     if (st === "standin") return { data: tri(), key: "pre:" + b._key, pending: true, standIn: true, group };
     return { data: null, key: undefined, pending: st === "pending", group };
@@ -227,3 +231,65 @@ test("Open: a file's built meshes are for its own load only; loading the same id
   assert.equal(k.seeded.size, 0, "a later load, even under the same id, builds its bodies from their recipes");
   assert.equal(k.get(KEY), undefined, "and the body drawn from the file is gone");
 });
+
+// jumpstart-3d: third review (rf3-seed). Convert answers ok:true only if every body shown puts triangles with area into each file it
+// writes, counted per body in the bytes actually written. A zero-scale placement writes nothing for that body (the STL writer drops
+// facets with no area, the 3MF writer welds every corner into one).
+const squashed = (id, name) => ({ ...box(id, name), m: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5, 5, 1] });
+for (const formats of [["stl"], ["3mf"], ["stl", "3mf"]]) {
+  test("convert (" + formats.join(" + ") + "): a body that writes no triangles with area is named, and nothing is exported", async (t) => {
+    const { app, state } = start(t);
+    state.set("a", "ok"); state.set("z", "ok");
+    const r = await app.convertProject(projectText([box("a", "Base"), squashed("z", "Squashed")]), formats);
+    assert.deepEqual(r.errors, ["Squashed"], "the squashed body is named");
+    assert.deepEqual(r.files, [], "no file with the squashed body missing");
+    assert.equal(r.bodies, 2);
+  });
+}
+
+// jumpstart-3d: fourth review (rf4-convert). Convert takes project text from outside, so it refuses a project whose bodies are not
+// well formed (the checks JS3D.load makes, and unique ids), and a body counts as written only when its facets are finite and have an
+// area above one threshold both writers share.
+test("convert: a body placement with a number JSON reads as Infinity is refused, before anything loads", async (t) => {
+  const { app, state } = start(t);
+  state.set("a", "ok"); state.set("b", "ok");
+  const text = projectText([box("a", "Base"), { ...box("b", "Lid"), m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, "BIG", 0, 0, 1] }]).replace('"BIG"', "1e400");
+  assert.equal(JSON.parse(text).doc.bodies[1].m[12], Infinity);
+  const before = store.doc;
+  await assert.rejects(app.convertProject(text, ["stl", "3mf"]), /body 2 \("Lid"\).*16 finite numbers/);
+  assert.equal(store.doc, before, "nothing loaded");
+});
+
+test("convert: two bodies with the same id are refused", async (t) => {
+  const { app, state } = start(t);
+  state.set("a", "ok");
+  await assert.rejects(app.convertProject(projectText([box("a", "Base"), box("a", "Lid")]), ["stl"]), /share the id "a"/);
+});
+
+test("convert: a body without an id, a node or a 16-entry placement is refused", async (t) => {
+  const { app } = start(t);
+  for (const bad of [{ ...box("x", "X"), id: 7 }, { ...box("x", "X"), node: null }, { ...box("x", "X"), m: I.slice(0, 15) }, null]) {
+    await assert.rejects(app.convertProject(projectText([box("a", "Base"), bad]), ["stl"]), /isn't well formed/);
+  }
+});
+
+const scaled = (id, name, s) => ({ ...box(id, name), m: [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1] });
+for (const formats of [["stl"], ["3mf"]]) {
+  test("convert (" + formats[0] + "): a body scaled by 1e-12 has nothing to print in either writer", async (t) => {
+    const { app, state } = start(t);
+    state.set("a", "ok"); state.set("z", "ok");
+    const r = await app.convertProject(projectText([box("a", "Base"), scaled("z", "Speck", 1e-12)]), formats);
+    assert.deepEqual(r.errors, ["Speck"]);
+    assert.deepEqual(r.files, []);
+  });
+}
+// finite in the project, but past what the file can hold: float32 in STL (above about 3.4e38), the rounded text in 3MF (above about 1e303)
+for (const [fmt, s] of [["stl", 1e40], ["3mf", 1e304]]) {
+  test("convert (" + fmt + "): a body whose written corners overflow to Infinity is named, and nothing is exported", async (t) => {
+    const { app, state } = start(t);
+    state.set("a", "ok"); state.set("h", "ok");
+    const r = await app.convertProject(projectText([box("a", "Base"), scaled("h", "Huge", s)]), [fmt]);
+    assert.deepEqual(r.errors, ["Huge"]);
+    assert.deepEqual(r.files, []);
+  });
+}

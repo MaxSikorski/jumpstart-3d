@@ -60,3 +60,79 @@ test("a textured copy is only reused for the very mesh it was made from", (t) =>
   assert.notEqual(outB, outA, "another mesh with the same key gets its own textured copy");
   assert.ok(outB === b || outB.vertices !== a.vertices, "made from the new mesh");
 });
+
+// jumpstart-3d: third review (rf3-seed). A view belongs to one load: it only ever shows a mesh that came while the design now open
+// was loaded (the engine's or that file's own). If the new design's build of a body FAILS, the view shows the error, never the
+// shape the previous load drew under the same body id (exports read the views, so they could write it too).
+const { store, newDoc } = await import("../src/store.js");
+const loaded = (id, body) => ({ ...newDoc(id, "beginner"), id, bodies: [body] });
+function follow(t, scene) { // as app.js does: every store event syncs the scene with the design shown
+  const off = store.on(() => scene.sync(store.view));
+  t.after(off);
+}
+
+test("a failed build after another design loads shows the error, not the last file's mesh", (t) => {
+  const { k, scene } = setup(t);
+  follow(t, scene);
+  const fileMesh = mesh(10);
+  // project A: its body b1 is drawn from the file's packed mesh
+  const probe = loaded("dA", box());
+  scene.sync(probe);
+  const key = probe.bodies[0]._key;
+  k.meshes.delete(key); k.queue.delete(key); k.inflight = null;
+  k.seed([{ key, mesh: fileMesh, ms: 60000 }]);
+  store.load(loaded("dA", box()));
+  assert.equal(scene.views.get("b1").data, fileMesh, "project A shows the file's mesh");
+  // design B: same body id, same recipe. The file's meshes are forgotten (projects.js), the engine builds the recipe and fails
+  k.unseed();
+  store.load(loaded("dB", box()));
+  k.queue.delete(key); k.inflight = null;
+  k.meshes.set(key, { id: "b1", key, ok: false, error: "boom" });
+  scene.refresh();
+  const v = scene.views.get("b1");
+  assert.notEqual(v.data, fileMesh, "project A's shape is not shown (nor exported) for design B");
+  assert.ok(!v.data, "a body that failed in this load has nothing to show");
+  assert.equal(scene.errors.get("b1"), "boom", "the error is shown");
+});
+
+test("a failed build after another design loads never shows the earlier design's engine mesh either", (t) => {
+  const { k, scene } = setup(t);
+  follow(t, scene);
+  const built = mesh(10);
+  store.load(loaded("dA", box()));
+  const keyA = store.doc.bodies[0]._key;
+  k.queue.delete(keyA); k.inflight = null;
+  k.meshes.set(keyA, { id: "b1", key: keyA, ok: true, mesh: built });
+  scene.refresh();
+  assert.equal(scene.views.get("b1").data, built);
+  // design B: same body id, another recipe, and its build fails
+  store.load(loaded("dB", box({ node: { t: "prim", kind: "box", p: { w: 30, d: 30, h: 30 }, mods: [] } })));
+  const keyB = store.doc.bodies[0]._key;
+  assert.notEqual(keyB, keyA);
+  k.queue.delete(keyB); k.inflight = null;
+  k.meshes.set(keyB, { id: "b1", key: keyB, ok: false, error: "boom" });
+  scene.refresh();
+  assert.ok(!scene.views.get("b1").data, "design A's cube is not shown as design B's failed body");
+  assert.equal(scene.errors.get("b1"), "boom");
+});
+
+test("within one load an edit that fails keeps the last good shape (as before) and a reload of a built recipe draws at once", (t) => {
+  const { k, scene } = setup(t);
+  follow(t, scene);
+  const built = mesh(10);
+  store.load(loaded("dA", box()));
+  const keyA = store.doc.bodies[0]._key;
+  k.queue.delete(keyA); k.inflight = null;
+  k.meshes.set(keyA, { id: "b1", key: keyA, ok: true, mesh: built });
+  scene.refresh();
+  store.update((d) => { d.bodies[0].node.p.w = 40; });
+  const keyE = store.doc.bodies[0]._key;
+  k.queue.delete(keyE); k.inflight = null;
+  k.meshes.set(keyE, { id: "b1", key: keyE, ok: false, error: "boom" });
+  scene.refresh();
+  assert.equal(scene.views.get("b1").data, built, "same design: the last good shape stays while the error is shown");
+  // the same recipe in a new load: the engine's mesh is still cached, so it is drawn in the same sync
+  store.load(loaded("dC", box()));
+  assert.equal(scene.views.get("b1").data, built, "the engine's own mesh for this recipe, drawn at once");
+  assert.ok(!scene.errors.has("b1"), "the last design's error is not carried over");
+});
