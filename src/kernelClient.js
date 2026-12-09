@@ -13,7 +13,10 @@ function meshOk(m) {
   const nv = m.vertices.length / 3;
   if (!Number.isInteger(nv) || m.normals.length !== m.vertices.length || m.triangles.length % 3 || m.lines.length % 3) return false;
   for (let i = 0; i < m.triangles.length; i++) if (m.triangles[i] >= nv) return false;
-  return pairsIn(m.faceGroups, m.triangles.length) && pairsIn(m.edgeGroups, m.lines.length / 3);
+  if (!pairsIn(m.faceGroups, m.triangles.length) || !pairsIn(m.edgeGroups, m.lines.length / 3)) return false; // jumpstart-3d: split so faceKids can be checked against faceGroups
+  // jumpstart-3d: a multicolour group's part of each face (the JumpStart original 3.0.8.5) must be the kernel's Int16Array, one per
+  // face: scene.js calls faceKids.forEach while drawing, so a number, text or short list from a file would stop every later body drawing
+  return m.faceKids == null || (m.faceKids instanceof Int16Array && m.faceKids.length === m.faceGroups.length); // jumpstart-3d
 }
 const DISK_MAX = 20 * 1048576;
 const diskSize = (m) => ["vertices", "normals", "triangles", "lines"].reduce((n, k) => n + ((m && m[k] && m[k].byteLength) || 0), 0);
@@ -353,7 +356,9 @@ export class KernelClient {
       if (sd) {
         const r = { id: it.id, key: it.key, ok: true, mesh: sd.mesh, fromFile: true };
         this.meshes.set(it.key, r); this.buildMs.set(it.key, sd.ms || 20000);
-        if (this.disk && cacheBuilt(it)) diskPut(VERSION, it.key, sd.mesh, sd.ms || 20000); // jumpstart-3d: don't persist duplicate meshes
+        // jumpstart-3d: a mesh from a file is never put in the browser's saved meshes. The file says which recipe it is for but nothing
+        // checks that it is that shape, so saving it would put a shared file's shape into the person's other designs with the same
+        // recipe on later visits. The body builds for real once on the next visit and is saved then.
         this.settleProbes([r]); // jumpstart-3d: Code CAD
         this.onResults && this.onResults([r]);
         continue;
@@ -391,6 +396,12 @@ export class KernelClient {
   seed(list) {
     // matched by looseKey when bodies are requested: the file may come from another browser
     for (const it of list) if (it && typeof it.key === "string" && meshOk(it.mesh)) this.seeded.set(looseKey(it.key), { mesh: it.mesh, ms: it.ms });
+  }
+  // jumpstart-3d: forget every mesh that came in a project file, and the bodies drawn from them, so the next file is built from its
+  // own recipe. Convert mode (Class Quest) calls this before each student's file: one file's shapes must never end up in another's print.
+  unseed() { // jumpstart-3d
+    this.seeded.clear();
+    for (const [k, r] of [...this.meshes]) if (r && r.fromFile) { this.meshes.delete(k); this.buildMs.delete(k); } // jumpstart-3d
   }
   // drop queued work nobody needs any more
   prune(neededKeys) {

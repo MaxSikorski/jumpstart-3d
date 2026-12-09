@@ -20,6 +20,8 @@ import { plateDims, getPlatePref } from "./printerpresets.js"; // jumpstart-3d: 
 import {
   M4, arr, makePrimBody, frameOnFace, deleteBodies, duplicateBodies, groupBodiesInDoc, ungroupBody, transformBodies, setBodyProps, PRIM_DEFAULTS, nextName,
 } from "./ops.js";
+import { MORE_SHAPES, MORE_HOLES, MORE, KIT_CATS, KITS, makeKitBody } from "./kits.js";
+import { thumbHtml, thumbReady, loadThumbs } from "./kitthumbsload.js"; // jumpstart-3d: the tile pictures (kitthumbs.js, ~195 KB gzipped) load the first time the library shows them, not at startup
 
 const SHAPES = [
   ["box", "#e4572e"], ["cylinder", "#f3a712"], ["sphere", "#2b7bb9"], ["cone", "#29a35a"], ["pyramid", "#d9a400"],
@@ -54,18 +56,50 @@ export function initBeginner(app) {
   // click it to drop one in the middle.
   const HOLE_KINDS = ["box", "cylinder", "sphere", "cone", "pyramid", "prism", "wedge", "tube", "hemisphere", "roof", "roundroof", "star", "heart", "capsule", "arrow"];
   let dockKind = "objects";
+  // the strip's categories: basic shapes, more shapes, and the ready-made objects
+  const CATS = {
+    objects: [["basic", "Basic shapes"], ["more", "More shapes"], ...KIT_CATS.map(([id, name]) => [id, name])],
+    holes: [["basic", "Basic holes"], ["more", "More holes"]],
+  };
+  let dockCat = { objects: "basic", holes: "basic" };
+  try { dockCat = { ...dockCat, ...JSON.parse(localStorage.getItem("jumpstart.dockCat") || "{}") }; } catch (e) {}
+  // a tile's item: a basic shape is just its kind; presets and ready-made objects make their own body
+  function presetItem(id, hole) {
+    const it = MORE.get(id);
+    return { key: id, name: it.name, html: thumbHtml(id) || shapeTile(it.kind, it.color, hole), tip: it.name,
+      make: (doc, m, h) => { const b = makePrimBody(doc, it.kind, m, { hole: h, color: it.color, p: it.p }); b.name = nextName(doc, it.name + (h ? " hole" : "")); return b; } };
+  }
+  function kitItem(id) {
+    const k = KITS.get(id);
+    return { key: id, name: k.name, html: thumbHtml(id) || shapeTile("box", (k.parts.find((x) => !x[5]) || [0, 0, 0, 0, "#aaa"])[4], false), tip: k.name + " (a group of shapes: Ungroup it to change the parts)", kit: true,
+      make: (doc, m, h) => makeKitBody(doc, k, m, { hole: h }) };
+  }
+  const nameOf = (kind) => (typeof kind === "string" ? primName(kind) : kind.name);
+  const makeBody = (doc, kind, m, hole, color) => (typeof kind === "string" ? makePrimBody(doc, kind, m, { hole, color: color || undefined }) : kind.make(doc, m, hole));
   shapesEl.classList.remove("side", "right"); shapesEl.classList.add("dock");
   const help = el("div", { class: "dock-help float", id: "dock-help", hidden: true });
   vpEl.append(help);
   function renderShapes() {
     shapesEl.innerHTML = "";
     const segBtn = (k, label) => el("button", { "aria-pressed": String(dockKind === k), id: "dock-" + k, onclick: () => { if (dockKind !== k) { dockKind = k; renderShapes(); } } }, label);
+    const cats = CATS[dockKind];
+    if (!cats.some(([id]) => id === dockCat[dockKind])) dockCat[dockKind] = "basic";
+    const cat = dockCat[dockKind];
+    const catSel = el("select", { class: "dock-cat", id: "dock-cat", title: "Pick a category", "aria-label": "Category", onchange: (e) => { dockCat[dockKind] = e.target.value; try { localStorage.setItem("jumpstart.dockCat", JSON.stringify(dockCat)); } catch (er) {} renderShapes(); } },
+      ...cats.map(([id, name]) => el("option", { value: id, selected: id === cat }, name)));
     const side = el("div", { class: "dock-side" },
       el("div", { class: "dock-seg", role: "group", "aria-label": "Objects or holes" }, segBtn("objects", "Objects"), segBtn("holes", "Holes")),
-      el("button", { class: "dock-q", id: "dock-help-btn", title: "How it works", "aria-label": "How it works", onclick: () => { help.hidden = !help.hidden; } }, "?"));
-    const track = el("div", { class: "dock-track", id: "dock-track", role: "list" });
-    if (dockKind === "objects") for (const [kind, color] of SHAPES) track.append(makeTile(kind, color, false, track));
+      el("div", { class: "dock-catrow" }, catSel,
+        el("button", { class: "dock-q", id: "dock-help-btn", title: "How it works", "aria-label": "How it works", onclick: () => { help.hidden = !help.hidden; } }, "?")));
+    const track = el("div", { class: "dock-track", id: "dock-track", role: "list", "data-cat": cat });
+    if (dockKind === "objects") {
+      if (cat === "basic") for (const [kind, color] of SHAPES) track.append(makeTile(kind, color, false, track));
+      else if (cat === "more") for (const [id] of MORE_SHAPES) track.append(makeTile(presetItem(id, false), null, false, track));
+      else for (const [cid, , list] of KIT_CATS) if (cid === cat) for (const [id] of list) track.append(makeTile(kitItem(id), null, false, track));
+    } else if (cat === "more") for (const id of MORE_HOLES) track.append(makeTile(presetItem(id, true), null, true, track));
     else for (const kind of HOLE_KINDS) track.append(makeTile(kind, null, true, track));
+    // jumpstart-3d: a preset or ready-made tile shows its drawn picture until the picture sheet arrives (loaded once, on first use)
+    if (!thumbReady() && track.querySelector(".tile.kit, .tile.preset")) loadThumbs().then((ok) => { if (ok) refreshThumbs(); });
     const arrow = (dir) => el("button", { class: "dock-arrow " + (dir < 0 ? "prev" : "next"), id: dir < 0 ? "dock-prev" : "dock-next", title: dir < 0 ? "Previous" : "Next", "aria-label": dir < 0 ? "Previous" : "Next",
       html: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${dir < 0 ? "m10 3-5 5 5 5" : "m6 3 5 5-5 5"}"/></svg>`,
       onclick: () => page(track, dir) });
@@ -84,7 +118,9 @@ export function initBeginner(app) {
   // tutorials: show the Objects or Holes strip and bring one tile into view
   function showTile(kind, hole) {
     const want = hole ? "holes" : "objects";
-    if (dockKind !== want) { dockKind = want; renderShapes(); }
+    // (a tutorial's tile: basic shapes, or the category of a preset or ready-made object)
+    const wantCat = KITS.has(kind) ? KITS.get(kind).cat : MORE.has(kind) ? "more" : "basic";
+    if (dockKind !== want || dockCat[want] !== wantCat) { dockKind = want; dockCat[want] = wantCat; renderShapes(); }
     shapesEl.classList.remove("collapsed");
     const t = shapesEl.querySelector(`.tile[data-kind="${kind}"]`);
     if (t) t.scrollIntoView({ block: "nearest", inline: "center", behavior: "auto" });
@@ -117,15 +153,31 @@ export function initBeginner(app) {
     });
   }
   function makeTile(kind, color, hole, track) {
-    const t = el("div", { class: "tile" + (hole ? " hole" : ""), "data-kind": kind, role: "listitem button", tabindex: "0", title: `Drag to add a ${primName(kind).toLowerCase()}${hole ? " hole" : ""}`, html: shapeTile(kind, color || "#ccc", hole) });
-    t.append(el("span", {}, primName(kind)));
-    // jumpstart-3d: More can click the solid tile by id, even after the strip has been redrawn.
-    if (!hole) t.id = "dock-shape-" + kind;
+    const item = typeof kind === "string" ? null : kind;
+    const t = item
+      ? el("div", { class: "tile" + (hole ? " hole" : "") + (item.kit ? " kit" : " preset"), "data-kind": item.key, role: "listitem button", tabindex: "0", title: `Drag to add: ${item.tip}${hole ? " (as a hole)" : ""}`, html: item.html })
+      : el("div", { class: "tile" + (hole ? " hole" : ""), "data-kind": kind, role: "listitem button", tabindex: "0", title: `Drag to add a ${primName(kind).toLowerCase()}${hole ? " hole" : ""}`, html: shapeTile(kind, color || "#ccc", hole) });
+    t.append(el("span", {}, nameOf(kind)));
+    // jumpstart-3d: More can click the solid tile by id, even after the strip has been redrawn (presets and ready-made objects by their library id).
+    if (!hole) t.id = "dock-shape-" + (item ? item.key : kind);
     t.addEventListener("click", (e) => { if (!e.isTrusted || e.detail === 0) placeAt(kind, color, hole, null); }); // a script's click() (More's search) places; a real tap already placed on pointerup
     t.addEventListener("pointerdown", (e) => tileDown(e, t, track, kind, color, hole));
     t.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); placeAt(kind, color, hole, null); } });
     t.addEventListener("focus", () => t.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }));
     return t;
+  }
+  // jumpstart-3d: the picture sheet arrived. Swap the drawn pictures in place (the strip keeps its scroll and focus)
+  function refreshThumbs() {
+    const track = shapesEl.querySelector(".dock-track");
+    if (!track) return;
+    for (const t of track.querySelectorAll(".tile.kit, .tile.preset")) {
+      if (t.querySelector(".kthumb")) continue;
+      const h = thumbHtml(t.dataset.kind);
+      if (!h) continue;
+      const label = t.querySelector(":scope > span");
+      for (const n of [...t.childNodes]) if (n !== label) n.remove();
+      t.insertAdjacentHTML("afterbegin", h);
+    }
   }
   // a press on a tile: sideways slides the strip (with a fling), up drags the shape out, a click adds it
   function tileDown(e, t, track, kind, color, hole) {
@@ -245,6 +297,9 @@ export function initBeginner(app) {
     const mb = btn("select", "Multi-select", "Multi-select: tap shapes to add them to the selection (same as Shift+click)", () => { multi = !multi; mb.setAttribute("aria-pressed", multi); }, "bb-multi");
     mb.setAttribute("aria-pressed", multi);
     bar.append(el("span", { class: "sep" }));
+    btn("bender", "Bender", "Bender: fold a shape like sheet metal, curve it into an arc or a ring, or vacuum form a sheet over shapes (Autoform)", () => app.advanced.bender(), "bb-bender", true);
+    const rb = btn("ruler", "Ruler", "Ruler: lay a ruler on the workplane; the selected shape shows how far it is from it and its sizes, and you can type new ones (click again to move the ruler)", () => rulerTool(), "bb-ruler", true);
+    rb.setAttribute("aria-pressed", String(!!(ruler && ruler.on)));
     btn("measure", "Measure", "Measure sizes, distances and angles (I)", () => app.advanced.measure(), "bb-measure", true);
     // the 3D Print Sim right on the toolbar: see how it prints before printing it
     btn("printsim", "3D Print Sim", "3D Print Sim: simulate printing your design: supports, layers, strength, print time, and G-code for your printer", () => app.advanced.openPrintSim(), "bb-printsim", true);
@@ -260,6 +315,8 @@ export function initBeginner(app) {
     // jumpstart-3d: keep Marble Run Maker behind More.
     dd("marble", "More", "bb-dd-more", "More maker tools", () => {
       btn("marble", "Marble Run Maker", "Marble Run Maker: snap together a marble run with curves, hills, jumps, spirals and gates, race up to six marbles down it, then print it (opens in its own window)", () => app.openMarble(), "bb-marble", true);
+      // jumpstart-3d: Scan Studio (the JumpStart original 3.0.8.6) is a big extra too: behind More, loaded on its first open (app.scanStudio.open())
+      btn("scan", "Scan Studio", "Scan Studio: 3D scan real objects with a webcam or phone photos and the printed scan mat, or open scans from Kinect, RealSense, LiDAR apps and 3D scanners, fix them and print them (opens in its own window)", () => app.scanStudio && app.scanStudio.open(), "bb-scan", true);
     });
     bar.append(el("button", { class: "ibtn panel-toggle", onclick: () => $("shapes-tab").click() }, el("span", { class: "lbl" }, "Objects")));
     ribbon.append(bar);
@@ -484,27 +541,45 @@ export function initBeginner(app) {
         const t = vp.view.target;
         mat = new THREE.Matrix4().makeTranslation(round(t.x, 10), round(t.y, 10), 0);
       }
-      const b = makePrimBody(doc, kind, arr(mat), { hole, color: color || undefined });
+      const b = makeBody(doc, kind, arr(mat), hole, color); // jumpstart-3d: a basic shape (makePrimBody), a preset or a ready-made object (the JumpStart original 3.0.8.5's makeBody)
       // jumpstart-3d: grok move. put a clicked solid beside visible bodies when its default spot is occupied
       if (clicked && !hole && !(app.tutorials && app.tutorials.current)) {
-        const sizeOf = (node) => node.kind === "text" ? [0.9 * node.p.size * String(node.p.text || "").length, node.p.size, node.p.h] : [node.p.w, node.p.d, node.p.h];
+        // jumpstart-3d: a shape's box in its own frame: a plain shape stands on z = 0 around its middle; a ready-made object
+        // (the JumpStart original 3.0.8.5, a multicolor group) is the box of its parts. null when it cannot be told yet.
+        const localBox = (node, depth = 0) => {
+          if (node.t === "prim" && node.p) {
+            const [w, d, h] = node.kind === "text" ? [0.9 * node.p.size * String(node.p.text || "").length, node.p.size, node.p.h] : [node.p.w, node.p.d, node.p.h];
+            if (![w, d, h].every((v) => isFinite(v) && v > 0)) return null;
+            return new THREE.Box3(new THREE.Vector3(-w / 2, -d / 2, 0), new THREE.Vector3(w / 2, d / 2, h));
+          }
+          if (node.t !== "group" || depth > 4 || !Array.isArray(node.children)) return null;
+          const box = new THREE.Box3();
+          for (const c of node.children) {
+            if (c.hole) continue;
+            const cb = localBox(c.node || {}, depth + 1);
+            if (cb) box.union(cb.applyMatrix4(M4(c.m)));
+          }
+          return box.isEmpty() ? null : box;
+        };
+        // (besideSpot wants a size about the origin: the widest reach either side)
+        const sizeOf = (node) => { const bx = localBox(node); return bx && [2 * Math.max(-bx.min.x, bx.max.x), 2 * Math.max(-bx.min.y, bx.max.y), bx.max.z]; };
         const boxes = [];
         for (const other of doc.bodies) {
           if (other.hidden) continue;
           let box = app.scene.bodyTightBox(other.id);
-          if (!box && other.node.t === "prim") {
-            const [w, d, h] = sizeOf(other.node), m = M4(other.m);
-            box = new THREE.Box3();
-            for (const x of [-w / 2, w / 2]) for (const y of [-d / 2, d / 2]) for (const z of [0, h]) box.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(m));
+          if (!box && (other.node.t === "prim" || other.kit)) { // jumpstart-3d: a ready-made object placed a moment ago may not be built yet
+            const lb = localBox(other.node);
+            box = lb ? lb.applyMatrix4(M4(other.m)) : null;
           }
           if (box && !box.isEmpty()) boxes.push({ min: box.min.toArray(), max: box.max.toArray() });
         }
-        const spot = besideSpot(sizeOf(b.node), [mat.elements[12], mat.elements[13]], boxes, plateDims(getPlatePref().printer));
+        const size = sizeOf(b.node);
+        const spot = size && besideSpot(size, [mat.elements[12], mat.elements[13]], boxes, plateDims(getPlatePref().printer));
         if (spot) b.m = arr(new THREE.Matrix4().makeTranslation(spot[0], spot[1], 0));
       }
       doc.bodies.push(b);
       id = b.id;
-    }, "Add " + primName(kind).toLowerCase());
+    }, "Add " + nameOf(kind).toLowerCase());
     app.select([id]);
     tuckPanel();
   }
@@ -522,7 +597,7 @@ export function initBeginner(app) {
       if (!over) { if (body) store.setPreview(null); return; }
       const mat = placement(ev, kind, body && body.id);
       if (!mat) return;
-      if (!body) body = makePrimBody(store.doc, kind, arr(mat), { hole, color: color || undefined });
+      if (!body) body = makeBody(store.doc, kind, arr(mat), hole, color);
       body.m = arr(mat);
       store.setPreview((doc) => { doc.seq = Math.max(doc.seq, body.seq); doc.bodies.push(clone(body)); });
       app.sel = [body.id];
@@ -535,7 +610,7 @@ export function initBeginner(app) {
       const moved = Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) > 4;
       if (!moved) { store.setPreview(null); placeAt(kind, color, hole, null); return; }
       if (over && body) {
-        store.commitPreview("Add " + primName(kind).toLowerCase());
+        store.commitPreview("Add " + nameOf(kind).toLowerCase());
         app.select([body.id]);
         tuckPanel();
       } else {
@@ -639,22 +714,24 @@ export function initBeginner(app) {
     const v = parseLen(raw);
     const f = selFrame();
     if (!f || !isFinite(v)) return;
-    const k = dimEdit.keys[dimEdit.i], cur = dimValue(f, k);
-    if (Math.abs(v - cur) < 1e-9) return;
-    if (k === "z") { const before = store.doc; transformBodies([f.body.id], new THREE.Matrix4().makeTranslation(0, 0, v - cur), "Lift"); pv.moved(before, new THREE.Vector3(0, 0, v - cur)); } // jumpstart-3d: grok move. a chosen pivot goes along
-    else {
-      if (v <= 0) return;
-      if (f.prim === true && f.body.node.kind !== "text" && f.body.node.p[k] !== undefined) updatePrim(f.body.id, { [k]: v }, "Resize");
-      else if (f.prim === "torus") updatePrim(f.body.id, { w: v }, "Resize");
-      else {
-        const v0 = app.scene.views.get(f.body.id);
-        const bb = v0 && v0.data && (v0.data.kbbox || v0.data.bbox);
-        if (!bb) return;
-        const kk = [1, 1, 1]; kk[{ w: 0, d: 1, h: 2 }[k]] = v / (cur || 1);
-        scaleBody(f.body.id, kk, bb);
-      }
-    }
+    setDimTo(f, dimEdit.keys[dimEdit.i], v);
     dimEdit.orig = showLen(v, 3);
+  }
+  // one size (w, d, h) or the lift (z) of the selected shape, typed (the JumpStart original 3.0.8.5: Tab's boxes and the Ruler share it)
+  function setDimTo(f, k, v) {
+    const cur = dimValue(f, k);
+    if (!isFinite(v) || Math.abs(v - cur) < 1e-9) return;
+    if (k === "z") { const before = store.doc; transformBodies([f.body.id], new THREE.Matrix4().makeTranslation(0, 0, v - cur), "Lift"); pv.moved(before, new THREE.Vector3(0, 0, v - cur)); return; } // jumpstart-3d: grok move. a chosen pivot goes along
+    if (v <= 0) return;
+    if (f.prim === true && f.body.node.kind !== "text" && f.body.node.p[k] !== undefined) updatePrim(f.body.id, { [k]: v }, "Resize");
+    else if (f.prim === "torus") updatePrim(f.body.id, { w: v }, "Resize");
+    else {
+      const v0 = app.scene.views.get(f.body.id);
+      const bb = v0 && v0.data && (v0.data.kbbox || v0.data.bbox);
+      if (!bb) return;
+      const kk = [1, 1, 1]; kk[{ w: 0, d: 1, h: 2 }[k]] = v / (cur || 1);
+      scaleBody(f.body.id, kk, bb);
+    }
   }
   function closeDimEdit() {
     if (!dimEdit) return;
@@ -846,8 +923,162 @@ export function initBeginner(app) {
   }
   let hot = null;
   let multi = false;
+
+  // ---------------------------------------------------------------- Ruler (like Tinkercad's)
+  // Click Ruler, then the workplane: an L-shaped ruler lies there. The selected shape then shows
+  // how far it is from the ruler (to its edges, or to its middle: the ⇄ button at the ruler's
+  // corner switches) and its width, depth and height; type in any of them to move or resize it.
+  // Click Ruler again to move the ruler; × at its corner takes it away.
+  var ruler = { on: false, // (var: the toolbar can be drawn before this line runs)
+    placing: false, o: new THREE.Vector3(), mid: false, g: new THREE.Group(), lines: new THREE.Group(), sig: "", nums: [], inputs: {}, corner: null };
+  ruler.g.renderOrder = 9;
+  vp.overlay.add(ruler.g, ruler.lines);
+  function rulerTool() {
+    if (ruler.placing) { stopPlacing(); return; }
+    ruler.placing = true;
+    ruler.stopEsc = onEscape(stopPlacing); // jumpstart-3d: Esc puts the Ruler down without placing it
+    vp.canvas.style.cursor = "crosshair";
+    app.toast(ruler.on ? "Click the workplane where the ruler should move to." : "Click the workplane where the ruler's corner goes.");
+    const b = $("bb-ruler"); if (b) b.setAttribute("aria-pressed", "true");
+  }
+  function placeRuler(e) {
+    const g = app.gridStep() || 0;
+    const p = vp.rayPlane(e, new THREE.Plane(new THREE.Vector3(0, 0, 1), 0));
+    if (!p) return false;
+    ruler.o.set(round(p.x, g), round(p.y, g), 0);
+    ruler.on = true; ruler.sig = "";
+    stopPlacing(); // jumpstart-3d: also releases Esc
+    vp.request();
+    return true;
+  }
+  // jumpstart-3d: stop waiting for the ruler's spot (a second Ruler click, Esc, another tool opening, or leaving Beginner); the button shows whether a ruler is down
+  function stopPlacing() {
+    if (ruler.stopEsc) { ruler.stopEsc(); ruler.stopEsc = null; }
+    if (!ruler.placing) return;
+    ruler.placing = false;
+    if (vp.canvas.style.cursor === "crosshair") vp.canvas.style.cursor = "default";
+    const b = $("bb-ruler"); if (b) b.setAttribute("aria-pressed", String(ruler.on));
+  }
+  function removeRuler() {
+    stopPlacing(); // jumpstart-3d
+    ruler.on = false; ruler.sig = "";
+    clearRuler();
+    const b = $("bb-ruler"); if (b) b.setAttribute("aria-pressed", "false");
+    vp.request();
+  }
+  function clearRuler() {
+    for (const grp of [ruler.g, ruler.lines]) for (const c of [...grp.children]) { grp.remove(c); c.geometry && c.geometry.dispose(); }
+    ruler.nums.forEach((l) => (l.hidden = true));
+    Object.values(ruler.inputs).forEach((i) => (i.hidden = true));
+    if (ruler.corner) ruler.corner.hidden = true;
+  }
+  const RMAT = { band: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }), edge: new THREE.LineBasicMaterial({ color: 0x1f4fa8, transparent: true, depthTest: false }), tick: new THREE.LineBasicMaterial({ color: 0x18202a, transparent: true, opacity: 0.8, depthTest: false }), dim: new THREE.LineBasicMaterial({ color: 0x1f4fa8, transparent: true, depthTest: false }) };
+  function segs(pts, mat, into) { const g = new THREE.BufferGeometry().setFromPoints(pts); const l = new THREE.LineSegments(g, mat); l.renderOrder = 10; into.add(l); }
+  function rulerInput(key, title) {
+    let inp = ruler.inputs[key];
+    if (inp) return inp;
+    inp = el("input", { class: "dim-input ruler-in", id: "ruler-" + key, inputmode: "decimal", title, "aria-label": title });
+    inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); inp.blur(); } else if (e.key === "Escape") { inp.dataset.cancel = "1"; inp.blur(); } });
+    inp.addEventListener("focus", () => { inp.dataset.orig = inp.value; setTimeout(() => inp.select(), 0); });
+    inp.addEventListener("blur", () => { if (inp.dataset.cancel) { delete inp.dataset.cancel; inp.value = inp.dataset.orig; return; } if (inp.value !== inp.dataset.orig) rulerCommit(key, parseLen(inp.value)); });
+    vp.labels.append(inp);
+    ruler.inputs[key] = inp;
+    return inp;
+  }
+  function rulerCommit(key, v) {
+    if (!isFinite(v) || app.sel.length !== 1) return;
+    const id = app.sel[0];
+    if (app.isLocked(id)) { app.toast("That shape is locked. Unlock it first (Ctrl+L)."); return; }
+    const wb = app.scene.bodyTightBox(id);
+    if (!wb) return;
+    const c = wb.getCenter(new THREE.Vector3());
+    // jumpstart-3d: grok move. a chosen pivot goes along with a typed move; an unchanged number adds no undo step
+    const moveBy = (d, label) => { if (Math.hypot(...d) < 1e-9) return; const before = store.doc; transformBodies([id], new THREE.Matrix4().makeTranslation(...d), label); pv.moved(before, new THREE.Vector3(...d)); };
+    if (key === "x" || key === "y") {
+      const i = key === "x" ? 0 : 1, at = ruler.mid ? c.getComponent(i) : wb.min.getComponent(i);
+      const d = [0, 0, 0]; d[i] = v - (at - ruler.o.getComponent(i));
+      moveBy(d, "Move"); // jumpstart-3d
+    } else if (key === "z") moveBy([0, 0, v - wb.min.z], "Lift"); // jumpstart-3d
+    else { const f = selFrame(); if (f) setDimTo(f, key, v); }
+  }
+  function updateRuler() {
+    if (ruler.placing && (app.mode !== "beginner" || app.command || app.sketcher.active)) stopPlacing(); // jumpstart-3d: another tool took the view: do not keep Esc or the crosshair
+    if (!ruler.on || app.mode !== "beginner") { if (ruler.sig) { ruler.sig = ""; clearRuler(); } return; }
+    const o = ruler.o, one = app.sel.length === 1 ? app.sel[0] : null;
+    const wb = one ? app.scene.bodyTightBox(one) : null;
+    // the ruler reaches a little past the selected shape (at least 100 mm)
+    const len = (a) => Math.max(100, Math.ceil(((a || 0) + 20) / 10) * 10);
+    const Lx = len(wb ? wb.max.x - o.x : 0), Ly = len(wb ? wb.max.y - o.y : 0);
+    const sig = [o.x, o.y, Lx, Ly].join();
+    if (sig !== ruler.sig) {
+      ruler.sig = sig;
+      clearRuler();
+      const B = 8; // the ruler's width
+      const band = new THREE.Shape([new THREE.Vector2(-B, -B), new THREE.Vector2(Lx, -B), new THREE.Vector2(Lx, 0), new THREE.Vector2(0, 0), new THREE.Vector2(0, Ly), new THREE.Vector2(-B, Ly)]);
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(band), RMAT.band);
+      m.position.set(o.x, o.y, 0.05); m.renderOrder = 9; ruler.g.add(m);
+      const P = (x, y) => new THREE.Vector3(o.x + x, o.y + y, 0.06);
+      const e = [P(-B, -B), P(Lx, -B), P(Lx, -B), P(Lx, 0), P(Lx, 0), P(0, 0), P(0, 0), P(0, Ly), P(0, Ly), P(-B, Ly), P(-B, Ly), P(-B, -B)];
+      segs(e, RMAT.edge, ruler.g);
+      const t = [];
+      for (let x = 0; x <= Lx; x += 5) { const k = x % 50 === 0 ? 6 : x % 10 === 0 ? 4 : 2; t.push(P(x, 0), P(x, -k)); }
+      for (let y = 0; y <= Ly; y += 5) { const k = y % 50 === 0 ? 6 : y % 10 === 0 ? 4 : 2; t.push(P(0, y), P(-k, y)); }
+      segs(t, RMAT.tick, ruler.g);
+    }
+    // numbers every 50 mm along both arms
+    let ni = 0;
+    const num = (txt, p) => { let l = ruler.nums[ni++]; if (!l) { l = vp.addLabel("ruler-num"); ruler.nums.push(l); } l.hidden = false; l.textContent = txt; const s = vp.project(p); l.style.transform = `translate(${s[0]}px, ${s[1]}px) translate(-50%,-50%)`; };
+    for (let x = 50; x <= Lx; x += 50) num(String(x), new THREE.Vector3(o.x + x, o.y - 12, 0));
+    for (let y = 50; y <= Ly; y += 50) num(String(y), new THREE.Vector3(o.x - 12, o.y + y, 0));
+    for (let i = ni; i < ruler.nums.length; i++) ruler.nums[i].hidden = true;
+    // the corner: edges or middles, and take the ruler away
+    if (!ruler.corner) {
+      ruler.corner = el("div", { class: "ruler-corner" },
+        el("button", { id: "ruler-mid", title: "Measure to the shape's edges or to its middle", onclick: () => { ruler.mid = !ruler.mid; ruler.corner.querySelector("#ruler-mid").textContent = ruler.mid ? "◎ Middle" : "⇤ Edges"; vp.request(); } }, "⇤ Edges"),
+        el("button", { id: "ruler-close", title: "Take the ruler away", onclick: () => removeRuler() }, "×"));
+      vp.labels.append(ruler.corner);
+    }
+    ruler.corner.hidden = false;
+    { const s = vp.project(new THREE.Vector3(o.x - 14, o.y - 14, 0)); ruler.corner.style.transform = `translate(${s[0]}px, ${s[1]}px) translate(-100%,0)`; }
+    // the selected shape: distances from the ruler, and its sizes
+    for (const c of [...ruler.lines.children]) { ruler.lines.remove(c); c.geometry.dispose(); }
+    const keys = ["x", "y", "z", "w", "d", "h"];
+    if (!wb) { keys.forEach((k) => { if (ruler.inputs[k]) ruler.inputs[k].hidden = true; }); return; }
+    const c = wb.getCenter(new THREE.Vector3()), f = selFrame();
+    const tx = ruler.mid ? c.x : wb.min.x, ty = ruler.mid ? c.y : wb.min.y;
+    const ps = vp.pixelSize(c);
+    const L = [];
+    L.push(new THREE.Vector3(o.x, c.y, 0.1), new THREE.Vector3(tx, c.y, 0.1));
+    L.push(new THREE.Vector3(c.x, o.y, 0.1), new THREE.Vector3(c.x, ty, 0.1));
+    if (Math.abs(wb.min.z) > 0.01) L.push(new THREE.Vector3(wb.max.x, wb.min.y, 0), new THREE.Vector3(wb.max.x, wb.min.y, wb.min.z));
+    segs(L, RMAT.dim, ruler.lines);
+    const put = (k, title, value, p, editable = true) => {
+      const inp = rulerInput(k, title);
+      inp.hidden = false;
+      inp.readOnly = !editable;
+      if (document.activeElement !== inp) inp.value = showLen(value, 2);
+      const s = vp.project(p);
+      inp.style.transform = `translate(${s[0]}px, ${s[1]}px) translate(-50%,-50%)`;
+    };
+    put("x", "Distance from the ruler (X)", tx - o.x, new THREE.Vector3((o.x + tx) / 2, c.y, 0));
+    put("y", "Distance from the ruler (Y)", ty - o.y, new THREE.Vector3(c.x, (o.y + ty) / 2, 0));
+    // the sizes: the shape's own width, depth and height (typed sizes resize it, like Tab)
+    const lx = f ? f.max.x - f.min.x : wb.max.x - wb.min.x, ly = f ? f.max.y - f.min.y : wb.max.y - wb.min.y, lz = f ? f.max.z - f.min.z : wb.max.z - wb.min.z;
+    // (on the sides away from the ruler, so they don't sit on its distance lines)
+    const fx = o.x <= c.x ? 1 : -1, fy = o.y <= c.y ? 1 : -1;
+    const ex = fx > 0 ? wb.max.x : wb.min.x, ey = fy > 0 ? wb.max.y : wb.min.y;
+    put("w", "Width", lx, new THREE.Vector3(c.x, ey + fy * ps * 24, wb.min.z), !!f);
+    put("d", "Depth", ly, new THREE.Vector3(ex + fx * ps * 34, c.y, wb.min.z), !!f && !(f.prim === "torus"));
+    put("h", "Height", lz, new THREE.Vector3(ex + fx * ps * 34, ey, (wb.min.z + wb.max.z) / 2), !!f && !(f.prim === "torus"));
+    if (Math.abs(wb.min.z) > 0.01 || document.activeElement === ruler.inputs.z) put("z", "Lift (above the workplane)", wb.min.z, new THREE.Vector3(wb.max.x + ps * 34, wb.min.y, wb.min.z / 2));
+    else if (ruler.inputs.z) ruler.inputs.z.hidden = true;
+  }
+  vp.afterRender.add(updateRuler);
+
   const handler = {
     hover(e) {
+      // (the JumpStart original 3.0.8.5: while the Ruler waits for its spot, the view shows a crosshair and nothing else lights up)
+      if (ruler.placing) { dotTitle(false); app.scene.setHovered(null); app.directEdit.leave(); vp.canvas.style.cursor = "crosshair"; return; } // jumpstart-3d: and no dot tooltip or sketch highlight under it
       // jumpstart-3d: grok move. explain the dot and distinguish moving the shape from moving its pivot
       const onDot = pv.dot.at(e, "beginner");
       dotTitle(onDot);
@@ -875,6 +1106,7 @@ export function initBeginner(app) {
     wantsAlt(e) { return !!(pv.dot.at(e, "beginner") && !e.shiftKey && !e.ctrlKey && !e.metaKey && !multi); }, // jumpstart-3d: grok move. reserve Alt on the dot for its pivot
     wantsTouch(e) { return !!((armed && app.sel.length) || pv.dot.at(e, "beginner") || pickHandle(e) || app.scene.pickFace(e) || (!multi && app.directEdit.regionAt(e))); }, // jumpstart-3d: grok move. let an armed touch move the selection
     down(e) {
+      if (ruler.placing) { if (placeRuler(e)) { const b = $("bb-ruler"); if (b) b.setAttribute("aria-pressed", "true"); drag = { kind: "none" }; return true; } }
       vpEl.querySelectorAll(".popover:not(.mirror-pop)").forEach((p) => p.remove());
       // jumpstart-3d: grok move. Alt (or a touch or pen hold) moves the pivot; an ordinary dot drag moves bodies
       const onDot = pv.dot.at(e, "beginner");
@@ -1195,7 +1427,7 @@ export function initBeginner(app) {
   function renderInspector(force) {
     const sel = app.selected();
     if (!sel.length || app.mode !== "beginner") { inspector.hidden = true; inspKey = ""; return; }
-    const key = JSON.stringify(sel.map((b) => [b.id, b.node.t === "prim" ? [b.node.p, b.node.exprs || null] : null, b.hole, b.color, b.name, b.m, !!b.locked, b.textures || null, b.node.mods || null, app.scene.views.get(b.id)?.key, app.advanced.canFitBody(b)])) + JSON.stringify(store.doc.params) + (store.view === store.doc); // jumpstart-3d: parameters // jumpstart-3d: fix // jumpstart-3d: make editable
+    const key = JSON.stringify(sel.map((b) => [b.id, b.node.t === "prim" ? [b.node.p, b.node.exprs || null] : null, b.hole, b.color, b.name, b.m, !!b.locked, b.textures || null, b.node.mods || null, !!b.node.multi, app.scene.views.get(b.id)?.key, app.advanced.canFitBody(b)])) + JSON.stringify(store.doc.params) + (store.view === store.doc); // jumpstart-3d: parameters // jumpstart-3d: fix // jumpstart-3d: make editable // (the JumpStart original 3.0.8.5: Multicolor redraws the panel)
     if (!force && key === inspKey && !inspector.hidden) return;
     const ae = document.activeElement && inspector.contains(document.activeElement) ? document.activeElement : null;
     let focusId = ae ? ae.id : null;
@@ -1240,8 +1472,15 @@ export function initBeginner(app) {
       el("button", { "aria-pressed": allHole, onclick: () => setHole(true) }, el("span", { class: "chip hole" }), "Hole")));
     if (!allHole) {
       const colors = el("div", { class: "colors" });
-      for (const c of PALETTE) colors.append(el("button", { style: { background: c }, "aria-label": "Color " + c, "aria-pressed": sel.every((b) => b.color === c), onclick: () => setBodyProps(app.sel, { color: c, hole: false }, "Color") }));
+      // one color for a multicolor group turns Multicolor off (like Tinkercad)
+      const paint = (c) => store.update((doc) => { for (const id of app.sel) { const b = findBody(doc, id); if (!b) continue; b.color = c; b.hole = false; if (b.node.t === "group" && b.node.multi) b.node.multi = false; } }, "Color");
+      for (const c of PALETTE) colors.append(el("button", { style: { background: c }, "aria-label": "Color " + c, "aria-pressed": sel.every((b) => b.color === c && !(b.node.t === "group" && b.node.multi)), onclick: () => paint(c) }));
       body.append(colors);
+      if (one && one.node.t === "group") {
+        body.append(el("label", { class: "check", id: "insp-multi-row", title: "Multicolor: every part of the group keeps its own color" },
+          el("input", { type: "checkbox", id: "insp-multi", checked: !!one.node.multi, onchange: (e) => { const on = e.target.checked; store.update((doc) => { const b = findBody(doc, one.id); if (b) b.node.multi = on; }, on ? "Multicolor" : "One color"); } }),
+          "Multicolor (each part keeps its color)"));
+      }
     }
     const plainPrim = one && one.node.t === "prim" && !(one.node.mods || []).some((m) => m.t === "scale");
     if (plainPrim) primControls(body, one);
@@ -1533,6 +1772,9 @@ export function initBeginner(app) {
     handler,
     key,
     showTile,
+    // the shape library (tool search adds from it): a preset or ready-made object in the middle
+    addFromLibrary(id, hole = false) { const item = KITS.has(id) ? kitItem(id) : MORE.has(id) ? presetItem(id, hole) : null; if (item) placeAt(item, null, hole, null); return !!item; },
+    ruler: { place: (x, y) => { ruler.o.set(x, y, 0); ruler.on = true; ruler.sig = ""; stopPlacing(); const b = $("bb-ruler"); if (b) b.setAttribute("aria-pressed", "true"); vp.request(); }, remove: removeRuler, get on() { return ruler.on; }, set mid(v) { ruler.mid = !!v; vp.request(); } }, // jumpstart-3d: place() goes through stopPlacing, which also releases Esc
     pickHandle,
     hoverHandle(e) {
       const h = pickHandle(e);

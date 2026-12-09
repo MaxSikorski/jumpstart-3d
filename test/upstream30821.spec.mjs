@@ -27,12 +27,12 @@ async function openStudio(page) {
   await page.waitForFunction(() => window.__app.marble?._ui()?.lay);
 }
 
-test("the Marble Run tab lists 12 tutorials; the first one starts without loading the studio and walks to Finish", async ({ page }) => {
+test("the Marble Run tab lists 20 tutorials (12 projects and, from the JumpStart original 3.0.8.23, 8 tool guides); the first one starts without loading the studio and walks to Finish", async ({ page }) => {
   const errors = watchErrors(page);
   await loadDoc(page, newDoc("Before the tutorial", "beginner"));
   await page.locator("#btn-tutorials").click();
   await page.locator("#tut-tab-marble").click();
-  await expect(page.locator("#tut-cards .tut-card")).toHaveCount(12);
+  await expect(page.locator("#tut-cards .tut-card")).toHaveCount(20); // jumpstart-3d: 3.0.8.23 added 8 tool guides (m-t-…)
   await page.locator("#tut-m-first").click();
   await expect(page.locator("#tut-panel")).toBeVisible();
 

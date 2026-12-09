@@ -39,6 +39,7 @@ import { initMeasure } from "./measure.js";
 import { indexedGeometry, indexedFace, canPickMeshCreases, ensureMeshCreases, translateMeshMatrix } from "./fullmeshview.js"; // jumpstart-3d: indexed picking
 import { fullMeshSummary } from "./fullmeshdialog.js"; // jumpstart-3d: show the input detail before applying
 import { commitCombine, commitMeshCopies, hasLaterKeepPiece } from "./combinesplit.js"; // jumpstart-3d: separate Combine pieces
+import { initBender } from "./bender.js";
 import { textBounds } from "./textgeo.js";
 import { initSection } from "./section.js";
 import { sketchesDXF } from "./dxf.js";
@@ -8681,9 +8682,10 @@ export function initAdvanced(app) {
     return { id: where + "-makers", label: "Makers", title: "Maker apps: Bin & Box Maker, Storage from Shape, Fasteners, Hinges, Gears, Puzzlefier, Layerscape, FlexiGen, Voxel Studio, Jump Brick Builder, Flower Studio, CosForge, Helmet Maker, Neon Sign Builder and Stained Glass", icon: "box",
       dropdown: list.map((it) => (where === "sim" ? it : { ...it, id: it.id.replace(/^sim-/, "mk-") })) };
   }
-  // jumpstart-3d: keep Marble Run Maker behind More.
+  // jumpstart-3d: keep Marble Run Maker and Scan Studio (the JumpStart original 3.0.8.62) behind More; both load on first open.
   function moreMakersItem(where) {
-    return { id: where + "-more-makers", label: "More", title: "More maker tools", icon: "marble", dropdown: [
+    return { id: where + "-more-makers", label: "More", title: "More maker tools: Scan Studio and Marble Run Maker", icon: "marble", dropdown: [ // jumpstart-3d: Scan Studio behind More
+      { id: where + "-scan", label: "Scan Studio", title: "Scan Studio: 3D scan real objects with a webcam or phone photos and the printed scan mat, or import scans from Kinect, RealSense, LiDAR apps and 3D scanners; line up and merge them, fix them with brushes, make them solid or hollow, then print or edit them (opens in its own window)", icon: "scan", fn: () => app.scanStudio.open() }, // jumpstart-3d: Scan Studio behind More (app.scanStudio.open() loads it on first use)
       { id: where + "-marble", label: "Marble Run Maker", title: "Marble Run Maker: snap together a marble run (1 to 6 lanes) from curves, hills, jumps, spirals, gates, switches and spinners, race up to six marbles down it, then print it with no supports, cut to fit your printer (opens in its own window)", icon: "marble", fn: () => app.openMarble() }
     ] };
   }
@@ -9553,6 +9555,7 @@ export function initAdvanced(app) {
     else if (m.t === "keeppiece" && m.src === "import") app.toast(`This body is part ${m.piece + 1} of ${m.count} of an imported STEP file.`); // jumpstart-3d: STEP parts (#173)
     else if (m.t === "keeppiece") app.toast(`This body keeps piece ${m.piece + 1} of ${m.count}. Its earlier features are independent copies. Undo Combine or Group to restore the inputs.`); // jumpstart-3d: split pieces
     else if (m.t === "wrap") wrapCmd(null, { body: b.id, mod: m.id });
+    else if (m.t === "bend") benderCmd({ body: b.id, mod: m.id });
     else if (m.t === "route") routerCmd({ body: b.id, mod: m.id });
     else if (m.t === "halfspace" || m.t === "sketchsplit" || m.t === "splitface") app.toast(m.t !== "splitface" ? "A split can't be edited. Undo it, or delete it from the timeline and split again." : "A face split can't be edited. Delete it from the timeline and split again.");
     else if (m.t === "bool" && m.src === "keyhole") keyholeCmd({ body: b.id, mod: m.id });
@@ -9850,7 +9853,8 @@ export function initAdvanced(app) {
       { id: "ad-shell", label: "Shell", icon: "shell", fn: () => shellCmd() },
       { id: "ad-fillopen", label: "Fill openings", title: "Make the openings in a flat face solid (vents, slots, holes, logos)", icon: "fillOpen", fn: () => fillOpen.cmd() }, // jumpstart-3d: fill openings
       { id: "ad-smartremove", label: "Smart Remove", title: "Smart Remove: click a face of a hole, bump, pocket, tab, rounded or bevelled edge and it is removed, the body healed, with no booleans", icon: "smartRemove", fn: () => smartRemoveCmd() },
-      { id: "ad-advmod", label: "Advanced Modify", title: "Freehand Router, Offset face, Clearance, Combine, Split body, Lattice, Expandable and Split face", icon: "combine", dropdown: [
+      { id: "ad-advmod", label: "Advanced Modify", title: "Bender, Freehand Router, Offset face, Clearance, Combine, Split body, Lattice, Expandable and Split face", icon: "combine", dropdown: [
+        { id: "ad-bender", label: "Bender", title: "Bender: fold a shape like sheet metal (drag to bend it freely, or type an exact angle), curve it into an arc or a ring, or vacuum form (Autoform) a sheet over shapes", icon: "bender", fn: () => benderCmd() },
         { id: "ad-puzzle", label: "Puzzlefier", title: "Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL", icon: "puzzle", fn: () => puzzleCmd() },
         { id: "ad-router", label: "Freehand Router", title: "Freehand Router: draw on any face, flat or curved, with a finger, pen or mouse to cut a groove. Ball, flat or V (scalpel) bit, any depth, pen pressure or taper, SMART clean-up", icon: "router", fn: () => routerCmd() },
         { id: "ad-offset", label: "Offset face", title: "Offset face / press pull (Q): click faces, or drag a box around a whole body", icon: "offset", fn: () => offsetCmd() },
@@ -10343,7 +10347,7 @@ export function initAdvanced(app) {
   }
 
   // ------------------------------------------------------------------ timeline
-  const TL_ICON = { rib: "rib", keyhole: "keyhole", sketch: "sketch", prim: "prim", extrude: "extrude", revolve: "revolve", fillet: "fillet", chamfer: "chamfer", hole: "hole", shell: "shell", offset: "offset", smartremove: "smartRemove", combine: "combineIcon", bool: "extrude", thread: "thread", scale: "scale", texture: "texture", sweep: "sweep", pipe: "pipe", coil: "coil", loft: "loft", mirror: "mirror", halfspace: "splitBody", sketchsplit: "splitBody", splitface: "splitFace", emboss: "emboss", facepat: "facePattern", wrap: "facePattern", route: "router", puzzle: "puzzle", plane: "planeOffset", joint: "joint", keeppiece: "splitBody", pattern: "pattern", fillopen: "fillOpen" }; // jumpstart-3d: pattern, fill openings
+  const TL_ICON = { rib: "rib", keyhole: "keyhole", sketch: "sketch", prim: "prim", extrude: "extrude", revolve: "revolve", fillet: "fillet", chamfer: "chamfer", hole: "hole", shell: "shell", offset: "offset", smartremove: "smartRemove", combine: "combineIcon", bool: "extrude", thread: "thread", scale: "scale", texture: "texture", sweep: "sweep", pipe: "pipe", coil: "coil", loft: "loft", mirror: "mirror", halfspace: "splitBody", sketchsplit: "splitBody", splitface: "splitFace", emboss: "emboss", facepat: "facePattern", wrap: "facePattern", bend: "bender", route: "router", puzzle: "puzzle", plane: "planeOffset", joint: "joint", keeppiece: "splitBody", pattern: "pattern", fillopen: "fillOpen" }; // jumpstart-3d: pattern, fill openings; bend from the JumpStart original 3.0.8.62
   let lastTl = null, lastTlT = 0;
   const tlDbl = { key: null, open: null, at: -1e9 }; // jumpstart-3d: Firefox timeline double-click (see the tl-item onclick)
   // ---- stepping through the timeline (rollback): see the design as it was after any step
@@ -10615,6 +10619,7 @@ export function initAdvanced(app) {
     el("button", { class: "xbtn", id: "section-clear", "aria-label": "Turn off section analysis", title: "Turn off section analysis", html: ICON.close, onclick: () => section.clear() }));
   vp.canvas.parentElement.append(secChip);
   section.onChange((info) => { secChip.hidden = !info || !!info.slice; if (info) secChip.querySelector(".txt").textContent = "Section: " + (info.ref.label || "plane") + (info.d ? ` ${info.d > 0 ? "+" : ""}${withUnit(info.d, 1)}` : ""); });
+  const { benderCmd } = initBender(app, { vp, openCmd, closeCmd, commit, schedulePreview, baseOf, pickBaseFace, row, seg, pickbox, deleteFeature });
   const { measureCmd } = initMeasure(app, { vp, openCmd, closeCmd, pickBaseFace, pickBaseEdge, edgeWorldPts, drawLine, drawFace, drawDot, clearOv, row, seg });
   const views3d = (app.views3d = initViews3D(app));
   const plateUpdate = () => app.plateView && app.plateView.update(); // jumpstart-3d: printer plate. the overhang overlay steps aside while a simulation workspace is open
@@ -10745,6 +10750,7 @@ export function initAdvanced(app) {
     get selectedSketch() { return selSketch; },
     scale: () => scaleCmd(),
     measure: () => measureCmd(),
+    bender: (mode) => benderCmd(null, mode || null),
     emboss: (pre) => embossCmd(null, pre || null),
     facePattern: (opts) => facePatternCmd(opts || null),
     text3d: (id) => textCmd(id || null),

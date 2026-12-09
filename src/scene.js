@@ -172,10 +172,10 @@ class BodyView {
     if (body.locked && !style.selected && !style.hovered) { em.color.set(theme.name === "light" ? "#7c8794" : "#9aa6b2"); em.opacity = 0.9; }
     this.mesh.renderOrder = ghost ? 3 : 0;
     this.mesh.castShadow = this.mesh.receiveShadow = !ghost;
-    this.applyAppearance(ghost || cut || style.collide ? null : style.appearance, base);
+    this.applyAppearance(ghost || cut || style.collide ? null : style.appearance, base, ghost || cut || style.collide || style.mono ? null : style.multi);
   }
   // colors and simulated materials (Advanced mode): the whole body and/or single faces
-  applyAppearance(ap, base) {
+  applyAppearance(ap, base, multi = null) {
     const env = ap && this.scene.vp.studioEnv ? this.scene.vp.studioEnv() : null;
     let zr = null; // the body's bottom and top, for rainbow / gradient silk
     const zRange = () => { if (!zr) { const g = this.mesh.geometry; if (!g.boundingBox) g.computeBoundingBox(); this.mesh.updateMatrixWorld(); const b = g.boundingBox.clone().applyMatrix4(this.mesh.matrixWorld); zr = [b.min.z, b.max.z]; } return zr; };
@@ -194,12 +194,29 @@ class BodyView {
       if (base.metalness !== 0.04 || base.envMap) { base.metalness = 0.04; base.roughness = 0.62; base.envMap = null; base.needsUpdate = true; }
     }
     const faces = !this.data.indexed && ap && ap.faces && ap.faces.length ? ap.faces : null;
-    const sig = faces ? JSON.stringify(faces) + "|" + this.dataVer : "";
+    // a multicolor group: each face in the color of the part it came from
+    const kidCols = !faces && multi && this.data && !this.data.indexed && this.data.faceKids ? multi : null; // jumpstart-3d: an indexed body draws with one material, so it never takes per-face colors
+    const sig = faces ? JSON.stringify(faces) + "|" + this.dataVer : kidCols ? "kids:" + kidCols.join(",") + "|" + this.dataVer : "";
     if (sig !== this.apSig) {
       this.apSig = sig;
       for (const m of this.mats.splice(3)) m.dispose(); // drop old face materials
       this.faceMat = null;
-      if (faces) {
+      if (kidCols) {
+        this.faceMat = new Map();
+        const byCol = new Map();
+        this.data.faceKids.forEach((k, i) => {
+          const col = k >= 0 ? kidCols[k] : null;
+          if (!col) return;
+          let mi = byCol.get(col);
+          if (mi === undefined) {
+            const m = this.mats[0].clone();
+            m.userData.fxKey = null; m.onBeforeCompile = () => {}; m.customProgramCacheKey = () => "";
+            m.color.set(col);
+            this.mats.push(m); mi = this.mats.length - 1; byCol.set(col, mi);
+          }
+          this.faceMat.set(i, mi);
+        });
+      } else if (faces) {
         this.faceMat = new Map();
         for (const f of faces) {
           const idx = matchTextureFaces(this.data, [f]);
@@ -453,6 +470,7 @@ export class SceneSync {
       mono: false,
       collide: !!(s.collide && s.collide.has(b.id)),
       appearance: s.mode === "advanced" && s.appearance !== false && b.appearance && !b.hole ? b.appearance : null,
+      multi: b.node && b.node.t === "group" && b.node.multi && !b.hole ? b.node.children.map((c) => (c.hole ? null : c.color || b.color)) : null,
     };
   }
 

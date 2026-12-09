@@ -19,6 +19,7 @@ import { GEAR_DEFAULTS } from "./gearlib.js";
 import { JIG_DEFAULTS } from "./jigs.js";
 import { pruneAssets, usedAssetEntries } from "./meshstore.js";
 import { cleanMarbleRun } from "./marbleguard.js";
+import { checkBendStep } from "./bendmath.js"; // jumpstart-3d: the JumpStart original 3.0.8.5 Bender steps open from links
 
 // ---------------------------------------------------------------- limits (named, and tested at their edges)
 export const LIMITS = {
@@ -206,13 +207,13 @@ const DOC_KEYS = new Set(["v", "id", "name", "mode", "created", "seq", "grid", "
 const PIPE_COIL_SECTIONS = new Set(["circle", "square", "triangle", "triangle-in", "rect", "rounded", "oval", "half", "pentagon", "hexagon", "octagon", "star", "cross"]);
 // the part kinds of the Fasteners dialog (FASTENER_KINDS in fasteners.js, which this module does not import; test/sharelink.test.mjs compares)
 export const FASTENER_KINDS = new Set(["hexbolt", "shcs", "button", "flat", "set", "wood", "rod", "nut", "nyloc", "sqnut", "washer", "lockw", "insert", "dowel", "cutter"]);
-const BODY_KEYS = new Set(["id", "name", "seq", "color", "hole", "hidden", "m", "node", "brick", "media", "locked", "fastener", "bin", "binLid", "binPart", "hinge", "hingePart", "gear", "gearPart", "folder", "jig", "jigPart"]); // fastener: the Fasteners dialog's settings (the JumpStart original 2.7.8, with our thread fit)
+const BODY_KEYS = new Set(["id", "name", "seq", "color", "hole", "hidden", "m", "node", "brick", "media", "locked", "fastener", "bin", "binLid", "binPart", "hinge", "hingePart", "gear", "gearPart", "folder", "jig", "jigPart", "kit"]); // kit: jumpstart-3d: the shape library object a body came from (the JumpStart original 3.0.8.5) // fastener: the Fasteners dialog's settings (the JumpStart original 2.7.8, with our thread fit)
 const NODE_TYPES = new Set(["prim", "extrude", "revolve", "sweep", "pipe", "coil", "group", "loft", "mirror", "placed", "mesh", "step"]);
-const NODE_KEYS = new Set(["t", "id", "name", "color", "hidden", "kind", "p", "mods", "exprs", "exprUnits", "children", "sketch", "profiles", "dist", "mode", "dist2", "axis", "axisWorld", "angle", "path", "orient", "taper", "tilt", "tiltDir", "twist", "chain", "section", "size", "size2", "cr", "points", "inner", "arm", "rot", "hollow", "wall", "edgeSegs", "railEdgeSegs", "railScale", "sections", "rail", "ruled", "closed", "src", "srcM", "srcBody", "plane", "asset", "k", "left", "pitch", "turns", "pos", "d", "h", "stretch", "keepPos", "regions", "op", "parts", "bottom", "firstPart", "fullDetail"]);
+const NODE_KEYS = new Set(["t", "id", "name", "color", "hidden", "kind", "p", "mods", "exprs", "exprUnits", "children", "sketch", "profiles", "dist", "mode", "dist2", "axis", "axisWorld", "angle", "path", "orient", "taper", "tilt", "tiltDir", "twist", "chain", "section", "size", "size2", "cr", "points", "inner", "arm", "rot", "hollow", "wall", "edgeSegs", "railEdgeSegs", "railScale", "sections", "rail", "ruled", "closed", "src", "srcM", "srcBody", "plane", "asset", "k", "left", "pitch", "turns", "pos", "d", "h", "stretch", "keepPos", "regions", "op", "parts", "bottom", "firstPart", "fullDetail", "multi"]); // multi: jumpstart-3d: a multicolor group (the JumpStart original 3.0.8.5)
 const PRIM_KINDS = new Set(["box", "cylinder", "tube", "cone", "pyramid", "prism", "wedge", "sphere", "hemisphere", "torus", "text", "star", "heart", "roof", "roundroof", "paraboloid", "gem", "capsule", "arrow", "spring"]);
 const CHILD_KEYS = new Set(["node", "m", "hole", "color", "name", "hidden", "id", "seq"]);
-const MOD_TYPES = new Set(["fillopen", "fillet", "chamfer", "hole", "bool", "keeppiece", "halfspace", "sketchsplit", "splitface", "offset", "shell", "emboss", "facepat", "thread", "scale", "pattern"]);
-const MOD_KEYS = new Set(["keep", "id", "seq", "t", "exprs", "exprUnits", "angle", "at", "ax1", "ax2", "cax", "cbDepth", "cbDia", "center", "chain", "smart", "clear", "closed", "cn", "count", "csAngle", "csDia", "curves", "d", "depth", "dia", "dir", "edges", "face", "faces", "feats", "flip", "k", "kind", "left", "length", "m", "mode", "n", "n1", "n2", "o", "op", "p", "piece", "pitch", "plane", "poly", "r", "s1", "s2", "sets", "side", "sym", "th", "through", "tip", "tool", "what", "size", "x", "str", "font", "along", "mirror", "reverse", "sketch", "tapped", "hidden", "src", "sole", "rib", "kh"]);
+const MOD_TYPES = new Set(["fillopen", "fillet", "chamfer", "hole", "bool", "keeppiece", "halfspace", "sketchsplit", "splitface", "offset", "shell", "emboss", "facepat", "thread", "scale", "pattern", "bend"]); // bend: jumpstart-3d: Fold and Curve (the JumpStart original 3.0.8.5)
+const MOD_KEYS = new Set(["keep", "id", "seq", "t", "exprs", "exprUnits", "angle", "at", "ax1", "ax2", "cax", "cbDepth", "cbDia", "center", "chain", "smart", "clear", "closed", "cn", "count", "csAngle", "csDia", "curves", "d", "depth", "dia", "dir", "edges", "face", "faces", "feats", "flip", "k", "kind", "left", "length", "m", "mode", "n", "n1", "n2", "o", "op", "p", "piece", "pitch", "plane", "poly", "r", "s1", "s2", "sets", "side", "sym", "th", "through", "tip", "tool", "what", "size", "x", "str", "font", "along", "mirror", "reverse", "sketch", "tapped", "hidden", "src", "sole", "rib", "kh", "u", "sgn", "f", "pos", "a", "b", "q", "dirName"]); // u … dirName: jumpstart-3d: bend steps
 const SKETCH_KEYS = new Set(["id", "name", "seq", "plane", "pts", "ents", "hidden", "onBody", "faceCenter", "fromFace", "cons", "image"]);
 const ENT_KEYS = {
   line: ["a", "b"], circle: ["c", "r"], arc: ["c", "a", "b"], spline: ["pts", "closed"], point: ["p"], text: ["p", "str", "size", "angle", "font"],
@@ -558,6 +559,7 @@ export function validateEnvelope(env) {
     id(b.id, "a body id"); if (bid.has(b.id)) throw damaged("duplicate body id"); bid.add(b.id);
     text(b.name, "a body name"); num(b.seq, "a body number");
     if (typeof b.color !== "string" || !COLOR.test(b.color)) throw damaged("a body colour");
+    if (b.kit !== undefined) text(b.kit, "a shape library name", 64); // jumpstart-3d: kits
     bool(b.hole, "hole"); bool(b.hidden, "hidden"); if (b.locked !== undefined) bool(b.locked, "locked");
     mat16(b.m, "a body placement");
     if (b.brick !== undefined) { obj(b.brick, "a brick"); allow(b.brick, new Set(["layer", "size"]), "a brick"); if (b.brick.layer !== undefined) num(b.brick.layer, "layer"); if (b.brick.size !== undefined) text(b.brick.size, "size", 32); }
@@ -863,6 +865,7 @@ function node(n, ctx, what) {
   if (n.edgeSegs !== undefined) { if (t !== "sweep" && t !== "pipe") throw damaged("a sweep or pipe path"); segments(n.edgeSegs); }
   if ((n.railEdgeSegs !== undefined || n.railScale !== undefined) && t !== "sweep") throw damaged("a sweep rail");
   if (n.fullDetail !== undefined && (t !== "mesh" || !bool(n.fullDetail, "the full-detail flag"))) throw damaged("the full-detail flag");
+  if (n.multi !== undefined && (t !== "group" || !bool(n.multi, "the multicolor flag"))) throw damaged("the multicolor flag"); // jumpstart-3d: kits
   if (n.parts !== undefined && (t !== "step" || !bool(n.parts, "the parts flag"))) throw damaged("the parts flag"); // STEP parts (#173): one body per part of an imported file
   exprs(n, ctx);
   if (t === "coil") bounds(n, ctx, [["turns", LIMITS.TURNS, "turns"]]);
@@ -885,6 +888,8 @@ function node(n, ctx, what) {
         if (m.tool !== undefined) node(obj(m.tool, "a cutting shape"), ctx, what);
         if (m.m !== undefined) mat16(m.m, "a cutting shape placement");
       } else if (m.src !== undefined && !(m.t === "keeppiece" && m.src === "import")) throw damaged("a modifier source"); // STEP parts (#173): the piece of an imported file
+      if (m.t === "bend") { try { checkBendStep(m); } catch (e) { throw damaged("a bend step"); } if (m.dirName !== undefined) text(m.dirName, "a bend direction", 16); } // jumpstart-3d: Fold and Curve
+      else if (m.u !== undefined || m.sgn !== undefined || m.f !== undefined || m.pos !== undefined || m.a !== undefined || m.b !== undefined || m.q !== undefined || m.dirName !== undefined) throw damaged("a modifier setting"); // jumpstart-3d: bend-only fields
       if (m.t === "fillopen") {
         obj(m.plane, "an opening plane"); allow(m.plane, new Set(["o", "n"]), "an opening plane");
         vec(m.plane.o, 3, "plane origin"); normal(m.plane.n, "plane normal");

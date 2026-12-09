@@ -37,6 +37,39 @@ test("Marble Run Maker is a first-open module on the site and is built into the 
   assert.ok(single.includes("mr-send-go"));
 });
 
+// jumpstart-3d: the JumpStart original 3.0.8.4-3.0.8.62's big extras load on first use too (build.mjs lazyModule): Scan Studio,
+// the shape library's picture sheet (kitthumbs.js) and Send to Class Quest's code stream (beamcode.js). Each probe is text only that module carries.
+const kitSheet = read("src/kitthumbs.js").match(/sheet: "data:image\/webp;base64,([A-Za-z0-9+/]+)/)?.[1] || ""; // jumpstart-3d
+const ON_USE_MODULES = { // jumpstart-3d: chunk name → a string only that module carries
+  scanstudio: "JS3DSCAN1", // the .jsscan file header
+  kitthumbs: kitSheet.length > 100120 ? kitSheet.slice(100000, 100120) : "", // a piece from the middle of the picture sheet
+  beamcode: "Scan a recording", // a label of the code stream's own reader
+};
+for (const [name, probe] of Object.entries(ON_USE_MODULES)) {
+  test(`${name}: a first-open module on the site (kept by the service worker on first use) and built into the single file`, () => { // jumpstart-3d
+    const files = readdirSync(new URL("../docs/", import.meta.url));
+    const chunk = files.find((f) => new RegExp(`^${name}-[A-Za-z0-9_]+\\.js$`).test(f));
+    assert.ok(chunk, `docs/ has no ${name}-<hash>.js chunk`);
+    assert.ok(probe, `no probe text for ${name}`);
+    assert.ok(slot("ON_USE", sw).includes(chunk), `${chunk} is in the service worker's ON_USE list`);
+    assert.ok(!slot("HELPERS", sw).includes(chunk), `${chunk} is not saved at install`);
+    assert.ok(!read("docs/index.html").includes(chunk), `${chunk} is not preloaded by the page`);
+    for (const f of files.filter((x) => x.endsWith(".js") && x !== chunk)) assert.ok(!read("docs/" + f).includes(probe), `${f} must not carry ${name}`);
+    assert.ok(read("docs/" + chunk).includes(probe), `${chunk} carries ${name}`);
+    assert.ok(single.includes(probe), `the single file carries ${name}`);
+  });
+}
+
+test("every split chunk on the site is in exactly one service-worker list; only the big extras wait for first use", () => { // jumpstart-3d
+  const chunks = readdirSync(new URL("../docs/", import.meta.url)).filter((f) => /^[A-Za-z0-9_]+-[A-Za-z0-9_]+\.js$/.test(f));
+  const precache = slot("HELPERS", sw), onUse = slot("ON_USE", sw);
+  for (const f of chunks) assert.equal(Number(precache.includes(f)) + Number(onUse.includes(f)), 1, f);
+  for (const f of onUse) assert.ok(f.startsWith("helpers/") || chunks.includes(f), `ON_USE names ${f}, which is not on the site`);
+  // an Academy UI chunk (/^academy/) may join them; any other first-use chunk needs its own test above
+  const extras = onUse.filter((f) => !f.startsWith("helpers/")).map((f) => f.replace(/-[A-Za-z0-9_]+\.js$/, "")).filter((n) => !/^academy/.test(n)).sort();
+  assert.deepEqual(extras, ["beamcode", "kitthumbs", "marble", "scanstudio"]);
+});
+
 test("every helper file carries the build stamp the app checks, the same id in each", () => {
   const ids = new Set(onDisk.map((f) => read("docs/helpers/" + f).match(new RegExp("^" + STAMP + "([0-9a-f]{10})\\n"))?.[1]));
   assert.equal(ids.size, 1);

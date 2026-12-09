@@ -13,6 +13,7 @@ import { initMeshBool, directMeshBody, meshBody, meshBrep, engineOf, qualityKey,
 import { fullMeshAssets, MISSING_IMPORTED_ASSET } from "./fullmesh.js"; // jumpstart-3d: full-detail geometry stays indexed
 import { projectViews, countFaces, FACE_LIMIT } from "./drawingprojection.js"; // jumpstart-3d: body drawing
 import { bottomCentreOffset } from "./bodyplacement.js"; // jumpstart-3d: Replace
+import { bendMesh, checkBendStep } from "./bendmath.js"; // jumpstart-3d: checkBendStep, a saved step is checked first
 
 let OC = null;
 let featClock = null; // jumpstart-3d: perf panel feature timings for the current body
@@ -2068,6 +2069,18 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
       const result = fillOpenings(shape, mod, fixSolid);
       lastFillReport = result.report;
       return result.shape;
+    }
+    case "bend": {
+      // Bender (fold like sheet metal, or curve into an arc): the exact shape is meshed (closed,
+      // shared points), sliced finely across the bend, every point moved, and a solid made again
+      checkBendStep(mod); // jumpstart-3d: a damaged step (u: -1e12, NaN, q: "constructor") is a friendly error, not a hang
+      if (!(Math.abs(+mod.angle || 0) > 1e-6)) return shape;
+      const ms = meshForExport(shape, mod.q || "standard");
+      const out = bendMesh(ms.vertices, ms.triangles, mod);
+      const s2 = solidFromMesh(out.V, out.I);
+      if (!(safeVolume(s2) > 1e-9)) { s2.delete(); throw new Error("Bend: this shape couldn't be bent into a solid. Try a smaller angle or a bigger radius."); }
+      shape.delete();
+      return s2;
     }
     case "route": {
       // stroke by stroke: each stroke's pieces fused into one tool, then cut
@@ -5785,7 +5798,7 @@ function evalBase(node, probeKey) {
 let EVAL_DEPTH = 0, NO_SKIP = false;
 export function setStrictSteps(on) { NO_SKIP = !!on; }
 function stepName(m) {
-  const T = { fillet: "A fillet", chamfer: "A chamfer", hole: "A hole", shell: "A shell", offset: "An offset face", smartremove: "A Smart Remove", thread: "A thread", emboss: "Emboss text", facepat: "A pattern on a face", wrap: "A wrapped drawing", route: "A route", sketchsplit: "A split", halfspace: "A split", splitface: "A face split", scale: "A scale" };
+  const T = { fillet: "A fillet", chamfer: "A chamfer", hole: "A hole", shell: "A shell", offset: "An offset face", smartremove: "A Smart Remove", thread: "A thread", emboss: "Emboss text", facepat: "A pattern on a face", wrap: "A wrapped drawing", bend: "A bend", route: "A route", sketchsplit: "A split", halfspace: "A split", splitface: "A face split", scale: "A scale" };
   if (m.t === "bool") return "A" + ({ cut: " cut", intersect: "n intersect", join: " join" }[m.op] || " join") + " (" + ((m.tool && m.tool.t) || "shape") + ")";
   return T[m.t] || "A step";
 }
@@ -6356,6 +6369,53 @@ function importPart(shape, mod, node, probeKey) {
   }
 }
 
+// A multicolor group (Beginner's ready-made objects, or Multicolor ticked): which part each face
+// came from, so every face can show its part's own color. A point on each face (the middle of
+// its biggest triangle) is matched to the part whose box holds it, and where boxes overlap, to
+// the part whose surface is nearest. Faces of holes go to the solid they were cut into.
+const FACE_KIDS_MAX = 32767; // jumpstart-3d: the largest child index an Int16Array holds; more children would wrap to wrong colours
+function faceKidsOf(node, mesh) {
+  const kids = node.children || [], parts = [];
+  if (kids.length > FACE_KIDS_MAX) return undefined; // jumpstart-3d: too many parts for per-part colours: the group shows in its own colour
+  try { // jumpstart-3d: the parts loop is inside the try, so the shapes already made are freed when a later child throws
+    kids.forEach((k, i) => {
+      if (k.hole) return;
+      const part = { i, sh: transformShape(evalNode(k.node), k.m), bb: null }; // jumpstart-3d: kept in parts before bboxOf, so it is freed if that throws
+      parts.push(part); // jumpstart-3d
+      part.bb = bboxOf(part.sh); // jumpstart-3d
+    });
+    const P = mesh.vertices, T = mesh.triangles, bb = mesh.bbox; // jumpstart-3d: moved inside the try
+    const tol = Math.max(0.01, Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]) * 1e-3); // jumpstart-3d: moved inside the try
+    const out = new Int16Array(mesh.faceGroups.length).fill(-1); // jumpstart-3d: moved inside the try
+    mesh.faceGroups.forEach(([s0, c], f) => {
+      let best = -1, ba = -1;
+      for (let t = s0; t < s0 + c; t += 3) {
+        const a = T[t] * 3, b = T[t + 1] * 3, d = T[t + 2] * 3;
+        const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[d] - P[a], vy = P[d + 1] - P[a + 1], vz = P[d + 2] - P[a + 2];
+        const ar = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+        if (ar > ba) { ba = ar; best = t; }
+      }
+      if (best < 0) return;
+      const q = [0, 1, 2].map((k) => (P[T[best] * 3 + k] + P[T[best + 1] * 3 + k] + P[T[best + 2] * 3 + k]) / 3);
+      const cand = parts.filter((x) => [0, 1, 2].every((k) => q[k] >= x.bb.min[k] - tol && q[k] <= x.bb.max[k] + tol));
+      if (cand.length === 1) { out[f] = cand[0].i; return; }
+      if (!cand.length) return;
+      const pnt = new OC.gp_Pnt(q[0], q[1], q[2]), mv = new OC.BRepBuilderAPI_MakeVertex(pnt), v = mv.Vertex();
+      let bd = Infinity;
+      for (const x of cand) {
+        try {
+          const ds = new OC.BRepExtrema_DistShapeShape(); ds.LoadS1(v); ds.LoadS2(x.sh.wrapped);
+          const pr = new OC.Message_ProgressRange();
+          if (ds.Perform(pr) && ds.IsDone() && ds.Value() < bd) { bd = ds.Value(); out[f] = x.i; }
+          pr.delete(); ds.delete();
+        } catch (e) {}
+      }
+      v.delete(); mv.delete(); pnt.delete(); // jumpstart-3d: the vertex handle is a copy of our own to free (as wallClear frees its shells)
+    });
+    return out; // jumpstart-3d: returned from inside the try
+  } finally { for (const x of parts) { try { x.sh.delete(); } catch (e) {} } }
+}
+
 export function buildBodies(bodies, quality = 1, options = {}) {
   setMeshQuality(quality); // jumpstart-3d: Manifold results are made at this mesh detail, including the B-reps built from them
   const out = [];
@@ -6401,6 +6461,7 @@ export function buildBodies(bodies, quality = 1, options = {}) {
       const faces = new OC.TopExp_Explorer(shape.wrapped, OC.TopAbs_ShapeEnum.TopAbs_FACE, OC.TopAbs_ShapeEnum.TopAbs_SOLID);
       try { mesh.hasNonSolidFaces = faces.More(); }
       finally { faces.delete(); }
+      if (b.node.t === "group" && b.node.multi) { try { const kids = faceKidsOf(b.node, mesh); if (kids) mesh.faceKids = kids; } catch (e) {} } // jumpstart-3d: the JumpStart original 3.0.8.5 multicolor groups, on the OpenCascade route (our shape is freed in finally)
       out.push({ id: b.id, rev: b.rev, ok: true, mesh, ms: Date.now() - t0, notes: NOTES.length ? NOTES : undefined, feats: featClock ? featClock.out : [] }); // jumpstart-3d: perf panel
       // jumpstart-3d: result construction is complete.
       stepStage("sending");
@@ -6446,7 +6507,7 @@ export const EXPORT_LEVELS = {
   extra: { rel: 5e-5, min: 0.002, max: 0.008, ang: 0.035 },  // ≤ 0.008 mm, ≤ 2°
 };
 export function exportTolerance(diag, level = "fine") {
-  const L = EXPORT_LEVELS[level] || EXPORT_LEVELS.fine;
+  const L = Object.hasOwn(EXPORT_LEVELS, level) ? EXPORT_LEVELS[level] : EXPORT_LEVELS.fine; // jumpstart-3d: "constructor" or "toString" must not read the prototype
   return { tol: Math.min(L.max, Math.max(L.min, diag * L.rel)), ang: L.ang };
 }
 export function meshForExport(shape, level = "fine") {
@@ -6693,7 +6754,7 @@ export function exportStep(bodies) {
 }
 // jumpstart-3d: Manifold gets what it needs from here (a function call at load time, so meshbool.js does not import kernel.js)
 initMeshBool({ evalNode, assetBytes, m4Mul, patternTransforms, solidFromMesh, makeCompound: (shapes) => R.makeCompound(shapes), isNearEmpty, stableKey, cacheGet, cachePut, nothingLeft: NOTHING_LEFT });
-export const _test = { setMeshBoolEnabled, meshBoolReason, withoutManifold: (fn) => { setMeshBoolEnabled(false); try { return fn(); } finally { setMeshBoolEnabled(true); } }, solidFromMesh, safeVolume, shellSolid: (s, t, faces, dir, method) => shellSolid(s, t, new Set(faces.map((f) => f.hashCode)), dir, safeVolume(s), method || "auto") };
+export const _test = { faceKidsOf /* jumpstart-3d: node tests (test/bendmath.test.mjs) */, setMeshBoolEnabled, meshBoolReason, withoutManifold: (fn) => { setMeshBoolEnabled(false); try { return fn(); } finally { setMeshBoolEnabled(true); } }, solidFromMesh, safeVolume, shellSolid: (s, t, faces, dir, method) => shellSolid(s, t, new Set(faces.map((f) => f.hashCode)), dir, safeVolume(s), method || "auto") };
 
 // jumpstart-3d: fill openings
 Object.assign(_test, { fixSolid, scaleMod });

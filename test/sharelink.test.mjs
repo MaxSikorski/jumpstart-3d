@@ -1184,3 +1184,18 @@ test("pipe and coil links only accept named sections", () => {
     }
   }
 });
+
+// jumpstart-3d: the JumpStart original 3.0.8.5 Bender steps and shape library kits open from links, checked
+test("bend steps and multicolor kit groups open from a link; damaged ones do not", () => {
+  const bend = (extra) => (d) => { d.bodies[0].node.mods = [{ id: "m1", t: "bend", seq: 1, kind: "fold", u: 0, n: 2, sgn: 1, angle: 90, r: 1, f: 0.5, side: 1, dirName: "up", ...extra }]; const m = d.bodies[0].node.mods[0]; for (const k of Object.keys(m)) if (m[k] === undefined) delete m[k]; };
+  validateEnvelope(valid(bend({}), "beginner-box"));
+  validateEnvelope(valid(bend({ kind: "curve", angle: 360, r: undefined, f: undefined, side: undefined }), "beginner-box"));
+  for (const extra of [{ u: -1e12 }, { u: 2, n: 2 }, { angle: 1e9 }, { q: "constructor" }, { sgn: 5 }, { kind: "twist" }]) bad(bend(extra), undefined, undefined, "beginner-box"); // each a ShareError: the size check or the bend check
+  bad(bend({ dirName: "x".repeat(40) }), "damaged", /bend direction/, "beginner-box");
+  bad((d) => { d.bodies[0].node.mods = [{ id: "m1", t: "pattern", seq: 1, kind: "linear", what: "all", n1: 1, n2: 1, u: 0 }]; }, "damaged", /modifier setting/, "beginner-box");
+  const kit = (node, extra) => (d) => { const b = d.bodies[0]; d.bodies[0] = { ...b, kit: "race-car", ...extra, node: { t: "group", multi: true, mods: [], children: [{ node: b.node, m: b.m, color: b.color, hole: false }], ...node } }; };
+  validateEnvelope(valid(kit({}, {}), "beginner-box"));
+  bad(kit({ multi: "yes" }, {}), "damaged", /multicolor/, "beginner-box");
+  bad(kit({}, { kit: 5 }), "damaged", /shape library/, "beginner-box");
+  bad((d) => { d.bodies[0].node.multi = true; }, "damaged", /multicolor/, "beginner-box");
+});

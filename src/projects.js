@@ -1,6 +1,7 @@
 // Saving designs (account storage when available, plus this browser), export and import.
 import { isSafeThumb } from "./safeurl.js"; // jumpstart-3d: thumbnails must be embedded images
 import { store, newDoc, IDENTITY, resolveNode } from "./store.js";
+import { CONVERT } from "./convertmode.js";
 import { fullMeshAssets } from "./fullmesh.js";
 import { translateMeshMatrix } from "./fullmeshview.js";
 import { el, uid, debounce, makeZip, fmt } from "./util.js";
@@ -521,7 +522,8 @@ export function initProjects(app) {
     ["fine", "Fine", "0.02 mm: smooth curves (best for most prints)"],
     ["extra", "Extra fine", "0.008 mm: smoothest, larger files"],
   ];
-  const exportQ = () => { let v = null; try { v = localStorage.getItem(EXPORT_Q_KEY); } catch (e) {} return EXPORT_Q.some((q) => q[0] === v) ? v : "fine"; };
+  let convertQ = null; // convert mode: the quality Class Quest asked for
+  const exportQ = () => { let v = convertQ; if (!v) try { v = localStorage.getItem(EXPORT_Q_KEY); } catch (e) {} return EXPORT_Q.some((q) => q[0] === v) ? v : "fine"; };
   // the bodies to export with their print meshes: [{ b, data, m }]
   // jumpstart-3d: scripting bridge. Bodies with the view's mesh for the byte writers.
   const viewItems = (bodies) => bodies.map((b) => ({ b, v: app.scene.views.get(b.id) })).filter((x) => x.v && x.v.data).map(({ b, v }) => ({ b, data: v.data, m: v.group.matrix }));
@@ -906,6 +908,63 @@ export function initProjects(app) {
   folderPick.type = "file"; folderPick.id = "file-folder"; folderPick.webkitdirectory = true; folderPick.hidden = true;
   document.body.append(folderPick);
   folderPick.onchange = (e) => { const l = [...e.target.files]; e.target.value = ""; restoreFolder(l); };
+  // Send to Class Quest (beamsend.js): the same file an export would save, as bytes
+  // (fmt: "stl", "3mf" or "json"); the selection when there is one, otherwise every body shown
+  app.makeExportFile = async (fmt) => {
+    if (store.rollTo != null) { app.timelineRoll && app.timelineRoll.stop(); store.setRoll(null); }
+    if (fmt === "json") return { name: safeName() + ".json", bytes: new TextEncoder().encode(await projectFileText()), scope: "the whole project" };
+    if (buildingNow()) { try { await window.JS3D.ready(130000); } catch (e) {} } // jumpstart-3d: as Export does, a rebuild finishes first, so the code never carries a half-built design
+    exportScope = selectedSolids().length ? "sel" : "all";
+    const n = exportBodies().length, scope = (exportScope === "sel" ? "the selected " : "all ") + (n === 1 ? "body" : n + " bodies");
+    const items = await exportItems();
+    const bytes = fmt === "3mf" ? await threeMFBytes(items) : stlBytes(items);
+    return bytes ? { name: exportName() + "." + fmt, bytes, scope } : null;
+  };
+  // Convert mode (convertmode.js, for Class Quest): open a project file's text, build every body,
+  // and return the STL / 3MF that Export would save (all bodies shown), plus any bodies that failed
+  app.convertProject = async (text, formats, quality) => {
+    if (!CONVERT) throw new Error("Convert is only for Class Quest's hidden convert frame."); // jumpstart-3d: never replaces a design someone has open
+    const j = JSON.parse(text), doc = j && typeof j === "object" ? (j.doc || j) : null; // jumpstart-3d: null or a number is not a project
+    if (!doc || typeof doc !== "object" || !Array.isArray(doc.bodies) || !Array.isArray(doc.sketches)) throw new Error("That isn't a JumpStart 3D project file.");
+    if (j.backup) throw new Error("That is a backup file, not one design."); // jumpstart-3d: backup (as Open does)
+    if (meshRefs(doc).size) throw new Error("The project file is missing embedded mesh data."); // jumpstart-3d: as Open does, a file never points at meshes stored in this browser
+    // jumpstart-3d: each student's file starts clean: the shapes an earlier file carried (by recipe) must not stand in for this one's
+    // bodies, and nothing is put in the browser's saved meshes here (convertmode.js already hides IndexedDB; this is a second guard)
+    if (app.kernel) { app.kernel.disk = false; if (app.kernel.unseed) app.kernel.unseed(); } // jumpstart-3d
+    if (j.built && Array.isArray(j.built.items) && app.kernel && app.kernel.seed) {
+      const list = [];
+      for (const it of j.built.items) { try { list.push({ key: it.key, ms: it.ms, mesh: await unpackMesh(it.data) }); } catch (e) {} }
+      app.kernel.seed(list);
+    }
+    app.select([]);
+    if (app.command) app.command.cancel();
+    app.exitSketch();
+    if (store.rollTo != null) store.setRoll(null);
+    // clear the workplane first, so a re-sent design (same bodies, new shapes) can't export the old shapes
+    store.load(newDoc("Untitled", doc.mode || "beginner"));
+    for (let i = 0; i < 40 && app.scene.views.size; i++) await new Promise((r) => setTimeout(r, 50));
+    store.load({ ...doc, id: uid("d") }); // jumpstart-3d: a new id, as Open gives, so it can never match a stored design
+    await new Promise((r) => setTimeout(r, 300));
+    // wait until every body shown has its shape (or an error), and the engine has gone quiet
+    const t0 = Date.now(); let calm = 0;
+    while (Date.now() - t0 < 300000) {
+      await new Promise((r) => setTimeout(r, 250));
+      const busy = app.scene.busy() || app.kernel.inflight || app.kernel.queue.size || (app.kernel.slowBusy && app.kernel.slowBusy()) || (app.kernel.looking && app.kernel.looking.size); // jumpstart-3d: and the mesh cache lookups
+      const done = allSolids().every((b) => { const v = app.scene.views.get(b.id); return (v && v.data) || app.scene.errors.has(b.id); });
+      calm = !busy && done ? calm + 1 : 0;
+      if (calm >= 3) break;
+    }
+    exportScope = "all"; convertQ = quality || null;
+    const errors = allSolids().filter((b) => app.scene.errors.has(b.id)).map((b) => b.name || "body");
+    let items;
+    try { items = await exportItems(); } finally { convertQ = null; }
+    const files = [];
+    for (const fmt of formats) {
+      const bytes = fmt === "3mf" ? await threeMFBytes(items) : stlBytes(items);
+      if (bytes) files.push({ fmt, name: exportName() + "." + fmt, bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes) });
+    }
+    return { files, bodies: allSolids().length, errors };
+  };
   // for tools that make parts to print (the Puzzlefier): the selection straight to a file
   app.exportSelected = (fmt) => { exportScope = "sel"; if (fmt === "stl") exportSTL(); else export3MF(); };
   const menu = $("menu-export");
@@ -954,6 +1013,7 @@ export function initProjects(app) {
     if (a === "dxf") app.advanced.exportSketchesDXF(null);
     if (a === "laser-svg" || a === "laser-dxf") exportLaser(a === "laser-svg" ? "svg" : "dxf");
     if (a === "json") exportJSON();
+    if (a === "beam") app.beamSend && app.beamSend.open();
     if (a === "import") $("file-import").click();
     if (a === "savedl") {
       const on = !saveDownloads();
@@ -978,6 +1038,8 @@ export function initProjects(app) {
       return offer(filename, json);
     },
     async start() {
+      // convert mode (Class Quest): an empty design, no account, no autosave offers
+      if (CONVERT) { store.load(newDoc("Untitled", "beginner")); return; }
       const capP = capabilities();
       const last = ls.get(LS_PREF + ".last");
       const lastRev = last ? await revOf(last) : undefined;
@@ -1014,7 +1076,7 @@ export function initProjects(app) {
         } catch (e) {}
       });
     },
-    changed() { if (app.embed && app.embed.isScratch(store.doc.id)) return; dirty = true; editedAt = Date.now(); setState("Unsaved changes"); saveSoon(); rec.touch(); }, // jumpstart-3d: embed scratch
+    changed() { if (CONVERT || (app.embed && app.embed.isScratch(store.doc.id))) return; dirty = true; editedAt = Date.now(); setState("Unsaved changes"); saveSoon(); rec.touch(); }, // jumpstart-3d: embed scratch; convert mode (the JumpStart original 3.0.8.4) never saves either
     // jumpstart-3d: embed scratch
     embedReady: startGate,
     embedNew: (doc) => createNew(doc, doc.mode),

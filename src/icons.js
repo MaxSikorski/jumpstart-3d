@@ -154,6 +154,9 @@ export const ICON = {
   emboss: S('<path d="M3 19h18" /><path d="M6 16 11 4h2l5 12" /><path d="M8.5 11h7" /><path d="M4 21.5h16" stroke="#1f4fa8" stroke-dasharray="2 1.5"/>'),
   xray: S('<path d="M4 8 12 4l8 4v8l-8 4-8-4z" stroke-dasharray="2.2 1.8"/><circle cx="12" cy="12" r="3.2" stroke="#1f4fa8" stroke-width="2"/><path d="M12 12 4 8M12 12v8M12 12l8-4" stroke-width="1" opacity=".55"/>'),
   section: S('<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 4v16" stroke="#1f4fa8" stroke-width="2.2"/><path d="M12 8.2 16 10.4M12 12l4 2.2M12 15.8l4 2.2" stroke="#1f4fa8" stroke-width="1.2"/>'),
+  ruler: S('<path d="M3 21V5h4v12h14v4z"/><path d="M3 9h2M3 13h2M7 19v-2M11 19v-2M15 19v-2M19 19v-2" stroke="#1f4fa8"/>'),
+  scan: S('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M12 7l4.5 2.5v5L12 17l-4.5-2.5v-5z" stroke="#1f4fa8"/><path d="M7.5 9.5L12 12l4.5-2.5M12 12v5" stroke="#1f4fa8"/>'),
+  bender: S('<path d="M3 18h7a5 5 0 0 0 5-5V4" stroke-width="2.6" stroke="#ff7a1a"/><path d="M3 21h7a8 8 0 0 0 8-8V4"/><path d="M18 8l2-2 2 2" stroke="#1f4fa8"/>'),
   measure: S('<path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 13l2 2M10 10l1.5 1.5M13 7l2 2M16 4l1.5 1.5" stroke="#1f4fa8"/>'),
   prim: S('<path d="M4 8l8-4 8 4-8 4z"/><path d="M4 8v8l8 4 8-4V8M12 12v8"/>'),
 };

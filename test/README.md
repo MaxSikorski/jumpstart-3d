@@ -38,6 +38,17 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 | `gptreview40.spec.mjs` | Open-top STL asks first with a sized repair note, closed box imports at once, Simple Find a tool ranking, OBJ export and re-import keep 20 mm |
 | `lsguard-kit.test.mjs` | Layerscape review fixtures covering crafted piece IDs, external addresses and oversized projects |
 | `marbleguard.test.mjs` | Saved Marble Run layout, trace and settings validation |
+| `scanio.test.mjs` | Scan Studio file readers (PLY, OBJ, PCD, GLB): hostile counts, cyclic nodes, bad indices, NaN points |
+| `scanguard.test.mjs` | Scan Studio .jsscan project checks, angles, settings clamps, undo memory budget, camera race |
+| `meshpack.test.mjs` | Packed meshes keep Int16Array faceKids (multicolor groups) through a project file |
+| `bendmath.test.mjs` | Bend steps: hostile fields refused, real OpenCascade fold and curve |
+| `convertseed.test.mjs` | Convert mode forgets one file's meshes before the next |
+| `convertmode.test.mjs` | Convert mode: parent-only messages, reply origin, caps, storage isolation |
+| `convert-agent.test.mjs` | Convert mode never starts the agent connection |
+| `beamsend-name.test.mjs` | Send to Class Quest: a neutral file name in the clear when a password is set |
+| `academyprofile.test.mjs` | Academy profiles: checks, merge, limits, report |
+| `tutorialgaps.test.mjs` | tutorial-gaps.json is well formed (no duplicate groups) |
+| `simpleadvrows.test.mjs` | Simple face rows for Scan Studio and Bender |
 | `upstream3082.spec.mjs` | Both builds: parameter-bound angled extrusion, smart fillet, hexagon pipe, and Marble Run Maker from More through Send to design |
 | `mediasrc.spec.mjs` | Both builds: no project URL requests through load or direct use; embedded pictures still display |
 
