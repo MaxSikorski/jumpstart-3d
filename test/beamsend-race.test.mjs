@@ -81,3 +81,60 @@ test("the wire format is unchanged: a stream from the Sender still decodes with 
   assert.deepEqual([...got.bytes], [...bytes]);
   assert.equal(got.details.student, "Ava Lopez");
 });
+
+// jumpstart-3d: second review of the port. <beam-send> (the element the app shows) reloads its file 450 ms after each key in the
+// password box. With a project code on screen, the student picks STL (slow to make: the app clears the element and starts making it)
+// and types a password while it is made: the debounce reloaded the OLD project file and turned Start on, so the project could be sent
+// while STL was still being made. Now the app's clear() drops the element's file: until the app hands over the new one there is
+// nothing to reload, and that load reads the password as it is then. Node has no DOM, so a small stand-in is enough for the element.
+function fakeDom() {
+  const stub = (init = {}) => new Proxy(function () {}, {
+    get: (t, k) => (k in init ? init[k] : k === Symbol.iterator ? function* () {} : k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : (init[k] = stub())),
+    set: (t, k, v) => { init[k] = v; return true; },
+    apply: () => stub(),
+  });
+  const node = (id) => stub(id === "qr" ? { width: 240, height: 240, getContext: () => stub(), style: stub() } : { value: "", textContent: "", disabled: false, hidden: false, checked: false });
+  const defined = new Map();
+  const g = {
+    HTMLElement: class {
+      constructor() { this._a = new Map(); }
+      attachShadow() { const ids = new Map(); return (this.shadowRoot = { set innerHTML(v) {}, fullscreenElement: null, getElementById: (id) => ids.get(id) || ids.set(id, node(id)).get(id) }); }
+      getAttribute(n) { return this._a.has(n) ? this._a.get(n) : null; } hasAttribute(n) { return this._a.has(n); } setAttribute(n, v) { this._a.set(n, String(v)); }
+      dispatchEvent() { return true; } addEventListener() {}
+    },
+    customElements: { get: (n) => defined.get(n), define: (n, c) => defined.set(n, c) },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    devicePixelRatio: 1, innerWidth: 1280, innerHeight: 800,
+  };
+  const saved = Object.keys(g).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  for (const [k, v] of Object.entries(g)) Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  return { defined, restore: () => { for (const [k, d] of saved) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; } };
+}
+
+test("<beam-send>: a password typed while the app makes a new format does not reload the old file", async () => {
+  const dom = fakeDom();
+  try {
+    await import("../src/beamcode.js?element");
+    const BeamSend = dom.defined.get("beam-send");
+    const el = new BeamSend();
+    el._size = el._small = () => {}; // layout only
+    const $ = el.$;
+    await el.load(bytes, { name: "Lopez, Ava, Keychain.json" }); // the project code is ready
+    assert.equal($("go").disabled, false);
+    el.clear(); // the student picks STL: the app clears the element while it makes the STL (src/beamsend.js load())
+    assert.equal($("go").disabled, true);
+    $("pw").value = "owl"; $("pw").oninput(); // and types a password meanwhile
+    await new Promise((r) => setTimeout(r, 600)); // past the 450 ms debounce
+    assert.equal(el.sender.enc, null, "the old project file was not loaded again");
+    assert.equal($("go").disabled, true, "Start stays off until the STL is ready");
+    const stl = new File([new Uint8Array(400).fill(7)], "design.stl"); // the app hands over a File
+    const i = await el.load(stl, { name: "design.stl" }); // the STL arrives: it uses the password typed meanwhile
+    assert.equal(i.encrypted, true); assert.equal(i.name, "design.stl");
+    assert.equal($("go").disabled, false);
+    // a password change now reloads the STL (the file on screen), not the project
+    $("pw").value = "owl2"; $("pw").oninput();
+    assert.equal($("go").disabled, true, "the old code goes at once");
+    await until(() => el.sender.enc);
+    assert.equal(el.sender.prep.name, "design.stl");
+  } finally { dom.restore(); }
+});

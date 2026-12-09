@@ -21,7 +21,7 @@ import { readScanFile, writePLY, writeOBJ, writeSTL } from "./scanio.js";
 import { autoAlign, alignByPoints, applyM, applyR, pointNormals, dropStrays, thin } from "./scanalign.js";
 import { dab, eraseAt, fillHoles, smoothAll, keepBiggest, simplifyColored, transferColors, meshInfo, openEdges, neighbours, pointBins, compact } from "./scanedit.js";
 import { printSheets } from "./scanprint.js";
-import { angDiff, adoptStream, cleanMesh, cleanParams, parseScanProject, trimUndo, voxelSize, workKey, unsavedWork, PROJECT_LIMITS } from "./scanguard.js"; // jumpstart-3d: Scan Studio guard; asking before closing; project limits
+import { angDiff, adoptStream, cleanMesh, cleanParams, parseScanProject, trimUndo, voxelSize, workKey, unsavedWork, projectState, leaveLoss, PROJECT_LIMITS } from "./scanguard.js"; // jumpstart-3d: Scan Studio guard; asking before closing; project limits
 
 const PREF = "jumpstart3d.scanstudio";
 const MAX_PICS = 100; // pictures for one model (they are read one at a time, so memory stays small)
@@ -99,28 +99,32 @@ export function initScanStudio(app) {
   }
   // jumpstart-3d: Close and Escape come here: scans and pictures not saved since the last Save project or Open project
   // are only in memory, so they get a choice first (save, keep working, or close and lose them)
-  function requestClose() {
+  // jumpstart-3d: rf2-scan: `added` is the scan Add to my design just put in the design (it isn't lost, so it alone
+  // doesn't ask), and `then` runs once the studio has closed (select the new body, open the 3D Print Sim)
+  function requestClose(added = null, then = null) { // jumpstart-3d
     if (!ui) return;
-    if (unsavedWork(ui)) askClose(); else close();
+    const loss = leaveLoss(ui, prefs, added);
+    if (loss) askClose(loss, added, then); else { close(); if (then) then(); } // jumpstart-3d: rf2-scan
   }
-  function askClose() {
+  function askClose({ scans: nS, frames: nF }, added, then) { // jumpstart-3d: rf2-scan: counts from leaveLoss
     if (ui.root.querySelector("#sc-leave")) return;
     if (ui.capture) stopCapture();
     const old = ui.root.querySelector(".s3d-modal-back"); if (old) old.remove();
-    const nS = ui.scans.length, nF = ui.frames.length;
-    const what = [nS ? `${nS} scan${nS === 1 ? "" : "s"}` : "", nF ? `${nF} picture${nF === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    const mine = ui; // jumpstart-3d: rf2-scan: this session; a save that ends after it closed must not close a newer one
+    const what = [nS ? `${nS}${added ? " other" : ""} scan${nS === 1 ? "" : "s"}` : "", nF ? `${nF} picture${nF === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and "); // jumpstart-3d: rf2-scan
+    const leave = () => { if (ui !== mine) return; close(); if (then) then(); }; // jumpstart-3d: rf2-scan
     const back = el("div", { class: "s3d-modal-back", id: "sc-leave" });
     const card = el("div", { class: "s3d-modal", role: "alertdialog", "aria-label": "Close Scan Studio" },
       el("h3", {}, "Close Scan Studio?"),
-      el("p", {}, `Your ${what} ${nS + nF === 1 ? "is" : "are"} not saved anywhere: closing throws ${nS + nF === 1 ? "it" : "them"} away. Save the project (.jsscan) to carry on another day.`),
+      el("p", {}, (added ? `${added.name} is in your design now. ` : "") + `Your ${what} ${nS + nF === 1 ? "is" : "are"} not saved anywhere: closing throws ${nS + nF === 1 ? "it" : "them"} away. Save the project (.jsscan) to carry on another day.`), // jumpstart-3d: rf2-scan
       el("div", { class: "s3d-modal-btns" },
         el("button", { class: "btn primary", id: "sc-leave-save", onclick: async () => {
           back.remove();
           let saved = null;
           try { saved = await saveProject(); } catch (e) { console.error(e); app.toast(String((e && e.message) || e), "err"); }
-          if (saved) close();
+          if (saved) leave(); // jumpstart-3d: rf2-scan: only the session this save started in
         } }, "Save project"),
-        el("button", { class: "btn danger", id: "sc-leave-discard", onclick: () => { back.remove(); close(); } }, "Close anyway"),
+        el("button", { class: "btn danger", id: "sc-leave-discard", onclick: () => { back.remove(); leave(); } }, "Close anyway"), // jumpstart-3d: rf2-scan
         el("button", { class: "btn", id: "sc-leave-stay", onclick: () => back.remove() }, "Keep working")));
     back.append(card); ui.root.append(back);
     setTimeout(() => { const b = card.querySelector("#sc-leave-stay"); if (b) b.focus(); }, 30);
@@ -733,22 +737,27 @@ export function initScanStudio(app) {
     if (!ui.frames.length && !ui.scans.length) { app.toast("Nothing to save yet: take pictures or open a scan first.", "err"); return; }
     // jumpstart-3d: the same limits as opening, so a saved project always opens whole
     if (ui.scans.length > MAX_SCANS || ui.frames.length > MAX_PICS) { app.toast(`A project holds at most ${MAX_SCANS} scans and ${MAX_PICS} pictures (this has ${ui.scans.length} and ${ui.frames.length}). Delete or merge some, then save.`, "err"); return; }
-    const key = workKey(ui); // jumpstart-3d: the work as it is now is what this file holds
-    const parts = [], meta = { app: "jumpstart-scanstudio", v: 1, level: prefs.level, quality: prefs.quality, color: prefs.color, params: ui.params, device: ui.device, frames: [], scans: [] };
+    // jumpstart-3d: rf2-scan: the file is projectState as it is now, taken before the pictures are read (the one source the
+    // Close check also uses), and nothing below reads `ui` again: if this session closes and a new one opens while the
+    // pictures are read, the file is still this session's work and the new session is left alone
+    const mine = ui, state = projectState(ui, prefs), key = workKey(ui, prefs, state);
+    const sel = (ui.scans.find((x) => x.id === ui.sel) || {}).name; // jumpstart-3d: rf2-scan
+    const parts = [], meta = { ...state, frames: [], scans: [] };
     let off = 0;
     const put = (u8) => { const r = { off, len: u8.byteLength }; parts.push(u8); off += u8.byteLength; return r; };
     const arr = (a) => (a ? { ...put(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)), type: a.constructor.name } : null);
-    for (const fr of ui.frames) meta.frames.push({ W: fr.W, H: fr.H, ang: fr.ang || null, photo: !!fr.photo, name: fr.name || null, img: put(new Uint8Array(await fr.blob.arrayBuffer())) });
-    for (const sc of ui.scans) meta.scans.push({ name: sc.name, source: sc.source || null, visible: sc.visible, unitNow: sc.unitNow || null, V: arr(sc.mesh && sc.mesh.V), I: arr(sc.mesh && sc.mesh.I), MC: arr(sc.mesh && sc.mesh.C), P: arr(sc.P), C: arr(sc.C), N: arr(sc.N) });
+    for (const fr of state.frames) meta.frames.push({ ...fr, img: put(new Uint8Array(await fr.img.arrayBuffer())) }); // jumpstart-3d: rf2-scan
+    for (const sc of state.scans) meta.scans.push({ ...sc, V: arr(sc.V), I: arr(sc.I), MC: arr(sc.MC), P: arr(sc.P), C: arr(sc.C), N: arr(sc.N) }); // jumpstart-3d: rf2-scan
     const head = new TextEncoder().encode(JSON.stringify(meta));
     const magic = new TextEncoder().encode("JS3DSCAN1\n"), len = new Uint8Array(4);
     new DataView(len.buffer).setUint32(0, head.length, true);
     const blob = new Blob([magic, len, head, ...parts], { type: "application/octet-stream" });
-    const name = (ui.scans.find((x) => x.id === ui.sel) || {}).name || "Scan project";
+    const name = sel || "Scan project"; // jumpstart-3d: rf2-scan: read before the awaits
     const a = el("a", { href: URL.createObjectURL(blob), download: name.replace(/[\\/:*?"<>|]/g, "_") + ".jsscan" });
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-    if (ui) ui.savedKey = key; // jumpstart-3d: saved, so Close needn't ask
-    app.toast(`Project saved (${ui.frames.length} picture${ui.frames.length === 1 ? "" : "s"}, ${ui.scans.length} scan${ui.scans.length === 1 ? "" : "s"}, ${(blob.size / 1048576).toFixed(1)} MB). Open it again with 📂 Open project.`);
+    mine.savedKey = key; // jumpstart-3d: saved, so Close needn't ask (this session's key; a closed session's is never read)
+    const nF = state.frames.length, nS = state.scans.length; // jumpstart-3d: rf2-scan: what the file holds
+    app.toast(`Project saved (${nF} picture${nF === 1 ? "" : "s"}, ${nS} scan${nS === 1 ? "" : "s"}, ${(blob.size / 1048576).toFixed(1)} MB). Open it again with 📂 Open project.`); // jumpstart-3d: rf2-scan
     return blob;
   }
   async function openProject(file) {
@@ -773,7 +782,7 @@ export function initScanStudio(app) {
         const last = ui.scans[ui.scans.length - 1];
         last.visible = s2.visible !== false; if (last.obj) last.obj.visible = last.visible;
       }
-      ui.savedKey = workKey(ui); // jumpstart-3d: just opened: nothing to lose yet
+      ui.savedKey = workKey(ui, prefs); // jumpstart-3d: just opened: nothing to lose yet
       return meta;
     });
     if (!r) return;
@@ -899,10 +908,13 @@ export function initScanStudio(app) {
       const body = { id: uid("b"), name: nextName(doc, sc.name), seq: nextSeq(doc), color: avgColor(m), hole: false, hidden: false, m: IDENTITY.slice(), node: { t: "mesh", asset: id, keepPos: true, mods: [] }, scan: { tris: m.I.length / 3 } };
       doc.bodies.push(body); ids.push(body.id);
     }, "Add scan");
-    close();
-    app.select(ids);
-    if (print && app.advanced && app.advanced.openPrintSim) setTimeout(() => app.advanced.openPrintSim(), 400);
-    else app.toast(`${sc.name} is in your design: move it, resize it, group it with shapes or holes.` + (openEdges(m.I) ? " (It still has holes: printing may need Make it printable.)" : ""));
+    // jumpstart-3d: rf2-scan: the other scans and pictures aren't in the design: when they aren't saved, the same
+    // Close prompt asks first (Save project / Close anyway / Keep working); the added scan alone closes at once
+    requestClose(sc, () => { // jumpstart-3d: rf2-scan
+      app.select(ids);
+      if (print && app.advanced && app.advanced.openPrintSim) setTimeout(() => app.advanced.openPrintSim(), 400);
+      else app.toast(`${sc.name} is in your design: move it, resize it, group it with shapes or holes.` + (openEdges(m.I) ? " (It still has holes: printing may need Make it printable.)" : ""));
+    });
     return ids[0];
   }
   function download(sc, kind) {
@@ -1001,7 +1013,7 @@ export function initScanStudio(app) {
   return {
     open, close,
     get isOpen() { return !!ui; },
-    _requestClose: () => requestClose(), _unsaved: () => unsavedWork(ui), // jumpstart-3d: for tests
+    _requestClose: () => requestClose(), _unsaved: () => unsavedWork(ui, prefs), // jumpstart-3d: for tests
     // for tests
     _ui: () => ui, _addScan: (sc) => addScan(sc), _addFrames: (list) => { ui.frames.push(...list); renderSide(); }, _build: () => buildFromFrames(), _quick: () => quickPrint(), _import: (files) => importFiles(files), _setLevel: (l) => { prefs.level = l; savePrefs(); renderBar(); renderSide(); },
     _merge: () => mergePicked(), _save: () => saveProject(), _open: (file) => openProject(file), _align: () => alignPicked(), _solid: (o) => doSolid(o), _addToDesign: (print) => addToDesign(cur(), print),

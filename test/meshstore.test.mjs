@@ -479,7 +479,7 @@ test("modified mesh build keys distinguish sampled id collisions across scenes a
   assert.equal(one.bodies[0]._key, equal.bodies[0]._key);
   assert(looseKey(one.bodies[0]._key).includes(sha(a)));
   const kernel = new KernelClient({});
-  const built = { vertices: new Float32Array(), normals: new Float32Array(), triangles: new Uint32Array(), lines: new Float32Array(), faceGroups: [], edgeGroups: [] };
+  const built = { vertices: new Float32Array(9), normals: new Float32Array(9), triangles: new Uint32Array([0, 1, 2]), lines: new Float32Array(), faceGroups: [[0, 3]], edgeGroups: [] }; // jumpstart-3d: a seed needs triangles now (the 3.0.8.62 port review: empty seeds are refused)
   kernel.seed([{ key: one.bodies[0]._key, mesh: built }]);
   for (const design of [two, equal]) {
     const { id, node, _key: key } = design.bodies[0];

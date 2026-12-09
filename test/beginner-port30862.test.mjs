@@ -158,3 +158,105 @@ test("B5: Multicolor is offered only where each part can keep its colour", async
   assert.match(beginner, /const canMulti = one && one\.node\.t === "group" && multiColorable\(one\.node, app\.scene\.views\.get\(one\.id\)\?\.data\)/, "the inspector asks multiColorable");
   assert.match(beginner, /if \(one && one\.node\.t === "group" && \(canMulti \|\| one\.node\.multi\)\)/, "and shows the box only then (or while it is ticked)");
 });
+
+// Sol review 2: with a toolbar menu open, Escape does exactly one thing. The window's key listeners run in the app's order (the
+// toolbar's from initBeginner, escapekey.js's, then the Ruler's once it is armed); app.js's onKey is modelled by its Escape lines
+// only (escapeLayer first, nothing from a field or while a dialog is open, else deselect).
+test("B6: Escape closes the open toolbar menu first, then puts the waiting Ruler down, and deselects last", async () => {
+  const { escapeIsElsewhere } = await load("beginner.js");
+  const { initEscapeKey } = await load("escapekey.js");
+  const beginner = src("beginner.js");
+  const toolbar = between(beginner, "  // ---------------------------------------------------------------- toolbar\n", "  function renderRibbon() {");
+  const ruler = between(beginner, "  function rulerTool() {", "  function placeRuler(e) {") + between(beginner, "  function stopPlacing() {", "  function removeRuler() {");
+  const listeners = []; // [handler, capture], in the order they were added
+  const window = {
+    addEventListener: (t, h, cap) => { if (t === "keydown") listeners.push([h, !!cap]); },
+    removeEventListener: (t, h, cap) => { const i = listeners.findIndex(([x, c]) => x === h && c === !!cap); if (i >= 0) listeners.splice(i, 1); },
+  };
+  const els = [];
+  let dispatch; // set below, once the app is wired
+  const doc = {
+    activeElement: null, body: null,
+    querySelectorAll: (sel) => sel.split(",").map((s) => s.trim()).flatMap((s) => els.filter((n) => n.isConnected && (s === "." + n.cls || s === "#" + n.id))),
+    querySelector: (sel) => (sel === '.bb-dd[aria-expanded="true"]' ? els.find((n) => n.cls === "bb-dd" && n.attrs["aria-expanded"] === "true") || null : doc.querySelectorAll(sel)[0] || null),
+    getElementById: (id) => els.find((n) => n.id === id) || null,
+  };
+  function make(cls, id) {
+    const n = { cls, id, hidden: false, isConnected: true, attrs: {}, kids: [], getClientRects: () => (n.hidden ? [] : [1]),
+      setAttribute(k, v) { n.attrs[k] = String(v); }, hasAttribute: (k) => k in n.attrs, focus() { doc.activeElement = n; },
+      classList: { contains: (c) => c === n.cls }, contains: (x) => x === n || n.kids.includes(x), closest: () => null,
+      querySelector: (s) => (s === 'header [aria-label="Close"]' ? n.kids[0] || null : null), querySelectorAll: () => n.kids,
+      dispatchEvent: (ev) => dispatch(ev, n) };
+    els.push(n);
+    return n;
+  }
+  class Ev {
+    constructor(type, o) { Object.assign(this, { type, defaultPrevented: false, stopped: false, stoppedNow: false }, o); }
+    preventDefault() { this.defaultPrevented = true; } stopPropagation() { this.stopped = true; } stopImmediatePropagation() { this.stopped = this.stoppedNow = true; }
+  }
+  const saved = { window: globalThis.window, document: globalThis.document, KeyboardEvent: globalThis.KeyboardEvent };
+  Object.assign(globalThis, { window, document: doc, KeyboardEvent: Ev });
+  try {
+    let selected = ["b1"];
+    const app = {};
+    const shownModal = () => doc.querySelectorAll(".modal-back").some((n) => !n.hidden);
+    const onKey = (e) => { if (app.escapeLayer(e)) return; if (e.target.tagName === "INPUT") return; if (shownModal()) return; if (e.key === "Escape") selected = []; };
+    dispatch = (e, target) => {
+      e.target = target;
+      const run = (cap) => { for (const [h, c] of [...listeners]) { if (c !== cap) continue; h(e); if (e.stoppedNow) return; } };
+      run(true); // window, capture
+      if (e.stopped) return;
+      onKey(e); // document, bubbling
+      if (e.stopped) return;
+      run(false); // window, bubbling
+    };
+    const body = make("body", "body"); doc.body = body; doc.activeElement = body;
+    const esc = () => { const e = new Ev("keydown", { key: "Escape" }); dispatch(e, doc.activeElement || body); return e; };
+
+    // the app's order: initBeginner (the toolbar), then initEscapeKey
+    const closeMenus = Function("addEventListener", "document", toolbar + "\nreturn closeMenus;")(window.addEventListener, doc);
+    app.escapeLayer = initEscapeKey(app);
+    const opener = make("bb-dd", "bb-dd-more"), menu = make("bb-menu", "bb-dd-more-menu");
+    const r = { placing: false, on: false }, vp = { canvas: { style: {} } };
+    const tools = Function("ruler", "vp", "app", "$", "window", "escapeIsElsewhere", "document", ruler + "\nreturn { rulerTool, stopPlacing };")(
+      r, vp, { toast() {} }, () => null, window, escapeIsElsewhere, doc);
+    tools.rulerTool(); // the Ruler waits for its spot
+    const openMenu = () => { menu.hidden = false; opener.setAttribute("aria-expanded", "true"); opener.focus(); };
+    openMenu();
+
+    esc();
+    assert.equal(menu.hidden, true, "1st Esc closes the menu");
+    assert.equal(opener.attrs["aria-expanded"], "false");
+    assert.deepEqual(selected, ["b1"], "1st Esc does not deselect the body");
+    assert.equal(r.placing, true, "1st Esc leaves the Ruler waiting");
+    esc();
+    assert.equal(r.placing, false, "2nd Esc puts the Ruler down");
+    assert.deepEqual(selected, ["b1"], "2nd Esc keeps the selection");
+    esc();
+    assert.deepEqual(selected, [], "3rd Esc deselects");
+
+    // a dialog over the open menu takes the Esc first; the menu waits for the next one
+    selected = ["b1"]; openMenu();
+    const dialog = make("modal-back", "dlg"), close = make("x", "dlg-x");
+    close.click = () => { dialog.hidden = true; };
+    dialog.kids.push(close);
+    esc();
+    assert.equal(dialog.hidden, true, "the dialog in front closes");
+    assert.equal(menu.hidden, false, "the menu behind it stays open");
+    assert.deepEqual(selected, ["b1"]);
+    esc();
+    assert.equal(menu.hidden, true, "the next Esc closes the menu");
+    assert.deepEqual(selected, ["b1"]);
+
+    // a field being typed in (tool search, Tab's size box) keeps its own Escape; the menu waits
+    openMenu();
+    const field = make("field", "ts-input"); field.tagName = "INPUT"; field.closest = () => field; field.focus();
+    esc();
+    assert.equal(menu.hidden, false, "Esc in a field is the field's");
+    field.hidden = true; opener.focus();
+    esc();
+    assert.equal(menu.hidden, true);
+    assert.deepEqual(selected, ["b1"]);
+    assert.equal(typeof closeMenus, "function");
+  } finally { Object.assign(globalThis, saved); }
+});

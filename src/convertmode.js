@@ -51,7 +51,8 @@ if (CONVERT) {
   try { // jumpstart-3d: private, empty storage (see above)
     for (const name of ["localStorage", "sessionStorage"]) { const mem = memoryStorage(); Object.defineProperty(window, name, { configurable: true, get: () => mem }); }
     Object.defineProperty(window, "indexedDB", { configurable: true, get: () => undefined });
-    isolated = window.indexedDB === undefined && !(window.localStorage instanceof Storage);
+    const S = typeof Storage === "function" ? Storage : null; // jumpstart-3d: Node 22 (CI) has no Storage global; every browser does
+    isolated = window.indexedDB === undefined && !(S && window.localStorage instanceof S);
   } catch (e) { isolated = false; }
   try { window.parent.postMessage({ js3d: "hello", version: VERSION }, "*"); } catch (e) {}
 }

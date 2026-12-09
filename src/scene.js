@@ -13,14 +13,17 @@ import { retainIndexedGeometry, releaseIndexedGeometry, indexedFace, translateMe
 import { syncMeshPreview, disposePreview, meshStretch } from "./meshpreview.js"; // jumpstart-3d: import preview
 
 // textured meshes are expensive to make: keep the last few
+// jumpstart-3d: an entry is used only for the very mesh it was made from. A key can get another mesh (a file's built shape, then the
+// engine's own build of the same recipe), and the key alone would keep showing (and exporting) the textured copy of the first one.
 const texCache = new Map();
 export function texturedMesh(key, mesh, textures) {
   const k = key + "|" + JSON.stringify(textures);
-  let out = texCache.get(k);
-  if (out) { texCache.delete(k); texCache.set(k, out); return out; }
+  const hit = texCache.get(k);
+  if (hit && hit.src === mesh) { texCache.delete(k); texCache.set(k, hit); return hit.out; } // jumpstart-3d: same source mesh only
+  let out;
   try { out = applyTextures(mesh, textures); }
   catch (e) { console.warn("texture failed", e); out = mesh; }
-  texCache.set(k, out);
+  texCache.delete(k); texCache.set(k, { src: mesh, out }); // jumpstart-3d
   while (texCache.size > 8) texCache.delete(texCache.keys().next().value);
   return out;
 }
@@ -91,6 +94,7 @@ class BodyView {
     this.edges = null;
     this.data = null;
     this.key = null;
+    this.src = null; // jumpstart-3d: the kernel result's mesh shown (data may be its textured copy)
   }
   setData(data, body, style) {
     if (this.mesh) {
@@ -399,9 +403,11 @@ export class SceneSync {
             if (!this.noted.has(b._key)) { this.noted.add(b._key); this.onNotes && this.onNotes(b, res.notes); }
           }
           const tsig = !res.mesh.indexed && textureSig(b); // jumpstart-3d: keep the full-detail view indexed
-          if (v.key !== b._key || v.tsig !== tsig) {
+          // jumpstart-3d: v.src: the result's own mesh. The same key can get another mesh (a file's built shape is forgotten when
+          // another design loads, and the engine builds that recipe for real), so the key alone would keep the first one on screen
+          if (v.key !== b._key || v.tsig !== tsig || v.src !== res.mesh) {
             v.setData(tsig ? texturedMesh(b._key, res.mesh, b.textures) : res.mesh, b, this.styleFor(b));
-            v.key = b._key; v.tsig = tsig; v.shownNode = JSON.parse(JSON.stringify(b.node));
+            v.key = b._key; v.tsig = tsig; v.src = res.mesh; v.shownNode = JSON.parse(JSON.stringify(b.node)); // jumpstart-3d: v.src
           }
         } else this.errors.set(b.id, res.error);
         v.standIn = false;
@@ -410,7 +416,7 @@ export class SceneSync {
         const pre = this.kernel.standIn && this.kernel.standIn(b._key);
         if (pre && v.key !== "pre:" + b._key) {
           v.setData(pre.mesh, b, this.styleFor(b));
-          v.key = "pre:" + b._key; v.tsig = null; v.shownNode = null;
+          v.key = "pre:" + b._key; v.tsig = null; v.src = null; v.shownNode = null; // jumpstart-3d: v.src
         }
         v.standIn = !!pre;
       }

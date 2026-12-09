@@ -55,6 +55,7 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 | `setcolor-multi.test.mjs` | Setting a colour on a multicolor kit turns Multicolor off (page API) |
 | `beginner-port30862.test.mjs` | Simple shapes and tool search with strip categories, Ruler Escape and inch marks |
 | `beamsend-race.test.mjs` | Send to Class Quest: the newest stream always wins |
+| `sceneseed.test.mjs` | The view redraws when a design is reloaded; a file's meshes and textured copies never outlive their own load |
 | `upstream3082.spec.mjs` | Both builds: parameter-bound angled extrusion, smart fillet, hexagon pipe, and Marble Run Maker from More through Send to design |
 | `mediasrc.spec.mjs` | Both builds: no project URL requests through load or direct use; embedded pictures still display |
 

@@ -79,7 +79,7 @@ export function initBeamSend(app) {
       const my = ++gen; // jumpstart-3d
       fmtRow.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b.dataset.fmt === f ? "true" : "false"));
       note.textContent = "Getting your file ready…";
-      ready = ""; if (sender.clear) sender.clear(); // jumpstart-3d: the other format's code goes at once, and Start waits for this one
+      ready = ""; if (sender.clear) sender.clear(); // jumpstart-3d: the other format's code and file go at once (a key in the password box meanwhile reloads nothing), and Start waits for this one
       let file = null;
       try { file = app.makeExportFile ? await app.makeExportFile(f) : null; } catch (e) { file = null; }
       if (!back || my !== gen) return; // jumpstart-3d: a newer click took over

@@ -269,3 +269,64 @@ test("two tabs: mastering different lessons for one student keeps both, and a ta
     if (saved) Object.defineProperty(globalThis, "addEventListener", saved); else delete globalThis.addEventListener;
   }
 });
+
+// jumpstart-3d: second review of the 3.0.8.62 port. Two tabs again, as above (two module instances, one storage), but the storage
+// can be made to fail for a while. (1) A tab whose save failed held its old copy and, once storage worked again, wrote it whole
+// over the other tab's newer lesson. Now every write starts from what is stored and adds only this tab's own unsaved changes.
+// (2) An Edit form left open in one tab brought back a profile the other tab had removed. Now a removal wins: the edit is refused
+// with a message.
+async function twoTabs() {
+  const m = new Map([[KEY, JSON.stringify({ profiles: [maria(), { id: "ap2", first: "Sam", last: "Chen", grade: 7 }], active: "apmaria1" })]]);
+  let failing = false;
+  const ls = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { if (failing) throw Object.assign(new Error("QuotaExceededError"), { name: "QuotaExceededError" }); m.set(k, String(v)); }, removeItem: (k) => m.delete(k) };
+  Object.defineProperty(globalThis, "localStorage", { value: ls, configurable: true, writable: true });
+  const tab = async (q) => {
+    const mod = await import("../src/academyprofile.js?" + q);
+    const toasts = [], captured = {};
+    const app = { toast: (msg, k) => toasts.push([msg, k || ""]), tutorials: { list: [] } };
+    const academy = mod.initAcademy(app, { docName: () => "Lopez, Maria, Thing", loadUI: async () => ({ initAcademyUI: (a, c) => { captured.core = c; return { open() {}, showQR() {}, showCheck() {} }; } }) });
+    await academy.load();
+    return { academy, core: captured.core, toasts };
+  };
+  const pass = (t, id, title) => t.academy.report({ tut: { id, title, item: title, mode: "beginner" }, steps: [], ok: true }, {});
+  const stored = () => JSON.parse(m.get(KEY));
+  return { tab, pass, stored, fail: (v) => { failing = v; } };
+}
+
+test("two tabs: a tab whose save failed does not write its old copy over the other tab's lesson later", async () => {
+  const t = await twoTabs();
+  const A = await t.tab("failA"), B = await t.tab("failB");
+  t.fail(true);
+  assert.equal(t.pass(A, "b-t-gem", "Gem trophy"), true, "A's pass still shows its QR code");
+  assert.match(A.toasts.at(-1)[0], /^Could not save your Academy profile/);
+  t.fail(false);
+  assert.equal(t.pass(B, "b-bookmark", "Bookmark"), true); // B saves its lesson
+  A.core.setActive("ap2"); // storage works again: A switches student
+  const mariaNow = t.stored().profiles.find((p) => p.id === "apmaria1");
+  assert.deepEqual(Object.keys(mariaNow.mastered).sort(), ["b-bookmark", "b-t-gem"], "B's lesson stays, and A's unsaved lesson is saved now too");
+  assert.equal(A.academy.profile().id, "ap2");
+  // A's next change after a success writes nothing old: B removes Sam, A switches back, Sam stays removed
+  assert.equal(B.core.removeProfile("ap2"), true);
+  A.core.setActive("apmaria1");
+  assert.deepEqual(t.stored().profiles.map((p) => p.id), ["apmaria1"]);
+});
+
+test("two tabs: saving a stale Edit form for a profile removed in the other tab is refused with a message", async () => {
+  const t = await twoTabs();
+  const A = await t.tab("editA"), B = await t.tab("editB");
+  const aSam = A.core.state().profiles.find((p) => p.id === "ap2"); // A's Edit form is open on Sam
+  assert.equal(B.core.removeProfile("ap2"), true);
+  assert.equal(A.core.updateProfile(aSam, { ...aSam, avatar: "🐼" }), null);
+  assert.deepEqual(t.stored().profiles.map((p) => p.id), ["apmaria1"], "Sam stays removed");
+  assert.match(A.toasts.at(-1)[0], /removed from this computer/);
+  assert.equal(A.toasts.at(-1)[1], "err");
+  assert.equal(A.core.state().profiles.some((p) => p.id === "ap2"), false, "A shows the removal now");
+  // an edit that failed to save, for a profile then removed elsewhere, is dropped too rather than brought back later
+  const aMaria = A.core.state().profiles.find((p) => p.id === "apmaria1");
+  t.fail(true);
+  assert.ok(A.core.updateProfile(aMaria, { ...aMaria, avatar: "🐙" }), "kept in this page");
+  t.fail(false);
+  assert.equal(B.core.removeProfile("apmaria1"), true);
+  assert.ok(A.core.addProfile({ id: "ap9", first: "Lee", last: "Park", grade: 6 }));
+  assert.deepEqual(t.stored().profiles.map((p) => p.id), ["ap9"], "Maria's removal wins over A's unsaved edit");
+});

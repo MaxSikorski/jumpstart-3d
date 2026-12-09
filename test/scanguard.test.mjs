@@ -7,6 +7,7 @@ import {
   angDiff, cleanAngle, cleanParams, voxelSize, cleanTriangles, cleanScan, cleanMesh, trimUndo, snapshotBytes,
   adoptStream, parseScanProject, DEFAULT_PARAMS, PROJECT_LIMITS, VOXEL_BUDGET,
   workKey, unsavedWork, // jumpstart-3d: rf-scan
+  projectState, leaveLoss, // jumpstart-3d: rf2-scan
 } from "../src/scanguard.js";
 
 const enc = new TextEncoder();
@@ -241,25 +242,93 @@ test(".jsscan: a scan with more points than this device opens is refused before 
   assert.throws(() => parseScanProject(m, { maxPoints: 49 }), /more than this device/);
 });
 
+const studio = () => ({ frames: [], scans: [], edits: 0, savedKey: null, params: { ...DEFAULT_PARAMS }, device: "webcam" }); // jumpstart-3d: rf2-scan
+const PREFS = { level: "basic", quality: "good", color: true };
 test("workKey / unsavedWork: nothing to lose, saved, or changed since the save (S1)", () => {
   const sc = { id: "a", mesh: { V: new Float32Array(9) }, P: null };
-  const ui = { frames: [], scans: [], edits: 0, savedKey: null };
-  assert.equal(unsavedWork(ui), false); // empty studio: close at once
+  const ui = studio(), prefs = { ...PREFS };
+  assert.equal(unsavedWork(ui, prefs), false); // empty studio: close at once
   ui.scans.push(sc);
-  assert.equal(unsavedWork(ui), true);
-  ui.savedKey = workKey(ui);
-  assert.equal(unsavedWork(ui), false); // just saved (or just opened)
+  assert.equal(unsavedWork(ui, prefs), true);
+  ui.savedKey = workKey(ui, prefs);
+  assert.equal(unsavedWork(ui, prefs), false); // just saved (or just opened)
   ui.edits++;
-  assert.equal(unsavedWork(ui), true); // a brush stroke or a repair
-  ui.savedKey = workKey(ui);
+  assert.equal(unsavedWork(ui, prefs), true); // a brush stroke or a repair
+  ui.savedKey = workKey(ui, prefs);
   sc.mesh = { V: new Float32Array(9) };
-  assert.equal(unsavedWork(ui), true); // a new surface
-  ui.savedKey = workKey(ui);
+  assert.equal(unsavedWork(ui, prefs), true); // a new surface
+  ui.savedKey = workKey(ui, prefs);
   ui.frames.push({ blob: 1 });
-  assert.equal(unsavedWork(ui), true); // a new picture
-  ui.savedKey = workKey(ui);
+  assert.equal(unsavedWork(ui, prefs), true); // a new picture
+  ui.savedKey = workKey(ui, prefs);
   ui.frames = [];
-  assert.equal(unsavedWork(ui), true); // the pictures saved were cleared since
+  assert.equal(unsavedWork(ui, prefs), true); // the pictures saved were cleared since
   ui.scans = [];
-  assert.equal(unsavedWork(ui), false); // nothing left to lose
+  assert.equal(unsavedWork(ui, prefs), false); // nothing left to lose
+});
+
+// jumpstart-3d: rf2-scan (Sol2 MEDIUM): the dirty check covers everything Save project writes, visibility included,
+// because both come from projectState
+test("unsavedWork: anything the project file holds counts, visibility and settings included (Sol2)", () => {
+  const sc = { id: "a", name: "Cup", source: "file", visible: true, unitNow: "mm", mesh: { V: new Float32Array(9), I: new Uint32Array([0, 1, 2]) } };
+  const changes = [
+    (ui) => { ui.scans[0].visible = false; }, // the Sol2 case: hide a scan after saving
+    (ui) => { ui.scans[0].name = "Mug"; },
+    (ui) => { ui.scans[0].unitNow = "cm"; },
+    (ui) => { ui.params.votes = 5; }, // changed in place, as the High panel does
+    (ui) => { ui.device = "photos"; },
+    (ui, prefs) => { prefs.level = "high"; },
+    (ui) => { ui.frames[0].ang = { az: 30, el: 10 }; },
+  ];
+  for (const change of changes) {
+    const ui = studio(), prefs = { ...PREFS };
+    ui.scans.push({ ...sc }); ui.frames.push({ W: 4, H: 3, ang: null, photo: true, name: "p", blob: {} });
+    ui.savedKey = workKey(ui, prefs);
+    assert.equal(unsavedWork(ui, prefs), false);
+    change(ui, prefs);
+    assert.equal(unsavedWork(ui, prefs), true, String(change));
+  }
+});
+
+test("projectState is what Save project writes: a file built from it opens with the same scans and settings (Sol2)", () => {
+  const ui = studio(), prefs = { level: "normal", quality: "fine", color: false };
+  ui.params.votes = 3; ui.device = "lidar";
+  const m = tri();
+  ui.scans.push({ name: "Cup", source: "file", visible: false, unitNow: "cm", mesh: m });
+  ui.scans.push({ name: "Cloud", source: null, visible: true, P: m.V, C: m.C, N: null });
+  ui.frames.push({ W: 4, H: 3, ang: { az: 12, el: 20 }, photo: true, name: "p1", blob: { jpeg: new Uint8Array([9, 8, 7]) } });
+  const state = projectState(ui, prefs);
+  assert.deepEqual(Object.keys(state), ["app", "v", "level", "quality", "color", "params", "device", "frames", "scans"]);
+  assert.deepEqual(Object.keys(state.frames[0]), ["W", "H", "ang", "photo", "name", "img"]);
+  assert.deepEqual(Object.keys(state.scans[0]), ["name", "source", "visible", "unitNow", "V", "I", "MC", "P", "C", "N"]);
+  const file = project((put, arr) => ({
+    ...state,
+    frames: state.frames.map((f) => ({ ...f, img: put(f.img.jpeg) })),
+    scans: state.scans.map((s) => ({ ...s, V: s.V && arr(s.V), I: s.I && arr(s.I), MC: s.MC && arr(s.MC), P: s.P && arr(s.P), C: s.C && arr(s.C), N: s.N && arr(s.N) })),
+  }));
+  const back = parseScanProject(file);
+  assert.equal(back.level, "normal"); assert.equal(back.quality, "fine"); assert.equal(back.color, false);
+  assert.equal(back.device, "lidar"); assert.equal(back.params.votes, 3);
+  assert.equal(back.scans[0].visible, false); assert.equal(back.scans[0].unitNow, "cm");
+  assert.deepEqual([...back.scans[0].mesh.I], [0, 1, 2]);
+  assert.deepEqual([...back.scans[1].P], [...m.V]);
+  assert.deepEqual(back.frames[0].ang, { az: 12, el: 20 }); assert.deepEqual([...back.frames[0].img], [9, 8, 7]);
+});
+
+// jumpstart-3d: rf2-scan (Sol2 HIGH): Add to my design and Quick print ask only when something besides the added scan
+// would be lost
+test("leaveLoss: what closing would throw away, leaving out the scan just added to the design (Sol2)", () => {
+  const ui = studio(), prefs = { ...PREFS };
+  const a = { name: "A", visible: true, mesh: tri() }, b = { name: "B", visible: true, mesh: tri() };
+  assert.equal(leaveLoss(ui, prefs), null); // empty
+  ui.scans.push(a);
+  assert.deepEqual(leaveLoss(ui, prefs), { scans: 1, frames: 0 }); // Close: the one scan would go
+  assert.equal(leaveLoss(ui, prefs, a), null); // Add to my design with only that scan: no prompt
+  ui.scans.push(b);
+  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 1, frames: 0 }); // the other scan would go
+  ui.scans.pop(); ui.frames.push({ W: 1, H: 1, blob: {} });
+  assert.deepEqual(leaveLoss(ui, prefs, a), { scans: 0, frames: 1 }); // the photos would go
+  ui.scans.push(b); ui.savedKey = workKey(ui, prefs);
+  assert.equal(leaveLoss(ui, prefs, a), null); // all saved: nothing lost
+  assert.equal(leaveLoss(ui, prefs), null);
 });

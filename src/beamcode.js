@@ -1014,7 +1014,7 @@ class BeamSendElement extends HTMLBase {
     ['dragover', 'dragenter'].forEach(t => $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.add('over'); }));
     ['dragleave', 'drop'].forEach(t => $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
     $('drop').addEventListener('drop', e => !this.hasAttribute('no-picker') && e.dataTransfer.files[0] && this.load(e.dataTransfer.files[0]));
-    let pt; const reload = () => { if (this._file) { this.clear(); $('fsub').textContent = 'Preparing…'; } clearTimeout(pt); pt = setTimeout(() => this._file && this.load(this._file).catch(() => { }), 450); }; // jumpstart-3d: the old code goes at once (a password just typed must not leave the unprotected code to start); load shows its own error
+    let pt; const reload = () => { if (this._file) { this._off(); $('fsub').textContent = 'Preparing…'; } clearTimeout(pt); pt = setTimeout(() => this._file && this.load(this._file).catch(() => { }), 450); }; // jumpstart-3d: the old code goes at once (a password just typed must not leave the unprotected code to start); load shows its own error
     $('pw').oninput = reload; $('student').oninput = reload; $('assignment').oninput = reload;
     this._applyAttrs();
     $('density').onchange = () => this.sender.set({ density: $('density').value });
@@ -1051,10 +1051,13 @@ class BeamSendElement extends HTMLBase {
   connectedCallback() { this._applyAttrs(); this._ro.observe(this.$('stage')); document.addEventListener('fullscreenchange', this._fs); }
   disconnectedCallback() { this._ro.disconnect(); document.removeEventListener('fullscreenchange', this._fs); this.sender.pause(); }
   attributeChangedCallback(n, o, v) { if (!this.sender) return; if (n === 'simple') { this.$('more').open = !this.hasAttribute('simple'); this._size(true); return; } if (n === 'student' || n === 'assignment' || n === 'accept') { this._applyAttrs(); if (n !== 'accept' && this._file) this.load(this._file); return; } if (v == null) return; const val = n === 'density' ? densName(v) : +v; this.sender.set({ [n]: val }); const el = this.$(n); if (el) el.value = String(val); if (n === 'fps') this.$('fpsv').textContent = v; }
-  // jumpstart-3d: drop the code on screen and turn Start off until the next load is ready (the host calls it when it changes the file)
-  clear() { this.sender.clear(); ['start', 'full', 'rec', 'go'].forEach(id => this.$(id).disabled = true); }
+  // jumpstart-3d: the host is changing the file (another format is being made): the code on screen goes, Start is off, and the old
+  // file is dropped too, so a key in the password box meanwhile has nothing to reload (it reloaded the old format and turned Start
+  // on). The host's next load() brings the new file and reads the password as it is then. One generation: the Sender's.
+  clear() { this._file = null; this._off(); }
+  _off() { this.sender.clear(); ['start', 'full', 'rec', 'go'].forEach(id => this.$(id).disabled = true); } // jumpstart-3d: code gone, Start off
   async load(input, opts = {}) {
-    this.clear(); // jumpstart-3d: Start is off while the file is prepared
+    this._off(); // jumpstart-3d: Start is off while the file is prepared
     this._file = input; const nm = opts.name || input.name || 'file'; this.$('fname').textContent = nm; this.$('fval').textContent = nm; this.$('fsub').textContent = 'Preparing…';
     if (opts.password != null) this.$('pw').value = opts.password;
     if (opts.details) { if (opts.details.student != null) this.$('student').value = opts.details.student; if (opts.details.assignment != null) this.$('assignment').value = opts.details.assignment; }

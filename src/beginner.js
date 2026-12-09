@@ -243,7 +243,18 @@ export function initBeginner(app) {
   // ---------------------------------------------------------------- toolbar
   function closeMenus() { document.querySelectorAll(".bb-menu").forEach((m) => { m.hidden = true; }); document.querySelectorAll(".bb-dd").forEach((t) => t.setAttribute("aria-expanded", "false")); }
   addEventListener("pointerdown", (e) => { if (!e.target.closest(".bb-menu, .bb-dd")) closeMenus(); }, true);
-  addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
+  // jumpstart-3d: an open toolbar menu takes Escape and nothing else happens: it closes (the focus goes back to its button), and the key goes no further,
+  // so it neither deselects nor puts a waiting Ruler down (the Ruler's own Esc listener is added later, when it is armed, so this runs first).
+  // A dialog in front (escapekey.js closes it), or a field being typed in (tool search, Tab's size box), keeps the Escape; the menu waits for the next one
+  addEventListener("keydown", (e) => {
+    const shown = (n) => !n.hidden && n.getClientRects().length > 0;
+    if (e.key !== "Escape" || ![...document.querySelectorAll(".bb-menu")].some(shown) || [...document.querySelectorAll(".modal-back")].some(shown)) return;
+    if (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const opener = document.querySelector('.bb-dd[aria-expanded="true"]');
+    closeMenus();
+    if (opener) opener.focus();
+  }, true);
   function renderRibbon() {
     ribbon.innerHTML = "";
     const bar = el("div", { class: "bbar" });

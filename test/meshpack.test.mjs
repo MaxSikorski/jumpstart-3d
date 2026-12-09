@@ -94,8 +94,32 @@ test("all the meshes of one request share one budget", async (t) => {
   await meshpack.unpackMesh(bomb(1 << 20), budget);
   await meshpack.unpackMesh(bomb(1 << 20), budget);
   await assert.rejects(meshpack.unpackMesh(bomb(1 << 20), budget), /too big/, "the third mesh is over the request's total");
-  assert.ok(budget.left > 0 && budget.left < 1 << 20);
+  assert.ok(budget.left <= 0, "what the refused mesh expanded is charged too, so the budget is spent"); // jumpstart-3d: rf2-seed
   // plain (not gzipped) meshes count too
   await assert.rejects(meshpack.unpackMesh(packJson({ pad: "y".repeat(2 << 20) }), { left: 1 << 20 }), /too big/);
   assert.equal(meshpack.unpackBudget("nope").left, LIMITS.open, "an unknown kind gets the Open cap");
+});
+
+// jumpstart-3d: second review (rf2-seed). A refused mesh was expanded up to its cap but charged nothing, so a file with many over-limit
+// meshes could expand the per-mesh cap again for each one. Every byte expanded is charged, kept or refused, and once the request's
+// budget is spent nothing more is unpacked.
+test("refused over-limit meshes use up the request's budget", async (t) => {
+  const { LIMITS } = meshpack;
+  const saved = { ...LIMITS };
+  t.after(() => Object.assign(LIMITS, saved));
+  LIMITS.mesh = 1 << 20; // 1 MiB a mesh
+  const budget = { left: 3 << 20 }; // 3 MiB for the whole request
+  let expanded = 0;
+  for (let i = 0; i < 6; i++) {
+    const before = budget.left;
+    await assert.rejects(meshpack.unpackMesh(bomb(20 << 20), budget), /too big/);
+    expanded += Math.max(0, before - budget.left);
+  }
+  assert.ok(expanded <= (3 << 20) + (1 << 20), "six refused bombs expand at most the request's budget (plus one chunk), not 6 MiB: " + expanded);
+  assert.ok(budget.left <= 0, "the budget is spent");
+  await assert.rejects(meshpack.unpackMesh(bomb(10), budget), /too big/, "once spent, even a small mesh is not unpacked");
+  // a plain (not gzipped) mesh just over the cap is decoded, refused, and charged too (a far bigger one is refused by its length first)
+  const plain = { left: 3 << 20 };
+  await assert.rejects(meshpack.unpackMesh(packJson({ pad: "y".repeat((1 << 20) + 1000) }), plain), /too big/);
+  assert.ok(plain.left < 2 << 20, "the plain mesh's bytes were charged");
 });

@@ -21,14 +21,16 @@ import { openBodyDrawing } from "./bodydrawing.js"; // jumpstart-3d: body drawin
 
 const LS_PREF = "workplane.pref.v1";
 
-// jumpstart-3d: built meshes from a project file belong to the design that file opened. They are matched by recipe, so if they
-// stayed, a later design with the same recipe (opened, made new, loaded by the agent or a link) would show, export and pack the
-// first file's shape. Every load of another design forgets them before anything is drawn: this wraps store.load once, so it runs
-// ahead of the scene's own load listener. seedFor() is the only way meshes are seeded (Open and convert mode).
-let seeds = { kernel: null, docId: null };
+// jumpstart-3d: built meshes from a project file belong to the one load of the design that file opened. They are matched by recipe,
+// so if they stayed, a later design with the same recipe (opened, made new, loaded by the agent or a link, even under the same id,
+// as JS3D.load(json, { keepId }) allows) would show, export and pack the first file's shape. seedFor() arms them for the next load,
+// which must be that design; every later load forgets them before anything is drawn: this wraps store.load once, so it runs ahead
+// of the scene's own load listener. seedFor() is the only way meshes are seeded (Open and convert mode).
+let seeds = { kernel: null, next: null }; // jumpstart-3d: next: the id of the one load the seeds are for, until that load runs
 const storeLoad = store.load;
 store.load = function (doc) {
-  if (seeds.kernel && seeds.docId !== (doc && doc.id)) { const k = seeds.kernel; seeds = { kernel: null, docId: null }; if (k.unseed) k.unseed(); }
+  if (seeds.kernel && seeds.next != null && seeds.next === (doc && doc.id)) seeds.next = null; // jumpstart-3d: the load they came with
+  else if (seeds.kernel) { const k = seeds.kernel; seeds = { kernel: null, next: null }; if (k.unseed) k.unseed(); } // jumpstart-3d: any other
   return storeLoad.apply(this, arguments);
 };
 async function unpackBuilt(j, kind) { // jumpstart-3d: a file's built meshes, unpacked within one budget for the whole file (meshpack.js LIMITS)
@@ -41,10 +43,10 @@ async function unpackBuilt(j, kind) { // jumpstart-3d: a file's built meshes, un
 function seedFor(kernel, docId, list) { // jumpstart-3d: only this design's meshes, called right before the design is loaded
   if (!kernel || !kernel.seed) return;
   if (kernel.unseed) kernel.unseed();
-  seeds = { kernel: null, docId: null };
+  seeds = { kernel: null, next: null };
   if (!list.length) return;
   kernel.seed(list);
-  seeds = { kernel, docId };
+  seeds = { kernel, next: docId }; // jumpstart-3d: armed for the load of docId that follows at once
 }
 
 const ls = {
@@ -969,9 +971,12 @@ export function initProjects(app) {
     await new Promise((r) => setTimeout(r, 300));
     // jumpstart-3d: a body is done only when the view shows its own finished shape (or the engine's error for it). Shape data alone is
     // not enough: a very slow body shows an earlier step of itself (a stand-in) while it builds, and an edited body its old shape.
+    // jumpstart-3d: and the shape shown must be that result's own mesh (v.src, scene.js) with triangles in it: a body built to nothing
+    // has nothing to print, so it is named as failed instead of leaving it out of the file (a remesh that fails keeps the view's mesh)
     const stateOf = (b) => {
       const v = app.scene.views.get(b.id), r = b._key && app.kernel.get ? app.kernel.get(b._key) : null;
-      if (r && r.ok && v && v.data && !v.pending && v.key === b._key) return "ok";
+      const shown = r && r.ok && r.mesh && v && v.data && !v.pending && v.key === b._key && v.src === r.mesh; // jumpstart-3d: v.src
+      if (shown) return r.mesh.triangles && r.mesh.triangles.length ? "ok" : "error"; // jumpstart-3d: triangles
       if (app.scene.errors.has(b.id) && !(r && r.ok)) return "error";
       return "pending";
     };

@@ -237,16 +237,37 @@ export function parseScanProject(buf, opts = {}) {
   };
 }
 
-// jumpstart-3d: what Scan Studio would lose on closing. workKey(ui) is the work as it stands: an edit counter (every
-// undo step, undo and redo bumps it), each picture and each scan, and each scan's surface or points. unsavedWork(ui) is
-// true when there are scans or pictures and they aren't the ones last saved or opened (ui.savedKey).
-export function workKey(ui) {
-  const key = [ui.edits || 0, ui.frames.length, ...ui.frames];
-  for (const sc of ui.scans) key.push(sc, sc.mesh || null, sc.P || null);
-  return key;
+// jumpstart-3d: what Scan Studio would lose on closing. projectState(ui, prefs) is everything Save project writes, laid out
+// as the .jsscan header (pictures as their blobs, numbers as their arrays); saveProject builds the file from it, and
+// workKey(ui, prefs) is its leaves plus an edit counter (every undo step, undo and redo bumps it, for edits made inside
+// the same arrays). One source, so whatever the file holds (visibility, names, units, settings) also counts as a change.
+// unsavedWork(ui, prefs) is true when there are scans or pictures and they aren't as last saved or opened (ui.savedKey).
+export function projectState(ui, prefs) {
+  return {
+    app: "jumpstart-scanstudio", v: 1, level: prefs.level, quality: prefs.quality, color: prefs.color, params: { ...ui.params }, device: ui.device,
+    frames: ui.frames.map((fr) => ({ W: fr.W, H: fr.H, ang: fr.ang || null, photo: !!fr.photo, name: fr.name || null, img: fr.blob })),
+    scans: ui.scans.map((sc) => ({ name: sc.name, source: sc.source || null, visible: sc.visible, unitNow: sc.unitNow || null,
+      V: (sc.mesh && sc.mesh.V) || null, I: (sc.mesh && sc.mesh.I) || null, MC: (sc.mesh && sc.mesh.C) || null, P: sc.P || null, C: sc.C || null, N: sc.N || null })),
+  };
 }
-export function unsavedWork(ui) {
+function leaves(v, out) {
+  if (Array.isArray(v)) { out.push(v.length); for (const x of v) leaves(x, out); }
+  else if (v && Object.getPrototypeOf(v) === Object.prototype) for (const k of Object.keys(v)) { out.push(k); leaves(v[k], out); }
+  else out.push(v); // numbers, strings, and arrays or blobs by identity
+  return out;
+}
+export function workKey(ui, prefs, state = projectState(ui, prefs)) {
+  return leaves(state, [ui.edits || 0]);
+}
+export function unsavedWork(ui, prefs) {
   if (!ui || (!ui.frames.length && !ui.scans.length)) return false;
-  const now = workKey(ui), was = ui.savedKey;
-  return !Array.isArray(was) || was.length !== now.length || now.some((v, i) => v !== was[i]);
+  const now = workKey(ui, prefs), was = ui.savedKey;
+  return !Array.isArray(was) || was.length !== now.length || now.some((v, i) => !Object.is(v, was[i]));
+}
+// jumpstart-3d: what closing now would throw away, leaving out `keep` (the scan Add to my design just put in the design):
+// null when nothing would be lost, else how many scans and pictures
+export function leaveLoss(ui, prefs, keep = null) {
+  if (!unsavedWork(ui, prefs)) return null;
+  const scans = ui.scans.filter((sc) => sc !== keep).length, frames = ui.frames.length;
+  return scans || frames ? { scans, frames } : null;
 }

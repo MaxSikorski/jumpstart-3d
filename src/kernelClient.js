@@ -12,6 +12,7 @@ function meshOk(m) {
   if (!m || !(m.vertices instanceof Float32Array) || !(m.normals instanceof Float32Array) || !(m.triangles instanceof Uint32Array) || !(m.lines instanceof Float32Array)) return false;
   const nv = m.vertices.length / 3;
   if (!Number.isInteger(nv) || m.normals.length !== m.vertices.length || m.triangles.length % 3 || m.lines.length % 3) return false;
+  if (!m.triangles.length) return false; // jumpstart-3d: a shape with no triangles is no shape: that body is built from its recipe
   for (let i = 0; i < m.triangles.length; i++) if (m.triangles[i] >= nv) return false;
   if (!pairsIn(m.faceGroups, m.triangles.length) || !pairsIn(m.edgeGroups, m.lines.length / 3)) return false; // jumpstart-3d: split so faceKids can be checked against faceGroups
   // jumpstart-3d: a multicolour group's part of each face (the JumpStart original 3.0.8.5) must be the kernel's Int16Array, one per

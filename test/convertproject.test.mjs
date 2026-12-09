@@ -57,14 +57,18 @@ function dom(t) {
   t.mock.method(globalThis, "setTimeout", (fn, delay) => { const h = timeout(fn, delay); h.unref && h.unref(); return h; });
 }
 
-// The scene as convertProject sees it. state: body id -> "ok" (built), "error", "standin" (a very slow body showing an earlier
-// step of itself while it builds) or "pending"
+// jumpstart-3d: rf2-seed. each built body's one result mesh, shared by the kernel's result and the view that shows it (v.src);
+// "empty" is a body built with no triangles
+const empty = () => ({ ...tri(), vertices: new Float32Array(0), normals: new Float32Array(0), triangles: new Uint32Array(0), lines: new Float32Array(0), faceGroups: [], edgeGroups: [] });
+const meshOf = (state, id) => { state.meshes ??= new Map(); if (!state.meshes.has(id)) state.meshes.set(id, state.get(id) === "empty" ? empty() : tri()); return state.meshes.get(id); };
+// The scene as convertProject sees it. state: body id -> "ok" (built), "empty" (built, no triangles), "error", "standin" (a very
+// slow body showing an earlier step of itself while it builds) or "pending"
 function fakeScene(state) {
   const view = (id) => {
     const b = store.doc.bodies.find((x) => x.id === id), st = state.get(id) || "ok";
     if (!b) return undefined;
     const group = { matrix: { elements: I.slice() } };
-    if (st === "ok") return { data: tri(), key: b._key, pending: false, group };
+    if (st === "ok" || st === "empty") { const m = meshOf(state, id); return { data: m, src: m, key: b._key, pending: false, group }; } // jumpstart-3d: rf2-seed
     if (st === "standin") return { data: tri(), key: "pre:" + b._key, pending: true, standIn: true, group };
     return { data: null, key: undefined, pending: st === "pending", group };
   };
@@ -78,7 +82,7 @@ function fakeScene(state) {
 function fakeKernel(state) {
   return {
     queue: new Map(), inflight: null, disk: true, seeded: [], unseeds: 0,
-    get: (key) => { const st = state.get(String(key).slice(2)) || "ok"; return st === "ok" ? { ok: true } : st === "error" ? { ok: false, error: "boom" } : undefined; },
+    get: (key) => { const id = String(key).slice(2), st = state.get(id) || "ok"; return st === "ok" || st === "empty" ? { ok: true, mesh: meshOf(state, id) } : st === "error" ? { ok: false, error: "boom" } : undefined; }, // jumpstart-3d: rf2-seed
     seed(list) { this.seeded.push(...list); }, unseed() { this.unseeds++; this.seeded = []; },
   };
 }
@@ -131,8 +135,8 @@ test("convert: every body built gives the files", async (t) => {
 });
 
 test("convert: one request's built meshes are unpacked within one budget", async (t) => {
-  const kernel = fakeKernel(new Map());
-  const { app } = start(t, { kernel });
+  const state = new Map(), kernel = fakeKernel(state); // jumpstart-3d: rf2-seed. one state, so the kernel's result is the mesh the view shows
+  const { app } = start(t, { state, kernel });
   const saved = { ...LIMITS };
   t.after(() => Object.assign(LIMITS, saved));
   // each mesh is about 1 KB of JSON; the request may unpack 1.5 KB in all
@@ -157,9 +161,6 @@ test("Open: a file's built meshes are forgotten when another design loads", asyn
   await open("first.json", projectText([box("a", "Cube")], [{ key: KEY, ms: 60000, data: await packMesh(tri()) }]));
   assert.equal(store.doc.name, "Test");
   assert.equal(k.seeded.size, 1, "the opened file's own body uses its built mesh");
-  const first = store.doc;
-  store.load({ ...first }); // the same design loaded again (a restore, say) keeps them
-  assert.equal(k.seeded.size, 1);
   store.load(newDoc("Another", "beginner")); // any other design
   assert.equal(k.seeded.size, 0, "a design with the same recipe now builds it, instead of taking the first file's shape");
   // and a mesh already drawn from the file is gone too
@@ -185,4 +186,44 @@ test("Open: all of a file's built meshes share one budget", async (t) => {
   document.getElementById("file-import").onchange({ target: { files: [{ name: "two.json", text: projectText([box("a", "A"), box("b", "B")], [{ key: "box:a", ms: 60000, data: one }, { key: "box:b", ms: 60000, data: one }]) }], value: "" } });
   await read;
   assert.equal(kernel.seeded.length, 1, "the second mesh is over the Open budget");
+});
+
+// jumpstart-3d: second review (rf2-seed).
+test("convert: a body built with no triangles is named as failed, and nothing is exported", async (t) => {
+  const { app, state } = start(t);
+  state.set("a", "ok"); state.set("z", "empty");
+  const r = await app.convertProject(projectText([box("a", "Base"), box("z", "Flat lid")]), ["stl", "3mf"]);
+  assert.deepEqual(r.errors, ["Flat lid"], "a body with nothing to print is not counted as built");
+  assert.deepEqual(r.files, [], "no file with the lid missing");
+});
+
+test("convert: a body whose view shows another mesh than its result is not done", async (t) => {
+  const { app, state } = start(t);
+  fastClock(t);
+  state.set("a", "ok"); state.set("s", "ok");
+  const scene = app.scene, get = scene.views.get;
+  // the view of "s" has the right key but still shows an older mesh (a file's shape, before the engine's own build of that recipe)
+  scene.views.get = (id) => { const v = get(id); return id === "s" && v ? { ...v, data: tri(), src: tri() } : v; };
+  const r = await app.convertProject(projectText([box("a", "Base"), box("s", "Stale")]), ["stl"]);
+  assert.deepEqual(r.pending, ["Stale"]);
+  assert.deepEqual(r.files, []);
+});
+
+test("Open: a file's built meshes are for its own load only; loading the same id again (keepId) forgets them", async (t) => {
+  const k = new KernelClient({}); k.ready = true; k.worker = { postMessage() {} }; k.disk = false;
+  start(t, { kernel: k });
+  t.after(() => { clearTimeout(k.watchdog); clearTimeout(k.noteTimer); });
+  let done;
+  const read = new Promise((r) => { done = r; });
+  t.mock.property(globalThis, "FileReader", class { readAsText(f) { this.result = f.text; setTimeout(async () => { await this.onload(); done(); }, 0); } });
+  const KEY = "box:20,20,20";
+  document.getElementById("file-import").onchange({ target: { files: [{ name: "a.json", text: projectText([box("a", "Cube")], [{ key: KEY, ms: 60000, data: await packMesh(tri()) }]) }], value: "" } });
+  await read;
+  assert.equal(k.seeded.size, 1, "the load the file came with uses its built mesh");
+  k.request([{ id: "a", key: KEY, node: { t: "prim" } }]);
+  assert.equal(k.get(KEY).fromFile, true);
+  // JS3D.load(json, { keepId: true }) with this design's id: any JSON can claim it
+  store.load({ ...store.doc, name: "Other" });
+  assert.equal(k.seeded.size, 0, "a later load, even under the same id, builds its bodies from their recipes");
+  assert.equal(k.get(KEY), undefined, "and the body drawn from the file is gone");
 });

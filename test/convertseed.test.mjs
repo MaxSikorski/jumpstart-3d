@@ -88,3 +88,18 @@ test("an engine that could not start says why, until it is ready", () => {
   assert.equal(k.failed, null);
   done(k);
 });
+
+// jumpstart-3d: second review (rf2-seed). A file's mesh with no triangles was taken as the body's shape: the body then showed nothing
+// and convert mode counted it as built, so the print came out without it. Such a seed is refused and the body is built from its recipe.
+test("a file's mesh with no triangles is refused, and that body is built", () => {
+  const k = client(), res = [];
+  k.onResults = (r) => res.push(...r);
+  k.disk = false;
+  const empty = mesh({ vertices: new Float32Array(0), normals: new Float32Array(0), triangles: new Uint32Array(0), lines: new Float32Array(0), faceGroups: [], edgeGroups: [] });
+  k.seed([{ key: KEY, mesh: empty, ms: 60000 }]);
+  assert.equal(k.seeded.size, 0, "not seeded");
+  k.request([{ id: "a", key: KEY, node: { t: "prim" } }]);
+  assert.equal(res.filter((r) => r.fromFile).length, 0);
+  assert.ok(k.inflight && k.inflight.some((b) => b.key === KEY), "built by the engine");
+  done(k);
+});

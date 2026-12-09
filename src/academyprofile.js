@@ -81,29 +81,38 @@ export const newProfileId = () => "ap" + Math.random().toString(36).slice(2, 9);
 
 // deps: docName() gives the open design's name (app.js passes store.doc.name); loadUI() imports the window (academy.js).
 export function initAcademy(app, { docName = () => "", loadUI = () => import("./academy.js") } = {}) { // jumpstart-3d: split from the window
-  let S = { profiles: [], active: null };
-  try { const t = localStorage.getItem(KEY); if (t) S = cleanState(JSON.parse(t)); } catch (e) {} // jumpstart-3d: checked, not trusted
-  // jumpstart-3d: a failed write (storage full or turned off) is said, not swallowed: the profile is only in this page until then
-  let unsaved = false; // jumpstart-3d: the last write failed: this page holds changes the store lacks, so it is not re-read over them
-  const persist = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(S)); unsaved = false; return true; }
-    catch (e) { unsaved = true; app.toast("Could not save your Academy profile on this computer (its storage is full or turned off). Use ⬇️ Download to keep a copy.", "err"); return false; }
+  // jumpstart-3d: two tabs open on one computer share the store, so the store is the one source of truth. A change is a small
+  // function (add this profile, record this lesson, ...) run on what is stored at that moment, never a whole copy written back:
+  // another tab's saves, additions and removals since this tab loaded all stay. If the write fails (storage full or turned off)
+  // the change waits in `pending` and is run again, in order, on the stored state before every later write and when another tab
+  // saves, so it is neither lost nor allowed to bring back an old copy. Each tab keeps its own active student (`active`).
+  const empty = () => ({ profiles: [], active: null });
+  const read = () => { try { return localStorage.getItem(KEY); } catch (e) { return undefined; } }; // undefined: could not read
+  const parse = (t) => { try { return t ? cleanState(JSON.parse(t)) : empty(); } catch (e) { return empty(); } }; // checked, not trusted
+  let base = read() ?? null; // the store's text as last read or written
+  let active = parse(base).active, pending = [];
+  const rebuild = () => { // the stored state with this tab's unsaved changes on top (fresh objects each time)
+    const L = parse(base);
+    for (const op of pending) op(L);
+    L.active = L.profiles.some((p) => p.id === active) ? active : null;
+    return L;
   };
-  // jumpstart-3d: two tabs open on one computer share the store. Every change starts from what is stored now (another tab may
-  // have saved since this one loaded), so a save never writes an old copy over the other tab's work: the stored profiles win
-  // (one removed or added there stays so), each keeps the mastered tutorials of both copies, and this tab keeps its own student.
-  const latest = (text) => {
-    if (unsaved) return;
-    let raw;
-    try { raw = text !== undefined ? text : localStorage.getItem(KEY); } catch (e) { return; }
-    if (!raw) return;
-    let L; try { L = cleanState(JSON.parse(raw)); } catch (e) { return; }
-    const mine = new Map(S.profiles.map((p) => [p.id, p]));
-    for (const p of L.profiles) { const q = mine.get(p.id); if (q && samePerson(p, q)) p.mastered = mergeMastered(p.mastered, q.mastered); }
-    S = { profiles: L.profiles, active: L.profiles.some((p) => p.id === S.active) ? S.active : null };
+  let S = rebuild();
+  const fresh = (t = read()) => { if (t !== undefined) base = t; S = rebuild(); active = S.active; return S; };
+  // run op(state) on the latest state and save it; op returns false to change nothing (then nothing is written)
+  const change = (op) => {
+    fresh();
+    const next = rebuild();
+    if (op(next) === false) return false;
+    next.active = next.profiles.some((p) => p.id === next.active) ? next.active : null;
+    S = next; active = next.active;
+    const text = JSON.stringify(next);
+    try { localStorage.setItem(KEY, text); base = text; pending = []; }
+    catch (e) { pending.push(op); app.toast("Could not save your Academy profile on this computer (its storage is full or turned off). Use ⬇️ Download to keep a copy.", "err"); }
+    return true;
   };
   // jumpstart-3d: another tab saved: show it here at once (the window reads core.state() each time it draws)
-  if (typeof addEventListener === "function") addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) latest(e.key === null ? undefined : e.newValue || ""); });
+  if (typeof addEventListener === "function") addEventListener("storage", (e) => { if (e.key === KEY) fresh(e.newValue); else if (e.key === null) fresh(); });
   const fits = (next) => next.profiles.length <= MAX_PROFILES && JSON.stringify(next).length <= MAX_BYTES; // jumpstart-3d
   const full = () => app.toast(`This computer already keeps as many Academy profiles as it can (${MAX_PROFILES} profiles or ${MAX_BYTES / 1024} KB). Remove one you no longer need first.`, "err"); // jumpstart-3d
   const profile = () => S.profiles.find((p) => p.id === S.active) || null;
@@ -123,69 +132,79 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
   // ------------------------------------------------------------------ changing the profiles (the window calls these)
-  const setActive = (id) => { latest(); S.active = id; persist(); }; // jumpstart-3d: latest()
+  // jumpstart-3d: each is one change() (see above), so it also works when run again on a newer stored state
+  const byId = (s, id) => s.profiles.find((q) => q.id === id) || null;
+  const setActive = (id) => { change((s) => { s.active = id; }); };
+  // a profile into the state: a new id is added (within the caps), the same student's copy is merged (nothing mastered lost);
+  // gives "added", "merged", or null (the caps, or the id now belongs to someone else)
+  const put = (s, prof) => {
+    const old = byId(s, prof.id);
+    if (old && !samePerson(old, prof)) return null;
+    if (old) old.mastered = mergeMastered(old.mastered, prof.mastered); else s.profiles.push(cleanProfile(prof)); // a copy
+    s.active = prof.id;
+    return fits(s) ? (old ? "merged" : "added") : null;
+  };
+  const freeId = (p) => { while (byId(S, p.id)) p.id = newProfileId(); }; // S: fresh() was just run
   function addProfile(d) { // jumpstart-3d: a new profile, within the caps; gives the kept profile, or null (and a toast)
     const p = cleanProfile(d);
     if (!p) { app.toast("Type your first and last name.", "err"); return null; }
-    latest(); // jumpstart-3d: two tabs
-    while (S.profiles.some((q) => q.id === p.id)) p.id = newProfileId();
-    const next = { profiles: [...S.profiles, p], active: p.id };
-    if (!fits(next)) { full(); return null; }
-    S = next; persist();
-    return p;
+    fresh(); freeId(p);
+    if (!change((s) => (put(s, p) === "added" ? undefined : false))) { full(); return null; }
+    return byId(S, p.id);
   }
   function updateProfile(p0, d) { // jumpstart-3d: an edit keeps the id and the mastered tutorials, and is checked like the rest
-    latest(); // jumpstart-3d: two tabs: edit the stored copy (it has the other tab's mastered tutorials); one removed there is added back
-    let p = S.profiles.find((q) => q.id === p0.id);
-    const c = cleanProfile({ ...(p || p0), ...d, id: p0.id, mastered: p ? p.mastered : p0.mastered });
-    if (!c) { app.toast("Type your first and last name.", "err"); return null; }
-    if (p) Object.assign(p, c); else { if (!fits({ profiles: [...S.profiles, c], active: c.id })) { full(); return null; } p = c; S.profiles.push(p); }
-    S.active = p.id; persist();
-    return p;
+    let gone = false, bad = false;
+    // jumpstart-3d: two tabs: the stored copy is edited (it has the other tab's lessons); one removed there stays removed
+    const ok = change((s) => {
+      const p = byId(s, p0.id);
+      if (!p) { gone = true; return false; }
+      const c = cleanProfile({ ...p, ...d, id: p.id, mastered: p.mastered });
+      if (!c) { bad = true; return false; }
+      Object.assign(p, c); s.active = p.id;
+    });
+    if (gone) app.toast(`${p0.first || "This"}'s profile was removed from this computer (in another window), so this edit was not saved. Open its downloaded file to bring it back.`, "err");
+    else if (bad) app.toast("Type your first and last name.", "err");
+    return ok ? byId(S, p0.id) : null;
   }
   // jumpstart-3d: an opened profile file. Same id and same name: the two copies are merged (nothing mastered is lost, the
   // earlier date wins). Same id but another name (a copied file): it is added as a new profile, so nobody's is replaced.
   function importProfile(d) {
     const prof = d && typeof d === "object" && d.app === "jumpstart-academy" ? cleanProfile(d.profile) : null; // every field checked
     if (!prof) { app.toast("That isn't a JumpStart Academy profile file.", "err"); return null; }
-    latest(); // jumpstart-3d: two tabs
-    const old = S.profiles.find((p) => p.id === prof.id);
-    if (old && samePerson(old, prof)) {
-      const mastered = mergeMastered(old.mastered, prof.mastered), added = Object.keys(mastered).length - Object.keys(old.mastered || {}).length;
-      const merged = { ...old, mastered };
-      const next = { profiles: S.profiles.map((p) => (p === old ? merged : p)), active: old.id };
-      if (!fits(next)) { full(); return null; }
-      S = next; persist();
-      app.toast(added > 0 ? `Opened ${old.first}'s profile: ${added} mastered tutorial${added === 1 ? "" : "s"} added to the copy on this computer.` : `Opened ${old.first}'s profile (this computer already had everything in it).`);
-      return merged;
-    }
-    if (old) prof.id = newProfileId();
-    const kept = addProfile(prof);
-    if (kept) app.toast(old ? `Opened ${kept.first}'s profile as a new profile (another profile on this computer had the same id).` : `Opened ${kept.first}'s profile.`);
+    const old = byId(fresh(), prof.id), had = old ? Object.keys(old.mastered).length : 0;
+    const merging = !!old && samePerson(old, prof);
+    if (old && !merging) freeId(prof);
+    let how = null;
+    if (!change((s) => { const r = put(s, prof); how ??= r; return r ? undefined : false; })) { full(); return null; }
+    const kept = byId(S, prof.id);
+    if (how === "merged") { const added = Object.keys(kept.mastered).length - had; app.toast(added > 0 ? `Opened ${kept.first}'s profile: ${added} mastered tutorial${added === 1 ? "" : "s"} added to the copy on this computer.` : `Opened ${kept.first}'s profile (this computer already had everything in it).`); }
+    else app.toast(old ? `Opened ${kept.first}'s profile as a new profile (another profile on this computer had the same id).` : `Opened ${kept.first}'s profile.`);
     return kept;
   }
   function removeProfile(id) { // jumpstart-3d: "Remove from this computer" (the downloaded file, if any, still opens it again)
-    latest(); // jumpstart-3d: two tabs
-    const n = S.profiles.length;
-    S = { profiles: S.profiles.filter((p) => p.id !== id), active: S.active === id ? null : S.active };
-    if (S.profiles.length === n) return false;
-    persist();
-    return true;
+    return change((s) => { const n = s.profiles.length; s.profiles = s.profiles.filter((p) => p.id !== id); if (s.profiles.length === n) return false; });
   }
   // the student mastered a tutorial: record it once, and say what changed (for the window)
   function master(p0, tut) {
-    latest(); // jumpstart-3d: two tabs: record it in the stored copy (with the other tab's lessons); a profile removed there is kept
-    let p = S.profiles.find((q) => q.id === p0.id);
-    if (!p) { p = p0; S.profiles.push(p); S.active = p.id; }
-    p.mastered = p.mastered || Object.create(null);
-    const was = p.mastered[tut.id], lesson = lessonOf(p, tut.id), lv0 = levelOf(p).n, b0 = badges(p).filter((x) => x[3]).length;
-    if (!was) { p.mastered[tut.id] = { date: today(), xp: lesson ? XP_LESSON : XP_EXTRA, lesson, title: tut.title }; persist(); }
-    const lv = levelOf(p), newB = badges(p).filter((x) => x[3]).length > b0;
+    let rec = null, lv0 = 0, b0 = 0, was = null;
+    // jumpstart-3d: two tabs: recorded in the stored copy (with the other tab's lessons). The student is working in this tab
+    // right now, so a profile removed in the other tab meanwhile is kept with this tab's copy rather than losing the work.
+    change((s) => {
+      let p = byId(s, p0.id);
+      if (!p) { const c = cleanProfile(p0); if (!c) return false; s.profiles.push((p = c)); }
+      if (!rec) { // the first run decides; a run again (after a failed save) records the same lesson and date
+        was = p.mastered[tut.id] || null; lv0 = levelOf(p).n; b0 = badges(p).filter((x) => x[3]).length;
+        rec = was || { date: today(), xp: lessonOf(p, tut.id) ? XP_LESSON : XP_EXTRA, lesson: lessonOf(p, tut.id), title: tut.title };
+      }
+      if (p.mastered[tut.id]) return false; // already stored: nothing to write
+      p.mastered[tut.id] = { ...rec }; s.active = p.id;
+    });
+    const p = byId(S, p0.id) || p0, lv = levelOf(p), newB = badges(p).filter((x) => x[3]).length > b0;
     return { fresh: !was, levelUp: lv.n > lv0 ? lv : null, newBadge: newB, p }; // jumpstart-3d: p: the profile as now stored
   }
 
   // ------------------------------------------------------------------ the window, loaded on first use
-  const core = { app, state: () => S, persist, profile, xpOf, levelOf, lessonOf, badges, tutTitle, setActive, addProfile, updateProfile, importProfile, removeProfile };
+  const core = { app, state: () => S, profile, xpOf, levelOf, lessonOf, badges, tutTitle, setActive, addProfile, updateProfile, importProfile, removeProfile };
   let uiLoading, ui = null;
   const load = () => (uiLoading ??= loadUI().then(({ initAcademyUI }) => (ui = initAcademyUI(app, core))));
   async function withUI(fn) { // jumpstart-3d: like app.openMarble: one shared import, a toast (and a retry next time) if it fails
