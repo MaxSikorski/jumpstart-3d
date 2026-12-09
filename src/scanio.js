@@ -23,7 +23,7 @@ export async function readScanFile(name, bytes, opts = {}) {
   else if (ext === "glb" || (u8[0] === 0x67 && u8[1] === 0x6c && u8[2] === 0x54 && u8[3] === 0x46)) s = await readGLB(u8, max); // jumpstart-3d: point limit
   else if (ext === "pcd" || head.startsWith("# .PCD") || /^VERSION/m.test(head)) s = readPCD(u8, max); // jumpstart-3d: point limit
   else if (["xyz", "pts", "asc", "csv", "txt", "xyzrgb", "xyzn"].includes(ext)) s = readXYZ(new TextDecoder().decode(u8), max); // jumpstart-3d: point limit
-  else if (ext === "stl" || ext === "3mf") { const r = await readMeshFile(u8); s = { P: r.mesh.V, I: r.mesh.I, C: null, format: r.format }; }
+  else if (ext === "stl" || ext === "3mf") { const r = await readMeshFile(u8); s = { P: r.mesh.V, I: r.mesh.I, C: null, format: r.format, unitKnown: !!r.unitFromFile }; } // jumpstart-3d: a 3MF says its unit (the reader already made it mm)
   else throw new Error("JumpStart can't read ." + ext + " scans. Save the scan as PLY, OBJ, STL, GLB, XYZ or PCD.");
   if (s.P && s.P.length / 3 > max) throw tooMany(s.P.length / 3, max); // jumpstart-3d: STL and 3MF too
   if (s.P) s = cleanScan(s); // jumpstart-3d: points that aren't numbers go (with their triangles); triangles point at real points
@@ -31,8 +31,10 @@ export async function readScanFile(name, bytes, opts = {}) {
   s.name = name.replace(/\.[^.]+$/, "");
   s.format = s.format || ext.toUpperCase();
   // the unit: scanners save metres (most depth cameras and phone apps) or millimetres
+  // jumpstart-3d: only for files with no unit of their own; a 3MF's unit is honoured (a 1 mm part came in at 1000 mm)
   const b = bounds(s.P), diag = Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
-  s.unit = diag < 4 ? "m" : diag < 40 && /glb|obj/i.test(ext) ? "cm?" : "mm";
+  s.unit = s.unitKnown ? "mm" : diag < 4 ? "m" : diag < 40 && /glb|obj/i.test(ext) ? "cm?" : "mm";
+  delete s.unitKnown;
   if (s.unit === "m") scaleIn(s.P, 1000);
   // phone apps and depth cameras are y-up: turn to z-up when the file looks that way
   if (/glb|gltf/i.test(s.format)) yUpToZUp(s);
@@ -68,7 +70,9 @@ function readPLY(u8, max) {
       else els[els.length - 1].props.push({ t: w[1], name: w[2] });
     }
   }
-  const SZ = { char: 1, uchar: 1, int8: 1, uint8: 1, short: 2, ushort: 2, int16: 2, uint16: 2, int: 4, uint: 4, int32: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8 };
+  // jumpstart-3d: a Map, so a type named "toString" or "constructor" is unknown (as a plain object it passed the check,
+  // the row size became a string, the size check compared NaN and was skipped)
+  const SZ = new Map([["char", 1], ["uchar", 1], ["int8", 1], ["uint8", 1], ["short", 2], ["ushort", 2], ["int16", 2], ["uint16", 2], ["int", 4], ["uint", 4], ["int32", 4], ["uint32", 4], ["float", 4], ["float32", 4], ["double", 8], ["float64", 8]]);
   const isF = (t) => /float|double/.test(t);
   const vEl = els.find((e) => e.name === "vertex"), fEl = els.find((e) => e.name === "face");
   if (!vEl) throw new Error("That PLY file has no points.");
@@ -84,7 +88,7 @@ function readPLY(u8, max) {
     let need = 0;
     for (const e of els) {
       let row = 0;
-      for (const p of e.props) { const t = p.list ? [p.ct, p.it] : [p.t]; if (!t.every((x) => SZ[x])) throw damaged("PLY", "an unknown number type"); row += SZ[t[0]]; }
+      for (const p of e.props) { const t = p.list ? [p.ct, p.it] : [p.t]; if (!t.every((x) => SZ.has(x))) throw damaged("PLY", "an unknown number type"); row += SZ.get(t[0]); } // jumpstart-3d: Map lookups
       need += e.count * row;
     }
     if (need > u8.length - end) throw damaged("PLY", "the header promises more than the file holds");
@@ -117,14 +121,14 @@ function readPLY(u8, max) {
   } else {
     const le = fmt === "binary_little_endian", dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     let off = end;
-    const rd = (t) => { let v; switch (t) { case "char": case "int8": v = dv.getInt8(off); break; case "uchar": case "uint8": v = dv.getUint8(off); break; case "short": case "int16": v = dv.getInt16(off, le); break; case "ushort": case "uint16": v = dv.getUint16(off, le); break; case "int": case "int32": v = dv.getInt32(off, le); break; case "uint": case "uint32": v = dv.getUint32(off, le); break; case "float": case "float32": v = dv.getFloat32(off, le); break; default: v = dv.getFloat64(off, le); } off += SZ[t] || 4; return v; };
+    const rd = (t) => { let v; switch (t) { case "char": case "int8": v = dv.getInt8(off); break; case "uchar": case "uint8": v = dv.getUint8(off); break; case "short": case "int16": v = dv.getInt16(off, le); break; case "ushort": case "uint16": v = dv.getUint16(off, le); break; case "int": case "int32": v = dv.getInt32(off, le); break; case "uint": case "uint32": v = dv.getUint32(off, le); break; case "float": case "float32": v = dv.getFloat32(off, le); break; default: v = dv.getFloat64(off, le); } off += SZ.get(t) || 4; return v; }; // jumpstart-3d: Map lookup
     for (const e of els) {
       const row = new Array(e.props.length);
       for (let c = 0; c < e.count; c++) {
         let face = null;
         for (let q = 0; q < e.props.length; q++) {
           const p = e.props[q];
-          if (p.list) { const n = rd(p.ct); if (!Number.isInteger(n) || n < 0 || off + n * SZ[p.it] > u8.length) throw damaged("PLY", "a list longer than the file"); const arr = new Array(n); for (let k = 0; k < n; k++) arr[k] = rd(p.it); if (/vertex_ind/.test(p.name)) face = arr; } // jumpstart-3d: bounded list
+          if (p.list) { const n = rd(p.ct); if (!Number.isInteger(n) || n < 0 || off + n * SZ.get(p.it) > u8.length) throw damaged("PLY", "a list longer than the file"); const arr = new Array(n); for (let k = 0; k < n; k++) arr[k] = rd(p.it); if (/vertex_ind/.test(p.name)) face = arr; } // jumpstart-3d: bounded list
           else row[q] = rd(p.t);
         }
         if (e === vEl) take(row, c);
@@ -187,6 +191,9 @@ function readPCD(u8, max) {
   // jumpstart-3d: the point count is a whole number, bounded by the lines or bytes really there before anything is allocated
   if (!Number.isInteger(n) || n < 0) throw damaged("PCD", "the point count isn't a whole number");
   if (ixyz.some((i) => i < 0)) throw new Error("That PCD file has no x y z fields.");
+  // jumpstart-3d: compressed or unknown data is refused here, before the points are allocated (it was refused after)
+  if (dataKind === "binary_compressed") throw new Error("Compressed PCD files can't be read: save it as text or binary PCD, or as PLY.");
+  if (dataKind !== "ascii" && dataKind !== "binary") throw new Error("That PCD file's data kind (" + dataKind.slice(0, 30) + ") can't be read: save it as text or binary PCD, or as PLY.");
   const dataAt = m.index + m[0].length;
   let body = null, rs = 0;
   const offs = [];
@@ -217,7 +224,7 @@ function readPCD(u8, max) {
       for (let k = 0; k < 3; k++) { const o = p * rs + offs[ixyz[k]]; P[p * 3 + k] = S[ixyz[k]] === 8 ? dv.getFloat64(o, true) : dv.getFloat32(o, true); }
       if (C) setRGB(p, dv.getUint32(p * rs + offs[irgb], true));
     }
-  } else throw new Error("Compressed PCD files can't be read: save it as text or binary PCD, or as PLY.");
+  }
   // drop empty points (depth cameras write NaN where they saw nothing)
   return dropNaN({ P, I: null, C, format: "PCD" });
 }

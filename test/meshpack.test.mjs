@@ -64,3 +64,38 @@ test("a crafted type name cannot reach the object prototype", async () => {
   assert.deepEqual(out.v, { $t: "constructor", d: "AAAA" });
   assert.ok(!(out.v instanceof ArrayBuffer));
 });
+
+// jumpstart-3d: review finding C3 (3.0.8.62 port). A built mesh is gzip inside the file, so a few kilobytes can unpack to gigabytes
+// before anything checks it: unpacking is capped per mesh and per Open / convert request (LIMITS), and stops as soon as a cap is passed.
+import { gzipSync } from "node:zlib";
+const meshpack = await import("../src/meshpack.js");
+const bomb = (n) => "g:" + gzipSync(Buffer.from(JSON.stringify({ pad: "x".repeat(n) }))).toString("base64");
+
+test("a gzip bomb in a built mesh is refused, not unpacked in full", async (t) => {
+  const { LIMITS } = meshpack;
+  assert.ok(LIMITS && LIMITS.mesh > 0, "the caps are exported");
+  const saved = { ...LIMITS };
+  t.after(() => Object.assign(LIMITS, saved));
+  LIMITS.mesh = 1 << 20; // 1 MiB a mesh for this test
+  const str = bomb(20 << 20); // 20 MiB of JSON in about 20 KB
+  assert.ok(str.length < 100000);
+  await assert.rejects(meshpack.unpackMesh(str), /too big/);
+  const ok = await meshpack.unpackMesh(bomb(1000));
+  assert.equal(ok.pad.length, 1000, "a small mesh still opens");
+});
+
+test("all the meshes of one request share one budget", async (t) => {
+  const { LIMITS } = meshpack;
+  const saved = { ...LIMITS };
+  t.after(() => Object.assign(LIMITS, saved));
+  LIMITS.convert = 3 << 20; // 3 MiB for the whole request
+  const budget = meshpack.unpackBudget("convert");
+  assert.equal(budget.left, 3 << 20);
+  await meshpack.unpackMesh(bomb(1 << 20), budget);
+  await meshpack.unpackMesh(bomb(1 << 20), budget);
+  await assert.rejects(meshpack.unpackMesh(bomb(1 << 20), budget), /too big/, "the third mesh is over the request's total");
+  assert.ok(budget.left > 0 && budget.left < 1 << 20);
+  // plain (not gzipped) meshes count too
+  await assert.rejects(meshpack.unpackMesh(packJson({ pad: "y".repeat(2 << 20) }), { left: 1 << 20 }), /too big/);
+  assert.equal(meshpack.unpackBudget("nope").left, LIMITS.open, "an unknown kind gets the Open cap");
+});

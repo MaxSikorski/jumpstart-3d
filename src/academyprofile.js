@@ -84,10 +84,26 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
   let S = { profiles: [], active: null };
   try { const t = localStorage.getItem(KEY); if (t) S = cleanState(JSON.parse(t)); } catch (e) {} // jumpstart-3d: checked, not trusted
   // jumpstart-3d: a failed write (storage full or turned off) is said, not swallowed: the profile is only in this page until then
+  let unsaved = false; // jumpstart-3d: the last write failed: this page holds changes the store lacks, so it is not re-read over them
   const persist = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
-    catch (e) { app.toast("Could not save your Academy profile on this computer (its storage is full or turned off). Use ⬇️ Download to keep a copy.", "err"); return false; }
+    try { localStorage.setItem(KEY, JSON.stringify(S)); unsaved = false; return true; }
+    catch (e) { unsaved = true; app.toast("Could not save your Academy profile on this computer (its storage is full or turned off). Use ⬇️ Download to keep a copy.", "err"); return false; }
   };
+  // jumpstart-3d: two tabs open on one computer share the store. Every change starts from what is stored now (another tab may
+  // have saved since this one loaded), so a save never writes an old copy over the other tab's work: the stored profiles win
+  // (one removed or added there stays so), each keeps the mastered tutorials of both copies, and this tab keeps its own student.
+  const latest = (text) => {
+    if (unsaved) return;
+    let raw;
+    try { raw = text !== undefined ? text : localStorage.getItem(KEY); } catch (e) { return; }
+    if (!raw) return;
+    let L; try { L = cleanState(JSON.parse(raw)); } catch (e) { return; }
+    const mine = new Map(S.profiles.map((p) => [p.id, p]));
+    for (const p of L.profiles) { const q = mine.get(p.id); if (q && samePerson(p, q)) p.mastered = mergeMastered(p.mastered, q.mastered); }
+    S = { profiles: L.profiles, active: L.profiles.some((p) => p.id === S.active) ? S.active : null };
+  };
+  // jumpstart-3d: another tab saved: show it here at once (the window reads core.state() each time it draws)
+  if (typeof addEventListener === "function") addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) latest(e.key === null ? undefined : e.newValue || ""); });
   const fits = (next) => next.profiles.length <= MAX_PROFILES && JSON.stringify(next).length <= MAX_BYTES; // jumpstart-3d
   const full = () => app.toast(`This computer already keeps as many Academy profiles as it can (${MAX_PROFILES} profiles or ${MAX_BYTES / 1024} KB). Remove one you no longer need first.`, "err"); // jumpstart-3d
   const profile = () => S.profiles.find((p) => p.id === S.active) || null;
@@ -107,20 +123,24 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
   // ------------------------------------------------------------------ changing the profiles (the window calls these)
-  const setActive = (id) => { S.active = id; persist(); };
+  const setActive = (id) => { latest(); S.active = id; persist(); }; // jumpstart-3d: latest()
   function addProfile(d) { // jumpstart-3d: a new profile, within the caps; gives the kept profile, or null (and a toast)
     const p = cleanProfile(d);
     if (!p) { app.toast("Type your first and last name.", "err"); return null; }
+    latest(); // jumpstart-3d: two tabs
     while (S.profiles.some((q) => q.id === p.id)) p.id = newProfileId();
     const next = { profiles: [...S.profiles, p], active: p.id };
     if (!fits(next)) { full(); return null; }
     S = next; persist();
     return p;
   }
-  function updateProfile(p, d) { // jumpstart-3d: an edit keeps the id and the mastered tutorials, and is checked like the rest
-    const c = cleanProfile({ ...p, ...d, id: p.id, mastered: p.mastered });
+  function updateProfile(p0, d) { // jumpstart-3d: an edit keeps the id and the mastered tutorials, and is checked like the rest
+    latest(); // jumpstart-3d: two tabs: edit the stored copy (it has the other tab's mastered tutorials); one removed there is added back
+    let p = S.profiles.find((q) => q.id === p0.id);
+    const c = cleanProfile({ ...(p || p0), ...d, id: p0.id, mastered: p ? p.mastered : p0.mastered });
     if (!c) { app.toast("Type your first and last name.", "err"); return null; }
-    Object.assign(p, c); S.active = p.id; persist();
+    if (p) Object.assign(p, c); else { if (!fits({ profiles: [...S.profiles, c], active: c.id })) { full(); return null; } p = c; S.profiles.push(p); }
+    S.active = p.id; persist();
     return p;
   }
   // jumpstart-3d: an opened profile file. Same id and same name: the two copies are merged (nothing mastered is lost, the
@@ -128,6 +148,7 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
   function importProfile(d) {
     const prof = d && typeof d === "object" && d.app === "jumpstart-academy" ? cleanProfile(d.profile) : null; // every field checked
     if (!prof) { app.toast("That isn't a JumpStart Academy profile file.", "err"); return null; }
+    latest(); // jumpstart-3d: two tabs
     const old = S.profiles.find((p) => p.id === prof.id);
     if (old && samePerson(old, prof)) {
       const mastered = mergeMastered(old.mastered, prof.mastered), added = Object.keys(mastered).length - Object.keys(old.mastered || {}).length;
@@ -144,6 +165,7 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
     return kept;
   }
   function removeProfile(id) { // jumpstart-3d: "Remove from this computer" (the downloaded file, if any, still opens it again)
+    latest(); // jumpstart-3d: two tabs
     const n = S.profiles.length;
     S = { profiles: S.profiles.filter((p) => p.id !== id), active: S.active === id ? null : S.active };
     if (S.profiles.length === n) return false;
@@ -151,12 +173,15 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
     return true;
   }
   // the student mastered a tutorial: record it once, and say what changed (for the window)
-  function master(p, tut) {
+  function master(p0, tut) {
+    latest(); // jumpstart-3d: two tabs: record it in the stored copy (with the other tab's lessons); a profile removed there is kept
+    let p = S.profiles.find((q) => q.id === p0.id);
+    if (!p) { p = p0; S.profiles.push(p); S.active = p.id; }
     p.mastered = p.mastered || Object.create(null);
     const was = p.mastered[tut.id], lesson = lessonOf(p, tut.id), lv0 = levelOf(p).n, b0 = badges(p).filter((x) => x[3]).length;
     if (!was) { p.mastered[tut.id] = { date: today(), xp: lesson ? XP_LESSON : XP_EXTRA, lesson, title: tut.title }; persist(); }
     const lv = levelOf(p), newB = badges(p).filter((x) => x[3]).length > b0;
-    return { fresh: !was, levelUp: lv.n > lv0 ? lv : null, newBadge: newB };
+    return { fresh: !was, levelUp: lv.n > lv0 ? lv : null, newBadge: newB, p }; // jumpstart-3d: p: the profile as now stored
   }
 
   // ------------------------------------------------------------------ the window, loaded on first use
@@ -181,7 +206,7 @@ export function initAcademy(app, { docName = () => "", loadUI = () => import("./
     const nameOk = nm.includes(p.first.toLowerCase()) && nm.includes(p.last.toLowerCase());
     if (!nameOk && rep.tut.mode !== "plan") extra.push({ title: "Your name on the design", status: "bad", why: `The design is named "${name || "Untitled"}". It must include your name (${p.last}, ${p.first}) so the work is yours.`, fix: `Name it ${p.last}, ${p.first}, ${rep.tut.item}.`, k: 0 });
     const bad = [...rep.steps.filter((s) => s.status === "todo" || s.status === "changed"), ...extra];
-    if (bad.length === 0) { const shown = master(p, rep.tut); withUI((u) => u.showQR(p, rep.tut.id, shown)); return true; }
+    if (bad.length === 0) { const { p: cur, ...shown } = master(p, rep.tut); withUI((u) => u.showQR(cur, rep.tut.id, shown)); return true; } // jumpstart-3d: cur: the stored copy
     withUI((u) => u.showCheck(rep, bad, extra, opts));
     return false;
   }

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { axisIndex, bendSetup, bendMesh, checkBendStep } from "../src/bendmath.js";
+import { axisIndex, bendSetup, bendMesh, checkBendStep, refineForBend } from "../src/bendmath.js"; // jumpstart-3d: refineForBend
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const thirdParty = root + "third_party/";
@@ -75,6 +75,64 @@ test("a fold of the strip moves the far end up and cuts the bend zone finer", ()
   assert.ok(out.I.length > I.length, "the bend zone was cut finer");
 });
 
+// jumpstart-3d: every edge of a closed mesh is used once each way; a triangle cut on one side of an edge and not the other leaves a crack
+const openEdges = (I) => {
+  const n = new Map(), key = (a, b) => a + "," + b;
+  for (let t = 0; t < I.length; t += 3) for (let e = 0; e < 3; e++) { const k = key(I[t + e], I[t + (e + 1) % 3]); n.set(k, (n.get(k) || 0) + 1); }
+  let bad = 0;
+  for (const [k, c] of n) { const [a, b] = k.split(","); if ((n.get(key(b, a)) || 0) !== c) bad++; }
+  return bad;
+};
+// a finer strip: 60 x 20 x 2 with every long face cut into 2 mm columns (so many triangles cross the bend zone)
+const fineStrip = (cols = 30) => {
+  const V = [], I = [], at = (x, y, z) => { V.push(x, y, z); return V.length / 3 - 1; };
+  const xs = Array.from({ length: cols + 1 }, (_, i) => -30 + (60 * i) / cols);
+  const bot0 = xs.map((x) => at(x, -10, 0)), bot1 = xs.map((x) => at(x, 10, 0)), top0 = xs.map((x) => at(x, -10, 2)), top1 = xs.map((x) => at(x, 10, 2));
+  for (let i = 0; i < cols; i++) {
+    I.push(bot0[i], bot1[i + 1], bot0[i + 1], bot0[i], bot1[i], bot1[i + 1]); // bottom (down)
+    I.push(top0[i], top0[i + 1], top1[i + 1], top0[i], top1[i + 1], top1[i]); // top (up)
+    I.push(bot0[i], bot0[i + 1], top0[i + 1], bot0[i], top0[i + 1], top0[i]); // front (y -10)
+    I.push(bot1[i + 1], bot1[i], top1[i], bot1[i + 1], top1[i], top1[i + 1]); // back (y +10)
+  }
+  I.push(bot0[0], top0[0], top1[0], bot0[0], top1[0], bot1[0]); // x -30 end
+  I.push(bot0[cols], bot1[cols], top1[cols], bot0[cols], top1[cols], top0[cols]); // x +30 end
+  return { V: new Float32Array(V), I: new Uint32Array(I) };
+};
+
+test("the test meshes are closed, and a bend with room for every cut stays closed", () => {
+  assert.equal(openEdges(strip().I), 0);
+  assert.equal(openEdges(fineStrip().I), 0);
+  for (const P of [FOLD, CURVE]) {
+    const { V, I } = fineStrip(), S = bendSetup(V, P), out = refineForBend(V, I, S);
+    assert.equal(openEdges(out.I), 0, P.kind);
+    assert.ok(out.I.length > I.length * 2, P.kind + " was cut finer");
+  }
+});
+
+test("a bend that would pass the triangle cap is cut coarser everywhere, not part-way (no cracks)", () => {
+  for (const [name, mesh, P] of [["strip fold", strip(), FOLD], ["fine strip fold", fineStrip(), FOLD], ["fine strip curve", fineStrip(), CURVE], ["fine strip 180 fold", fineStrip(), { ...FOLD, angle: 180, r: 3 }]]) {
+    const { V, I } = mesh, S = bendSetup(V, P), full = refineForBend(V, I, S).I.length / 3;
+    for (const cap of [Math.floor(full / 2), Math.floor(full / 5), I.length / 3 + 20]) {
+      const out = refineForBend(V, I, S, cap);
+      assert.equal(openEdges(out.I), 0, `${name}, cap ${cap}: no cracks`);
+      if (out.capped) assert.equal(out.I.length, I.length, `${name}, cap ${cap}: too tight for any cut, the mesh is left as it was`);
+      else assert.ok(out.I.length / 3 <= cap, `${name}, cap ${cap}: ${out.I.length / 3} triangles`);
+    }
+    const some = refineForBend(V, I, S, Math.floor(full / 2));
+    assert.equal(some.capped, false, name + ": half the triangles still bends");
+    // a fold's zone (about 3 mm) falls inside the 2 mm columns, so it must be cut; a curve's planes may land on the columns' own edges
+    if (P.kind === "fold") assert.ok(some.I.length > I.length, name + ": half the triangles still cuts the bend zone");
+  }
+});
+
+test("a mesh too detailed to cut at all is reported (capped), and bendMesh passes it on", () => {
+  const { V, I } = fineStrip(), S = bendSetup(V, FOLD);
+  const out = refineForBend(V, I, S, I.length / 3 + 1);
+  assert.equal(out.capped, true);
+  assert.equal(openEdges(out.I), 0);
+  assert.equal(bendMesh(V, I, FOLD).capped, false, "the normal cap has room");
+});
+
 // ---------------------------------------------------------------- the Bender tool: full-detail bodies are refused up front
 test("the Bender refuses a full-detail mesh body with the kernel's words, and takes a CAD body", async () => {
   const B = await load('export { bendBlocked, FULL_DETAIL_BEND } from "./src/bender.js"; export { newDoc } from "./src/store.js";');
@@ -108,7 +166,18 @@ const recordParts = {
     });
   },
 };
-const K = await load('export { initKernel, buildBodies, setAsset, exportTolerance, EXPORT_LEVELS, _test } from "./src/kernel.js"; export { autoformMesh } from "./src/autoform.js"; export { packMesh, simplify } from "./src/meshimport.js";', [recordParts]);
+// jumpstart-3d: the bend's triangle cap can be lowered by a test (globalThis.__bendCap), to reach it without a 600,000-triangle part
+const bendCap = {
+  name: "test-bend-cap",
+  setup(b) {
+    b.onLoad({ filter: /\/src\/bendmath\.js$/ }, ({ path }) => {
+      const src = readFileSync(path, "utf8"), cap = "maxTris = 600000";
+      assert.equal(src.split(cap).length, 2, "refineForBend's default cap");
+      return { contents: src.replace(cap, "maxTris = globalThis.__bendCap ?? 600000"), loader: "js" };
+    });
+  },
+};
+const K = await load('export { initKernel, buildBodies, setAsset, exportTolerance, EXPORT_LEVELS, _test } from "./src/kernel.js"; export { autoformMesh } from "./src/autoform.js"; export { packMesh, simplify } from "./src/meshimport.js";', [recordParts, bendCap]);
 const { default: opencascade } = await import(thirdParty + "replicad-opencascadejs/dist/replicad_single.js");
 await K.initKernel(opencascade, gunzipSync(readFileSync(root + "src/occt-gz.wasm")));
 const box = (w, d, h) => ({ t: "prim", kind: "box", p: { w, d, h }, mods: [] });
@@ -118,6 +187,20 @@ test("kernel: a fold the Bender wrote still builds", () => {
   const [r] = K.buildBodies([{ id: "ok", node: { ...box(60, 20, 2), mods: [FOLD] } }]);
   assert.equal(r.ok, true, r.error);
   assert.ok(r.mesh.bbox.max[2] > 25, "folded up: " + r.mesh.bbox.max[2]);
+});
+
+test("kernel: a bend past the triangle cap is a friendly body error, never a cracked solid", () => {
+  globalThis.__bendCap = 13; // the box's own 12 triangles fit; no cut of the bend zone does (angles 77 and 78: not the cached fold above)
+  try {
+    const [r] = K.buildBodies([{ id: "capped", node: { ...box(60, 20, 2), mods: [{ ...FOLD, id: "cap1", angle: 77 }] } }]);
+    const skipped = r.ok && (r.notes || []).some((n) => n === "ℹskip:cap1");
+    assert.ok(!r.ok || skipped, "not built as a coarse bend: " + JSON.stringify(r.notes));
+    if (!r.ok) assert.match(r.error, /^Bend: this shape has too many triangles to bend smoothly\./);
+    globalThis.__bendCap = 200; // room for a coarser cut: it builds, and closed
+    const [c] = K.buildBodies([{ id: "coarse", node: { ...box(60, 20, 2), mods: [{ ...FOLD, id: "cap2", angle: 78 }] } }]);
+    assert.equal(c.ok, true, c.error);
+    assert.ok(c.mesh.bbox.max[2] > 25, "folded up: " + c.mesh.bbox.max[2]);
+  } finally { delete globalThis.__bendCap; }
 });
 
 test("kernel: a saved bend with u -1e12 is a friendly body error at once, not an hours-long build", () => {

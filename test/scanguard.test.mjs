@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   angDiff, cleanAngle, cleanParams, voxelSize, cleanTriangles, cleanScan, cleanMesh, trimUndo, snapshotBytes,
   adoptStream, parseScanProject, DEFAULT_PARAMS, PROJECT_LIMITS, VOXEL_BUDGET,
+  workKey, unsavedWork, // jumpstart-3d: rf-scan
 } from "../src/scanguard.js";
 
 const enc = new TextEncoder();
@@ -201,4 +202,64 @@ test(".jsscan: no more than 32 scans, and a point scan with only NaN is refused"
   assert.equal(many.dropped.scans, 8);
   const nan = project((put, arr) => ({ scans: [{ P: arr(new Float32Array([NaN, 2, 3])) }] }));
   assert.throws(() => parseScanProject(nan), /damaged/);
+});
+
+// jumpstart-3d: review fixes (rf-scan) for the 3.0.8.62 port
+test(".jsscan with nothing in it (valid header, \"{}\") is refused, so it can't clear what is open (S2)", () => {
+  for (const meta of [{}, { frames: [], scans: [] }, { app: "jumpstart-scanstudio", v: 1, level: "high" }]) {
+    assert.throws(() => parseScanProject(project(() => meta)), /no scans or pictures/, JSON.stringify(meta));
+  }
+  for (const meta of [{ frames: 5, scans: [] }, { frames: [], scans: { 0: 1 } }]) {
+    assert.throws(() => parseScanProject(project(() => meta)), /damaged/, JSON.stringify(meta));
+  }
+});
+
+test(".jsscan: a bad record past the 32 scans or 100 pictures kept still refuses the whole file (S2)", () => {
+  const badScan = project((put, arr) => ({ scans: [...Array.from({ length: 32 }, () => ({ P: arr(new Float32Array([1, 2, 3])) })), { P: { type: "Float32Array", off: 1e9, len: 12 } }] }));
+  assert.throws(() => parseScanProject(badScan), /damaged/);
+  const badPic = project((put) => ({ frames: [...Array.from({ length: 100 }, () => ({ W: 10, H: 10, img: put(enc.encode("j")) })), { W: 10, H: 10, img: { off: -5, len: 1 } }] }));
+  assert.throws(() => parseScanProject(badPic), /damaged/);
+});
+
+test(".jsscan: several records pointing at one big range are refused before anything is copied (S3)", () => {
+  const big = new Float32Array(3 * 1000);
+  for (let i = 0; i < big.length; i++) big[i] = i;
+  const alias = project((put, arr) => { const r = arr(big); return { scans: Array.from({ length: 32 }, () => ({ P: r })) }; });
+  assert.throws(() => parseScanProject(alias), /damaged/);
+  const picAlias = project((put) => { const r = put(new Uint8Array(4096)); return { frames: Array.from({ length: 100 }, () => ({ W: 10, H: 10, img: r })) }; });
+  assert.throws(() => parseScanProject(picAlias), /damaged/);
+  // the same bytes once is fine
+  assert.equal(parseScanProject(project((put, arr) => ({ scans: [{ P: arr(big) }] }))).scans[0].P.length, 3000);
+});
+
+test(".jsscan: a scan with more points than this device opens is refused before it is copied (S3)", () => {
+  const p = new Float32Array(3 * 50);
+  const f = project((put, arr) => ({ scans: [{ P: arr(p) }] }));
+  assert.throws(() => parseScanProject(f, { maxPoints: 49 }), /more than this device/);
+  assert.equal(parseScanProject(f, { maxPoints: 50 }).scans[0].P.length, 150);
+  const m = project((put, arr) => ({ scans: [{ V: arr(p), I: arr(new Uint32Array([0, 1, 2])) }] }));
+  assert.throws(() => parseScanProject(m, { maxPoints: 49 }), /more than this device/);
+});
+
+test("workKey / unsavedWork: nothing to lose, saved, or changed since the save (S1)", () => {
+  const sc = { id: "a", mesh: { V: new Float32Array(9) }, P: null };
+  const ui = { frames: [], scans: [], edits: 0, savedKey: null };
+  assert.equal(unsavedWork(ui), false); // empty studio: close at once
+  ui.scans.push(sc);
+  assert.equal(unsavedWork(ui), true);
+  ui.savedKey = workKey(ui);
+  assert.equal(unsavedWork(ui), false); // just saved (or just opened)
+  ui.edits++;
+  assert.equal(unsavedWork(ui), true); // a brush stroke or a repair
+  ui.savedKey = workKey(ui);
+  sc.mesh = { V: new Float32Array(9) };
+  assert.equal(unsavedWork(ui), true); // a new surface
+  ui.savedKey = workKey(ui);
+  ui.frames.push({ blob: 1 });
+  assert.equal(unsavedWork(ui), true); // a new picture
+  ui.savedKey = workKey(ui);
+  ui.frames = [];
+  assert.equal(unsavedWork(ui), true); // the pictures saved were cleared since
+  ui.scans = [];
+  assert.equal(unsavedWork(ui), false); // nothing left to lose
 });

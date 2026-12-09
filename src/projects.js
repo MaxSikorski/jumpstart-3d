@@ -16,10 +16,36 @@ import { initRemote } from "./remote.js"; // jumpstart-3d: remote
 import { embedActive } from "./embedmode.js"; // jumpstart-3d: a framed app is a temporary workspace
 import { triangleCodes, paintAttrs, PAINT_NS } from "./paint3mf.js"; // jumpstart-3d: painted 3MF
 import { texturedMesh, textureSig } from "./scene.js";
-import { packMesh, unpackMesh } from "./meshpack.js";
+import { packMesh, unpackMesh, unpackBudget } from "./meshpack.js"; // jumpstart-3d: unpackBudget
 import { openBodyDrawing } from "./bodydrawing.js"; // jumpstart-3d: body drawing
 
 const LS_PREF = "workplane.pref.v1";
+
+// jumpstart-3d: built meshes from a project file belong to the design that file opened. They are matched by recipe, so if they
+// stayed, a later design with the same recipe (opened, made new, loaded by the agent or a link) would show, export and pack the
+// first file's shape. Every load of another design forgets them before anything is drawn: this wraps store.load once, so it runs
+// ahead of the scene's own load listener. seedFor() is the only way meshes are seeded (Open and convert mode).
+let seeds = { kernel: null, docId: null };
+const storeLoad = store.load;
+store.load = function (doc) {
+  if (seeds.kernel && seeds.docId !== (doc && doc.id)) { const k = seeds.kernel; seeds = { kernel: null, docId: null }; if (k.unseed) k.unseed(); }
+  return storeLoad.apply(this, arguments);
+};
+async function unpackBuilt(j, kind) { // jumpstart-3d: a file's built meshes, unpacked within one budget for the whole file (meshpack.js LIMITS)
+  const list = [], budget = unpackBudget(kind);
+  if (j && j.built && Array.isArray(j.built.items)) {
+    for (const it of j.built.items) { try { list.push({ key: it.key, ms: it.ms, mesh: await unpackMesh(it.data, budget) }); } catch (e) {} }
+  }
+  return list;
+}
+function seedFor(kernel, docId, list) { // jumpstart-3d: only this design's meshes, called right before the design is loaded
+  if (!kernel || !kernel.seed) return;
+  if (kernel.unseed) kernel.unseed();
+  seeds = { kernel: null, docId: null };
+  if (!list.length) return;
+  kernel.seed(list);
+  seeds = { kernel, docId };
+}
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -788,12 +814,9 @@ export function initProjects(app) {
         if (!Array.isArray(doc.bodies) || !Array.isArray(doc.sketches)) throw new Error("not a JumpStart 3D project");
         if (meshRefs(doc).size) throw new Error("project file is missing embedded mesh data"); // jumpstart-3d: local refs cannot be opened as files
         // built shapes saved with the file: those bodies don't need building again
-        if (j.built && Array.isArray(j.built.items) && app.kernel && app.kernel.seed) {
-          const list = [];
-          for (const it of j.built.items) { try { list.push({ key: it.key, ms: it.ms, mesh: await unpackMesh(it.data) }); } catch (e) {} }
-          app.kernel.seed(list);
-        }
+        const built = await unpackBuilt(j, "open"); // jumpstart-3d: capped (meshpack.js LIMITS), seeded below for this design only
         doc.id = uid("d");
+        seedFor(app.kernel, doc.id, built); // jumpstart-3d: after the new id, with nothing awaited before createNew loads it
         // an opened file carries on from its version number
         const vm = /\sv(\d+)\.json$/i.exec(file.name);
         if (vm && !(doc.ver > 0)) doc.ver = +vm[1];
@@ -931,11 +954,7 @@ export function initProjects(app) {
     // jumpstart-3d: each student's file starts clean: the shapes an earlier file carried (by recipe) must not stand in for this one's
     // bodies, and nothing is put in the browser's saved meshes here (convertmode.js already hides IndexedDB; this is a second guard)
     if (app.kernel) { app.kernel.disk = false; if (app.kernel.unseed) app.kernel.unseed(); } // jumpstart-3d
-    if (j.built && Array.isArray(j.built.items) && app.kernel && app.kernel.seed) {
-      const list = [];
-      for (const it of j.built.items) { try { list.push({ key: it.key, ms: it.ms, mesh: await unpackMesh(it.data) }); } catch (e) {} }
-      app.kernel.seed(list);
-    }
+    const built = await unpackBuilt(j, "convert"); // jumpstart-3d: capped per request (meshpack.js LIMITS.convert)
     app.select([]);
     if (app.command) app.command.cancel();
     app.exitSketch();
@@ -943,19 +962,34 @@ export function initProjects(app) {
     // clear the workplane first, so a re-sent design (same bodies, new shapes) can't export the old shapes
     store.load(newDoc("Untitled", doc.mode || "beginner"));
     for (let i = 0; i < 40 && app.scene.views.size; i++) await new Promise((r) => setTimeout(r, 50));
-    store.load({ ...doc, id: uid("d") }); // jumpstart-3d: a new id, as Open gives, so it can never match a stored design
+    app.scene.errors.clear(); // jumpstart-3d: errors are kept by body id, and the last file's bodies may have had the same ids
+    const id = uid("d"); // jumpstart-3d: a new id, as Open gives, so it can never match a stored design
+    seedFor(app.kernel, id, built); // jumpstart-3d: this file's own built meshes only, forgotten when the next file loads
+    store.load({ ...doc, id }); // jumpstart-3d
     await new Promise((r) => setTimeout(r, 300));
+    // jumpstart-3d: a body is done only when the view shows its own finished shape (or the engine's error for it). Shape data alone is
+    // not enough: a very slow body shows an earlier step of itself (a stand-in) while it builds, and an edited body its old shape.
+    const stateOf = (b) => {
+      const v = app.scene.views.get(b.id), r = b._key && app.kernel.get ? app.kernel.get(b._key) : null;
+      if (r && r.ok && v && v.data && !v.pending && v.key === b._key) return "ok";
+      if (app.scene.errors.has(b.id) && !(r && r.ok)) return "error";
+      return "pending";
+    };
     // wait until every body shown has its shape (or an error), and the engine has gone quiet
     const t0 = Date.now(); let calm = 0;
     while (Date.now() - t0 < 300000) {
       await new Promise((r) => setTimeout(r, 250));
       const busy = app.scene.busy() || app.kernel.inflight || app.kernel.queue.size || (app.kernel.slowBusy && app.kernel.slowBusy()) || (app.kernel.looking && app.kernel.looking.size); // jumpstart-3d: and the mesh cache lookups
-      const done = allSolids().every((b) => { const v = app.scene.views.get(b.id); return (v && v.data) || app.scene.errors.has(b.id); });
+      const done = allSolids().every((b) => stateOf(b) !== "pending"); // jumpstart-3d: stateOf
       calm = !busy && done ? calm + 1 : 0;
       if (calm >= 3) break;
     }
     exportScope = "all"; convertQ = quality || null;
-    const errors = allSolids().filter((b) => app.scene.errors.has(b.id)).map((b) => b.name || "body");
+    // jumpstart-3d: bodies that failed, and bodies still not finished when the wait ended: either way the print would be missing them,
+    // so nothing is exported and convertmode.js answers ok:false with their names (resultMessage)
+    const errors = allSolids().filter((b) => stateOf(b) === "error").map((b) => b.name || "body");
+    const pending = allSolids().filter((b) => stateOf(b) === "pending").map((b) => b.name || "body"); // jumpstart-3d
+    if (errors.length || pending.length) return { files: [], bodies: allSolids().length, errors, pending }; // jumpstart-3d
     let items;
     try { items = await exportItems(); } finally { convertQ = null; }
     const files = [];

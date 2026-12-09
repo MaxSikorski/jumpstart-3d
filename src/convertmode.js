@@ -60,6 +60,23 @@ if (CONVERT) {
 const MAX_TEXT = 64 * 1024 * 1024; // characters of project file text (a design with big imported meshes is a few MB; this stops a page from swamping the frame)
 const MAX_WAITING = 16; // designs queued at once
 const FORMATS = ["stl", "3mf"], QUALITIES = ["standard", "fine", "extra"];
+const ENGINE_WAIT = 4 * 60000; // jumpstart-3d: how long a request waits for the geometry engine to start (a slow school laptop takes well under a minute)
+
+// jumpstart-3d: the answer to one convert request, from what app.convertProject gave back. A print with a body missing is never a good
+// submission: if a body failed to build, or was still building when the wait ended, the answer is ok:false with those bodies named
+// (and no files, so Class Quest cannot keep the incomplete print as the student's work). The shape of the answer is the original's.
+export function resultMessage(id, r) {
+  const files = Array.isArray(r && r.files) ? r.files : [];
+  const failed = Array.isArray(r && r.errors) ? r.errors.map(String) : [];
+  const pending = Array.isArray(r && r.pending) ? r.pending.map(String) : [];
+  const names = (list) => (list.length > 12 ? list.slice(0, 12).join(", ") + " and " + (list.length - 12) + " more" : list.join(", "));
+  const errors = [...failed, ...pending.map((n) => n + " (did not finish building)")];
+  const why = [];
+  if (failed.length) why.push("these bodies could not be built: " + names(failed));
+  if (pending.length) why.push("these bodies did not finish building in time: " + names(pending));
+  const error = why.length ? "This design was not converted, because " + why.join("; and ") + "." : files.length ? null : "There was nothing to print in this design.";
+  return { js3d: "result", id, ok: !error, files: error ? [] : files, bodies: r && r.bodies, errors, error };
+}
 
 // started by app.js once the app is up
 export function startConvertService(app) {
@@ -73,10 +90,20 @@ export function startConvertService(app) {
     catch (e) { try { window.parent.postMessage(m, to); } catch (e2) {} } // copying instead of moving still answers
   };
   let ready = false, chain = Promise.resolve(), waiting = 0;
-  // jumpstart-3d: one shared wait for the engine (the original started another 200 ms timer for every request sent before it was up)
-  const engineUp = new Promise((res) => { const t = setInterval(() => { if (app.kernel && app.kernel.ready) { clearInterval(t); res(); } }, 200); });
-  const waitReady = () => engineUp; // jumpstart-3d
-  waitReady().then(() => { ready = true; reply({ js3d: "ready", version: VERSION }); });
+  // jumpstart-3d: one shared wait for the engine (the original started another 200 ms timer for every request sent before it was up).
+  // It ends with an error when the engine reports that it could not start (kernel.failed) or after ENGINE_WAIT, so the requests
+  // waiting on it are answered instead of waiting forever. A request sent after that starts a new wait (the engine may be up by then).
+  let engineUp = null;
+  const waitReady = () => engineUp || (engineUp = new Promise((res, rej) => {
+    const t0 = Date.now();
+    const t = setInterval(() => {
+      const k = app.kernel;
+      if (k && k.ready) { clearInterval(t); res(); }
+      else if (k && k.failed) { clearInterval(t); rej(new Error("The geometry engine could not start here (" + k.failed + "), so nothing can be converted.")); }
+      else if (Date.now() - t0 > ENGINE_WAIT) { clearInterval(t); rej(new Error("The geometry engine did not start within " + ENGINE_WAIT / 60000 + " minutes, so nothing can be converted.")); }
+    }, 200);
+  }).then(() => { if (!ready) { ready = true; reply({ js3d: "ready", version: VERSION }); } }, (err) => { engineUp = null; throw err; }));
+  waitReady().catch(() => {}); // jumpstart-3d: answered per request below
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || window.parent === window) return; // jumpstart-3d: only the page this frame is in may ask
     const m = e.data;
@@ -93,12 +120,15 @@ export function startConvertService(app) {
     const text = m.text, origin = e.origin;
     if (!ready) reply({ js3d: "busy", id, note: "starting" }, null, origin);
     waiting++;
+    const up = waitReady(); // jumpstart-3d: the wait this request joins: if it fails, every request that joined it is answered with the error
+    up.catch(() => {}); // jumpstart-3d: handled when this request's turn comes
     // one design at a time
     chain = chain.then(async () => {
-      await waitReady();
       try {
+        await up; // jumpstart-3d: inside the try, so a failed engine start is answered
         const r = await app.convertProject(text, formats.length ? formats : ["stl"], quality);
-        reply({ js3d: "result", id, ok: !!r.files.length, files: r.files, bodies: r.bodies, errors: r.errors, error: r.files.length ? null : "There was nothing to print in this design." }, r.files.map((f) => f.bytes.buffer), origin);
+        const m = resultMessage(id, r); // jumpstart-3d: ok:false when a body failed or did not finish
+        reply(m, m.files.map((f) => f.bytes.buffer), origin);
       } catch (err) {
         reply({ js3d: "result", id, ok: false, files: [], error: (err && err.message) || String(err) }, null, origin);
       } finally { waiting--; }

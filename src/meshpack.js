@@ -30,11 +30,37 @@ function unb64(str) {
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
 }
-async function gz(bytes, back) {
-  const S = back ? globalThis.DecompressionStream : globalThis.CompressionStream;
+async function gz(bytes) { // jumpstart-3d: packing only; unpacking reads through gunzipCapped
+  const S = globalThis.CompressionStream;
   if (!S) return null;
   const st = new Blob([bytes]).stream().pipeThrough(new S("gzip"));
   return new Uint8Array(await new Response(st).arrayBuffer());
+}
+// jumpstart-3d: how big a project file's built meshes may grow when they are unpacked. A few kilobytes of gzip can expand to
+// gigabytes, so the bytes are counted as they come out and the unpacking stops at the cap: one mesh at most LIMITS.mesh, and all
+// the meshes of one Open (or one Class Quest convert request) together at most LIMITS.open (LIMITS.convert). A mesh over the cap is
+// skipped and that body is built from its recipe instead, as if the file had no built shape for it.
+export const LIMITS = { mesh: 128 * 1048576, open: 512 * 1048576, convert: 256 * 1048576 };
+export const TOO_BIG = "A built shape in this file is too big to unpack.";
+// jumpstart-3d: one budget per Open or convert request, shared by all its meshes: unpackMesh(str, budget) takes off what each mesh uses
+export const unpackBudget = (kind = "open") => ({ left: Object.hasOwn(LIMITS, kind) ? LIMITS[kind] : LIMITS.open });
+async function gunzipCapped(bytes, max) { // jumpstart-3d
+  const S = globalThis.DecompressionStream;
+  if (!S) throw new Error("This browser cannot unpack built shapes.");
+  const reader = new Blob([bytes]).stream().pipeThrough(new S("gzip")).getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { reader.cancel().catch(() => {}); throw new Error(TOO_BIG); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.byteLength; }
+  return out;
 }
 export async function packMesh(mesh) {
   const json = JSON.stringify(mesh, (k, v) => {
@@ -46,9 +72,13 @@ export async function packMesh(mesh) {
   const z = await gz(raw).catch(() => null);
   return z ? "g:" + b64(z) : "j:" + b64(raw);
 }
-export async function unpackMesh(str) {
+export async function unpackMesh(str, budget = unpackBudget()) { // jumpstart-3d: budget
+  const max = Math.max(0, Math.min(LIMITS.mesh, budget.left)); // jumpstart-3d
+  if (typeof str !== "string" || str.length > (max / 3) * 4 * 1.01 + 64) throw new Error(TOO_BIG); // jumpstart-3d: base64 is 4 characters for 3 bytes (gzip of hard-to-pack data is a little bigger)
   let raw = unb64(str.slice(2));
-  if (str.startsWith("g:")) raw = await gz(raw, true);
+  if (str.startsWith("g:")) raw = await gunzipCapped(raw, max); // jumpstart-3d
+  if (raw.length > max) throw new Error(TOO_BIG); // jumpstart-3d
+  budget.left -= raw.length; // jumpstart-3d
   return JSON.parse(new TextDecoder().decode(raw), (k, v) => {
     if (v && typeof v === "object" && typeOf(v.$t) && typeof v.d === "string") { // jumpstart-3d: typeOf
       const T = typeOf(v.$t), b = unb64(v.d); // jumpstart-3d

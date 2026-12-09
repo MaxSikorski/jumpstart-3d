@@ -233,7 +233,11 @@ export function setBodyProps(ids, props, label = "Edit") {
   store.update((doc) => {
     for (const id of ids) {
       const b = findBody(doc, id);
-      if (b) Object.assign(b, props);
+      if (!b) continue; // jumpstart-3d
+      Object.assign(b, props);
+      // jumpstart-3d: one colour for a multicolour group turns Multicolor off, as Beginner's colour buttons do (beginner.js paint), so
+      // jumpstart-3d: the colour shows (the page API's and MCP's set_color come here)
+      if (props.color != null && b.node && b.node.t === "group" && b.node.multi) b.node.multi = false;
     }
   }, label);
 }

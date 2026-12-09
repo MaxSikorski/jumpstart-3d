@@ -149,6 +149,7 @@ const INDICES = new Map([["Uint32Array", Uint32Array], ["Int32Array", Int32Array
 const BYTES = new Map([["Uint8Array", Uint8Array]]);
 export function parseScanProject(buf, opts = {}) {
   const maxPics = opts.maxPics || PROJECT_LIMITS.pics, maxScans = opts.maxScans || PROJECT_LIMITS.scans;
+  const maxPoints = opts.maxPoints || SCAN_POINT_LIMIT; // jumpstart-3d: the most points one scan may have on this device
   const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   if (u8.length < 14 || new TextDecoder().decode(u8.subarray(0, 10)) !== "JS3DSCAN1\n") throw new Error("That isn't a Scan Studio project (.jsscan).");
   const hl = new DataView(u8.buffer, u8.byteOffset + 10, 4).getUint32(0, true);
@@ -161,40 +162,68 @@ export function parseScanProject(buf, opts = {}) {
     if (!isObj(r) || !Number.isInteger(r.off) || !Number.isInteger(r.len) || r.off < 0 || r.len < 0 || r.off + r.len > size) throw damaged(what + " is outside the file");
     return [base + r.off, base + r.off + r.len];
   };
-  const array = (r, types, what) => {
+  // jumpstart-3d: two passes. The first checks every record (the ones past the limits too) and adds up the bytes the kept
+  // ones will copy, without copying anything; the second copies. So a file whose records point many scans or pictures at
+  // one big range (each copied again) is refused before anything is allocated, and so is a scan past the point limit.
+  const spec = (r, types, what) => {
     if (r == null) return null;
     const T = isObj(r) && typeof r.type === "string" ? types.get(r.type) : undefined;
     if (!T) throw damaged(what + " has an unknown kind of numbers");
     const [a, b] = range(r, what);
     if ((b - a) % T.BYTES_PER_ELEMENT) throw damaged(what + " has a broken length");
-    return new T(u8.slice(a, b).buffer);
+    return { T, a, b, n: (b - a) / T.BYTES_PER_ELEMENT };
   };
-  const coords = (r, what) => { const A = array(r, COORDS, what); if (!A) return null; if (A.length % 3) throw damaged(what + " has a broken length"); return A instanceof Float32Array ? A : Float32Array.from(A); };
+  const coordSpec = (r, what) => {
+    const s = spec(r, COORDS, what);
+    if (s && s.n % 3) throw damaged(what + " has a broken length");
+    if (s && s.n / 3 > maxPoints) throw new Error("That Scan Studio project has a scan with " + (s.n / 3).toLocaleString() + " points: more than this device can open (" + maxPoints.toLocaleString() + "), so it wasn't opened. What you had open is still here.");
+    return s;
+  };
+  const copy = (s) => (s ? new s.T(u8.slice(s.a, s.b).buffer) : null);
+  const coords = (s) => { const A = copy(s); return !A || A instanceof Float32Array ? A : Float32Array.from(A); };
 
+  for (const k of ["frames", "scans"]) if (meta[k] != null && !Array.isArray(meta[k])) throw damaged("its list of " + (k === "frames" ? "pictures" : "scans") + " can't be read");
   const framesIn = Array.isArray(meta.frames) ? meta.frames : [];
-  const frames = [];
-  for (const f of framesIn.slice(0, maxPics)) {
+  const scansIn = Array.isArray(meta.scans) ? meta.scans : [];
+  let bytes = 0;
+  const frameSpecs = framesIn.map((f, i) => {
     if (!isObj(f)) throw damaged("a picture is missing");
     const W = f.W, H = f.H;
     if (!Number.isInteger(W) || !Number.isInteger(H) || W < 1 || H < 1 || W > PROJECT_LIMITS.side || H > PROJECT_LIMITS.side) throw damaged("a picture has a bad size");
     const [a, b] = range(f.img, "a picture");
-    frames.push({ img: u8.subarray(a, b), W, H, ang: cleanAngle(f.ang), photo: f.photo === true, name: cleanName(f.name) });
-  }
-  const scansIn = Array.isArray(meta.scans) ? meta.scans : [];
-  const scans = [];
-  for (const s2 of scansIn.slice(0, maxScans)) {
+    if (i < maxPics) bytes += b - a; // each picture is copied into its own Blob when opened
+    return [a, b];
+  });
+  const scanSpecs = scansIn.map((s2, i) => {
     if (!isObj(s2)) throw damaged("a scan is missing");
-    const sc = { name: cleanName(s2.name), source: typeof s2.source === "string" && /^[a-z]{1,20}$/.test(s2.source) ? s2.source : null, unitNow: oneOf(s2.unitNow, UNITS), visible: s2.visible !== false };
+    let out;
     if (s2.V != null) {
-      const V = coords(s2.V, "a scan's points"), I = array(s2.I, INDICES, "a scan's triangles"), C = array(s2.MC, BYTES, "a scan's colors");
-      if (!I || I.length % 3) throw damaged("a scan's triangles are broken");
-      const m = cleanMesh({ V, I, C });
+      out = { V: coordSpec(s2.V, "a scan's points"), I: spec(s2.I, INDICES, "a scan's triangles"), MC: spec(s2.MC, BYTES, "a scan's colors") };
+      if (!out.I || out.I.n % 3) throw damaged("a scan's triangles are broken");
+    } else {
+      out = { P: coordSpec(s2.P, "a scan's points"), C: spec(s2.C, BYTES, "a scan's colors"), N: coordSpec(s2.N, "a scan's normals") };
+      if (!out.P || out.P.n < 3) throw damaged("a scan has no points");
+    }
+    if (i < maxScans) for (const s of Object.values(out)) if (s) bytes += s.b - s.a;
+    return out;
+  });
+  if (bytes > size) throw damaged("its scans or pictures share the same bytes");
+  if (!framesIn.length && !scansIn.length) throw new Error("That Scan Studio project has no scans or pictures, so it wasn't opened. What you had open is still here.");
+
+  const frames = framesIn.slice(0, maxPics).map((f, i) => {
+    const [a, b] = frameSpecs[i];
+    return { img: u8.subarray(a, b), W: f.W, H: f.H, ang: cleanAngle(f.ang), photo: f.photo === true, name: cleanName(f.name) };
+  });
+  const scans = [];
+  for (const [i, s2] of scansIn.slice(0, maxScans).entries()) {
+    const sp = scanSpecs[i];
+    const sc = { name: cleanName(s2.name), source: typeof s2.source === "string" && /^[a-z]{1,20}$/.test(s2.source) ? s2.source : null, unitNow: oneOf(s2.unitNow, UNITS), visible: s2.visible !== false };
+    if (sp.V) {
+      const m = cleanMesh({ V: coords(sp.V), I: copy(sp.I), C: copy(sp.MC) });
       if (!m) throw damaged("a scan has no usable triangles");
       sc.mesh = m;
     } else {
-      const P = coords(s2.P, "a scan's points");
-      if (!P || P.length < 3) throw damaged("a scan has no points");
-      const s = cleanScan({ P, I: null, C: array(s2.C, BYTES, "a scan's colors"), N: coords(s2.N, "a scan's normals") });
+      const s = cleanScan({ P: coords(sp.P), I: null, C: copy(sp.C), N: coords(sp.N) });
       if (s.P.length < 3) throw damaged("a scan has no usable points");
       sc.P = s.P; sc.C = s.C; sc.N = s.N;
     }
@@ -206,4 +235,18 @@ export function parseScanProject(buf, opts = {}) {
     device: oneOf(meta.device, DEVICES), frames, scans,
     dropped: { frames: Math.max(0, framesIn.length - maxPics), scans: Math.max(0, scansIn.length - maxScans) },
   };
+}
+
+// jumpstart-3d: what Scan Studio would lose on closing. workKey(ui) is the work as it stands: an edit counter (every
+// undo step, undo and redo bumps it), each picture and each scan, and each scan's surface or points. unsavedWork(ui) is
+// true when there are scans or pictures and they aren't the ones last saved or opened (ui.savedKey).
+export function workKey(ui) {
+  const key = [ui.edits || 0, ui.frames.length, ...ui.frames];
+  for (const sc of ui.scans) key.push(sc, sc.mesh || null, sc.P || null);
+  return key;
+}
+export function unsavedWork(ui) {
+  if (!ui || (!ui.frames.length && !ui.scans.length)) return false;
+  const now = workKey(ui), was = ui.savedKey;
+  return !Array.isArray(was) || was.length !== now.length || now.some((v, i) => v !== was[i]);
 }

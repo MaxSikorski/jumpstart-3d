@@ -1,0 +1,188 @@
+// jumpstart-3d: review findings on the port of the JumpStart original 3.0.8.62, in src/projects.js:
+// - C1: convertProject (Class Quest's convert frame) never exports a print with a body missing: a body that failed, or that was
+//   still building (a very slow body shows a see-through stand-in with shape data while it builds) when the wait ended, is named in
+//   the result, and nothing is exported;
+// - C3: a file's built meshes are unpacked within one budget for the whole file (meshpack.js LIMITS), on Open as in convert mode;
+// - C4: built meshes from a file belong to the design that file opened: loading any other design forgets them, so a later design
+//   with the same recipe is built from its own recipe, never drawn (and packed) with the first file's shape.
+// Runs src/projects.js in Node with stand-ins (test/bridgenode.mjs) inside a convert frame, so app.convertProject is on.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { gunzipSync } from "node:zlib";
+
+// a convert frame on file:// inside a parent page: set before any app module reads it
+globalThis.window = globalThis;
+globalThis.parent = { postMessage() {} };
+globalThis.location = { hash: "#js3d-convert", protocol: "file:", search: "", href: "file:///app.html", origin: "null" };
+globalThis.addEventListener ??= () => {};
+globalThis.FileReader ??= class {}; // replaced per test (t.mock.property needs it to exist)
+
+const { bridge } = await import("./bridgenode.mjs");
+const { CONVERT } = await import("../src/convertmode.js");
+const { initProjects } = await import("../src/projects.js");
+const { KernelClient } = await import("../src/kernelClient.js");
+const { packMesh, LIMITS } = await import("../src/meshpack.js");
+const { store, newDoc } = await import("../src/store.js");
+
+const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const tri = () => ({
+  vertices: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10]), normals: new Float32Array(12),
+  triangles: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]), lines: new Float32Array([0, 0, 0, 1, 0, 0]),
+  faceGroups: [[0, 12]], edgeGroups: [[0, 2]], volume: 1,
+});
+const box = (id, name) => ({ id, name, color: "#3366cc", m: I.slice(), node: { t: "prim", kind: "box", p: { w: 10, d: 10, h: 10 }, mods: [] } });
+const projectText = (bodies, built) => JSON.stringify({ doc: { ...newDoc("Test", "beginner"), bodies }, ...(built ? { built: { items: built } } : {}) });
+
+// a small DOM (as in test/meshstore.test.mjs): getElementById hands out one stand-in element per id
+function dom(t) {
+  const make = () => ({
+    nodeType: 1, style: {}, children: [], events: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute(key, value) { this[key] = value; },
+    addEventListener(type, f) { this.events[type] = f; },
+    append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node); } },
+    prepend(node) { node.parent = this; this.children.unshift(node); },
+    querySelector(selector) { return selector === "small" ? { textContent: "" } : null; },
+    remove() {}, focus() {}, click() {},
+  });
+  const ids = new Map();
+  t.mock.property(globalThis, "document", {
+    ...make(), body: make(),
+    createElement: make, createTextNode: (text) => ({ nodeType: 3, text }),
+    querySelectorAll: () => [],
+    getElementById(id) { if (!ids.has(id)) ids.set(id, make()); return ids.get(id); },
+  });
+  t.mock.method(globalThis, "setInterval", () => 0);
+  const timeout = setTimeout; // the app's own later work (saves, framing) must not hold the test process open
+  t.mock.method(globalThis, "setTimeout", (fn, delay) => { const h = timeout(fn, delay); h.unref && h.unref(); return h; });
+}
+
+// The scene as convertProject sees it. state: body id -> "ok" (built), "error", "standin" (a very slow body showing an earlier
+// step of itself while it builds) or "pending"
+function fakeScene(state) {
+  const view = (id) => {
+    const b = store.doc.bodies.find((x) => x.id === id), st = state.get(id) || "ok";
+    if (!b) return undefined;
+    const group = { matrix: { elements: I.slice() } };
+    if (st === "ok") return { data: tri(), key: b._key, pending: false, group };
+    if (st === "standin") return { data: tri(), key: "pre:" + b._key, pending: true, standIn: true, group };
+    return { data: null, key: undefined, pending: st === "pending", group };
+  };
+  return {
+    views: { get size() { return store.doc.bodies.length; }, get: view },
+    errors: { has: (id) => state.get(id) === "error", clear() {}, set() {}, delete() {} },
+    busy: () => [...state.values()].some((s) => s === "pending" || s === "standin"),
+    allBox: () => ({ isEmpty: () => true }),
+  };
+}
+function fakeKernel(state) {
+  return {
+    queue: new Map(), inflight: null, disk: true, seeded: [], unseeds: 0,
+    get: (key) => { const st = state.get(String(key).slice(2)) || "ok"; return st === "ok" ? { ok: true } : st === "error" ? { ok: false, error: "boom" } : undefined; },
+    seed(list) { this.seeded.push(...list); }, unseed() { this.unseeds++; this.seeded = []; },
+  };
+}
+
+function start(t, { state = new Map(), kernel } = {}) {
+  dom(t);
+  const { app, toasts } = bridge();
+  store.on((k) => { if (k === "load") for (const b of store.doc.bodies) b._key = "k:" + b.id; }); // the scene gives each body its recipe key
+  app.scene = fakeScene(state);
+  app.kernel = kernel || fakeKernel(state);
+  initProjects(app);
+  return { app, toasts, state };
+}
+// the clock convertProject's wait reads: every reading is a minute later, so its five-minute limit passes in a few steps
+function fastClock(t) {
+  const now = Date.now;
+  let skew = 0;
+  t.mock.method(Date, "now", () => now() + (skew += 60000));
+}
+
+test("the test runs in a convert frame", () => assert.equal(CONVERT, true));
+
+test("convert: a body still building when the wait ends is named, and nothing is exported", async (t) => {
+  const { app, state } = start(t);
+  fastClock(t);
+  state.set("a", "ok"); state.set("v", "standin");
+  const r = await app.convertProject(projectText([box("a", "Base"), box("v", "Twisted vase")]), ["stl", "3mf"]);
+  assert.deepEqual(r.pending, ["Twisted vase"], "the vase shows only its stand-in: it is not done");
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.files, [], "no file with the vase missing (or as its stand-in)");
+  assert.equal(r.bodies, 2);
+});
+
+test("convert: a body that failed is named, and nothing is exported", async (t) => {
+  const { app, state } = start(t);
+  state.set("a", "ok"); state.set("l", "error");
+  const r = await app.convertProject(projectText([box("a", "Base"), box("l", "Lid")]), ["stl"]);
+  assert.deepEqual(r.errors, ["Lid"]);
+  assert.deepEqual(r.pending, []);
+  assert.deepEqual(r.files, []);
+});
+
+test("convert: every body built gives the files", async (t) => {
+  const { app, state } = start(t);
+  state.set("a", "ok"); state.set("b", "ok");
+  const r = await app.convertProject(projectText([box("a", "Base"), box("b", "Lid")]), ["stl", "3mf"]);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.files.map((f) => f.fmt), ["stl", "3mf"]);
+  assert.equal(new DataView(r.files[0].bytes.buffer, r.files[0].bytes.byteOffset).getUint32(80, true), 8, "both bodies' 4 triangles");
+});
+
+test("convert: one request's built meshes are unpacked within one budget", async (t) => {
+  const kernel = fakeKernel(new Map());
+  const { app } = start(t, { kernel });
+  const saved = { ...LIMITS };
+  t.after(() => Object.assign(LIMITS, saved));
+  // each mesh is about 1 KB of JSON; the request may unpack 1.5 KB in all
+  const one = await packMesh(tri()), size = gunzipSync(Buffer.from(one.slice(2), "base64")).length;
+  LIMITS.convert = Math.round(size * 1.5);
+  await app.convertProject(projectText([box("a", "A"), box("b", "B")], [{ key: "box:a", ms: 60000, data: one }, { key: "box:b", ms: 60000, data: one }]), ["stl"]);
+  assert.equal(kernel.seeded.length, 1, "the second mesh is over the request's budget, so that body is built instead");
+});
+
+test("Open: a file's built meshes are forgotten when another design loads", async (t) => {
+  const k = new KernelClient({}); k.ready = true; k.worker = { postMessage() {} }; k.disk = false;
+  const { app } = start(t, { kernel: k });
+  t.after(() => { clearTimeout(k.watchdog); clearTimeout(k.noteTimer); });
+  const reads = [];
+  t.mock.property(globalThis, "FileReader", class { readAsText(f) { this.result = f.text; reads.push(new Promise((r) => setTimeout(async () => { await this.onload(); r(); }, 0))); } });
+  const open = async (name, text) => {
+    document.getElementById("file-import").onchange({ target: { files: [{ name, text }], value: "" } });
+    while (!reads.length) await new Promise((r) => setTimeout(r, 0));
+    await reads.shift();
+  };
+  const KEY = "box:20,20,20";
+  await open("first.json", projectText([box("a", "Cube")], [{ key: KEY, ms: 60000, data: await packMesh(tri()) }]));
+  assert.equal(store.doc.name, "Test");
+  assert.equal(k.seeded.size, 1, "the opened file's own body uses its built mesh");
+  const first = store.doc;
+  store.load({ ...first }); // the same design loaded again (a restore, say) keeps them
+  assert.equal(k.seeded.size, 1);
+  store.load(newDoc("Another", "beginner")); // any other design
+  assert.equal(k.seeded.size, 0, "a design with the same recipe now builds it, instead of taking the first file's shape");
+  // and a mesh already drawn from the file is gone too
+  k.seed([{ key: KEY, mesh: tri() }]);
+  k.request([{ id: "x", key: KEY, node: { t: "prim" } }]);
+  assert.equal(k.get(KEY).fromFile, true);
+  await open("first.json", projectText([box("a", "Cube")], [{ key: KEY, ms: 60000, data: await packMesh(tri()) }]));
+  await open("second.json", projectText([box("b", "Cube")]));
+  assert.equal(k.seeded.size, 0, "a file without built meshes keeps none of the last file's");
+  assert.equal(k.get(KEY), undefined);
+});
+
+test("Open: all of a file's built meshes share one budget", async (t) => {
+  const kernel = fakeKernel(new Map());
+  start(t, { kernel });
+  const saved = { ...LIMITS };
+  t.after(() => Object.assign(LIMITS, saved));
+  const one = await packMesh(tri()), size = gunzipSync(Buffer.from(one.slice(2), "base64")).length;
+  LIMITS.open = Math.round(size * 1.5);
+  let done;
+  const read = new Promise((r) => { done = r; });
+  t.mock.property(globalThis, "FileReader", class { readAsText(f) { this.result = f.text; setTimeout(async () => { await this.onload(); done(); }, 0); } });
+  document.getElementById("file-import").onchange({ target: { files: [{ name: "two.json", text: projectText([box("a", "A"), box("b", "B")], [{ key: "box:a", ms: 60000, data: one }, { key: "box:b", ms: 60000, data: one }]) }], value: "" } });
+  await read;
+  assert.equal(kernel.seeded.length, 1, "the second mesh is over the Open budget");
+});

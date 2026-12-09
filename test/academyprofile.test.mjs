@@ -216,3 +216,56 @@ test("wire formats: the QR text Class Quest reads and the downloaded profile fil
   assert.deepEqual({ ...back, mastered: { ...back.mastered } }, p);
   assert.deepEqual(cleanState({ profiles: "x" }), { profiles: [], active: null }, "a broken store does not break the chooser");
 });
+
+// jumpstart-3d: review of the 3.0.8.62 port: two tabs open for one student. Each tab loaded the profiles once, so the second tab's
+// save wrote its old copy over the first tab's work. Now every change is made to what is stored at that moment, and a tab follows
+// the other's saves (the storage event). Two separate module instances share one fake localStorage, as two tabs share the real one.
+test("two tabs: mastering different lessons for one student keeps both, and a tab follows the other's saves", async () => {
+  const ls = fakeStorage({ [KEY]: JSON.stringify({ profiles: [maria(), { id: "ap2", first: "Sam", last: "Chen", grade: 7 }], active: "apmaria1" }) });
+  Object.defineProperty(globalThis, "localStorage", { value: ls, configurable: true, writable: true });
+  const listeners = [];
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "addEventListener");
+  Object.defineProperty(globalThis, "addEventListener", { value: (type, fn) => listeners.push([type, fn]), configurable: true, writable: true });
+  try {
+    const tab = async (q) => {
+      const mod = await import("../src/academyprofile.js?" + q);
+      const toasts = [], captured = {};
+      const app = { toast: (m, k) => toasts.push([m, k || ""]), tutorials: { list: [] } };
+      const academy = mod.initAcademy(app, { docName: () => "Lopez, Maria, Thing", loadUI: async () => ({ initAcademyUI: (a, c) => { captured.core = c; return { open() {}, showQR() {}, showCheck() {} }; } }) });
+      await academy.load();
+      return { academy, core: captured.core, toasts };
+    };
+    const A = await tab("tabA"), B = await tab("tabB");
+    const pass = (t, id, title) => t.academy.report({ tut: { id, title, item: title, mode: "beginner" }, steps: [], ok: true }, {});
+    assert.equal(pass(A, "b-t-gem", "Gem trophy"), true);
+    assert.equal(pass(B, "b-bookmark", "Bookmark"), true); // B never saw A's save
+    const stored = () => JSON.parse(ls.getItem(KEY));
+    assert.deepEqual(Object.keys(stored().profiles[0].mastered).sort(), ["b-bookmark", "b-t-gem"], "the second save keeps the first tab's lesson");
+    // the storage event: A hears B's save and shows it without a reload
+    for (const [type, fn] of listeners.filter(([t]) => t === "storage")) fn({ key: KEY, newValue: ls.getItem(KEY) });
+    assert.deepEqual(Object.keys(A.academy.profile().mastered).sort(), ["b-bookmark", "b-t-gem"], "tab A follows tab B's save");
+    // A removes Sam; B (which still lists Sam) edits Maria: Sam stays removed, and Maria keeps both lessons
+    assert.equal(A.core.removeProfile("ap2"), true);
+    const bMaria = B.core.state().profiles.find((p) => p.id === "apmaria1");
+    assert.ok(B.core.updateProfile(bMaria, { avatar: "🐼" }));
+    assert.deepEqual(stored().profiles.map((p) => p.id), ["apmaria1"], "a removed profile is not brought back by the other tab");
+    assert.equal(stored().profiles[0].avatar, "🐼");
+    assert.deepEqual(Object.keys(stored().profiles[0].mastered).sort(), ["b-bookmark", "b-t-gem"]);
+    // each tab keeps its own active student when the other switches
+    assert.ok(A.core.addProfile({ id: "ap3", first: "Lee", last: "Park", grade: 6 }));
+    pass(B, "b-marker", "Garden plant marker");
+    assert.equal(B.academy.profile().id, "apmaria1", "B is still Maria's tab");
+    assert.deepEqual(Object.keys(stored().profiles.find((p) => p.id === "apmaria1").mastered).sort(), ["b-bookmark", "b-marker", "b-t-gem"]);
+    assert.deepEqual(stored().profiles.map((p) => p.id), ["apmaria1", "ap3"], "Lee, added by A, kept by B's save");
+    // A removes Maria while B is still working as her: B's pass keeps her (with every lesson) rather than losing the work
+    assert.equal(A.core.removeProfile("apmaria1"), true);
+    assert.equal(pass(B, "b-t-pyramid", "Pyramid paperweight"), true);
+    const back = stored().profiles.find((p) => p.id === "apmaria1");
+    assert.ok(back, "Maria is kept by the tab that just recorded her work");
+    assert.deepEqual(Object.keys(back.mastered).sort(), ["b-bookmark", "b-marker", "b-t-gem", "b-t-pyramid"]);
+    assert.equal(B.academy.profile().id, "apmaria1");
+    assert.deepEqual(A.toasts.concat(B.toasts).filter(([, k]) => k === "err"), []);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "addEventListener", saved); else delete globalThis.addEventListener;
+  }
+});

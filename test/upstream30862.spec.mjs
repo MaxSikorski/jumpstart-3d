@@ -6,11 +6,36 @@
 // closed solids of the right size), Autoform, the Beginner Ruler, the shape library (ready-made multicolor
 // groups; the picture sheet loads only when shown), and Scan Studio (loads on first open, reads a point file,
 // saves an STL, and a .jsscan project comes back the same).
+// jumpstart-3d: and the review fixes of the port: Scan Studio asks before closing with work not saved (Escape in a box only leaves
+// the box), Simple's More › Shapes and Search tools add a basic shape whatever the strip shows, the Ruler lets a dialog take Escape
+// first and reads in inches, Send to Class Quest shows only the newest code, a multicolor kit keeps its colors when resized,
+// share links carry Autoform sheets, scans and Multicolor off, the Academy fits a phone, and Convert answers ok:false when a body
+// failed or the engine could not start.
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { VERSION } from "../src/version.js";
 import { body, boot, bodies, buildOf, exportBytes, IDENTITY, loadDoc, newDoc, openMaker, prim, sha256, waitIdle, watchErrors } from "./helpers.mjs";
 
 const translated = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+const fixture = (name) => { const j = JSON.parse(readFileSync(new URL(`./projects/${name}.json`, import.meta.url), "utf8")); return j.doc || j; };
+const bytesOf = async (download) => { const parts = []; for await (const c of await download.createReadStream()) parts.push(c); return Buffer.concat(parts); };
+// every toast the app shows from now on, in order (they go away after a few seconds)
+const recordToasts = (page) => page.evaluate(() => { const a = window.__app, show = a.toast; window.__toasts = []; a.toast = (m, ...rest) => { window.__toasts.push(String(m)); return show.call(a, m, ...rest); }; });
+const toasts = (page) => page.evaluate(() => window.__toasts.slice());
+
+// a point cloud as a 3D scanner saves it: a ball 40 mm across, with normals (PLY, text)
+function ballPly() {
+  const n = 1800, ga = Math.PI * (3 - Math.sqrt(5)), rows = [];
+  for (let i = 0; i < n; i++) {
+    const z = 1 - (2 * i + 1) / n, s = Math.sqrt(1 - z * z), a = i * ga, v = [s * Math.cos(a), s * Math.sin(a), z];
+    rows.push([v[0] * 20, v[1] * 20, v[2] * 20 + 20, ...v].map((q) => q.toFixed(5)).join(" "));
+  }
+  return `ply\nformat ascii 1.0\nelement vertex ${n}\n${["x", "y", "z", "nx", "ny", "nz"].map((p) => "property float " + p).join("\n")}\nend_header\n${rows.join("\n")}\n`;
+}
+async function importScan(page, name, text) {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator("#sc-open").click()]);
+  await chooser.setFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
+}
 
 // the page's resource list (the buffer is enlarged before boot, so nothing loaded at startup falls out of it)
 const loadedFiles = (page, re) => page.evaluate((src) => performance.getEntriesByType("resource").map((e) => e.name).filter((n) => new RegExp(src).test(n)), re.source);
@@ -402,6 +427,10 @@ test.describe("in the app", () => {
     expect(car.colors).toBeGreaterThanOrEqual(4);
     expect(car.mats).toBeGreaterThanOrEqual(6); // drawn in its colors, not one
     expect((await bodies(page))[0].error).toBeNull();
+    // jumpstart-3d: review fix B5: a ready-made kit offers Multicolor, ticked
+    await page.evaluate(() => window.__app.select([window.__store.doc.bodies[0].id]));
+    await expect(page.locator("#insp-multi")).toBeChecked();
+    await expect(page.locator("#insp-multi-row")).toHaveText("Multicolor (each part keeps its color)");
     expect(errors).toEqual([]);
   });
 
@@ -417,16 +446,8 @@ test.describe("in the app", () => {
     await expect(page.locator("#scanstudio")).toBeVisible();
     if (site) expect(await loadedFiles(page, SCAN_CHUNK)).toHaveLength(1);
 
-    // a point cloud as a 3D scanner saves it: a ball 40 mm across, with normals (PLY, text)
-    const n = 1800, ga = Math.PI * (3 - Math.sqrt(5)), rows = [];
-    for (let i = 0; i < n; i++) {
-      const z = 1 - (2 * i + 1) / n, s = Math.sqrt(1 - z * z), a = i * ga, v = [s * Math.cos(a), s * Math.sin(a), z];
-      rows.push([v[0] * 20, v[1] * 20, v[2] * 20 + 20, ...v].map((q) => q.toFixed(5)).join(" "));
-    }
-    const ply = `ply\nformat ascii 1.0\nelement vertex ${n}\n${["x", "y", "z", "nx", "ny", "nz"].map((p) => "property float " + p).join("\n")}\nend_header\n${rows.join("\n")}\n`;
     await page.selectOption("#sc-device", "scanner");
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator("#sc-open").click()]);
-    await chooser.setFiles({ name: "ball.ply", mimeType: "application/octet-stream", buffer: Buffer.from(ply) });
+    await importScan(page, "ball.ply", ballPly());
     const info1 = page.locator("#sc-info");
     await expect(info1).toBeVisible({ timeout: 90_000 }); // Basic level: the points become a surface straight away
     await expect(page.locator("#sc-busy")).toHaveCount(0);
@@ -469,6 +490,339 @@ test.describe("in the app", () => {
     expect(errors).toEqual([]);
   });
 
+  // jumpstart-3d: review fixes S1 and S2 (rf-scan): scans live only in memory, so closing with work not saved asks first
+  test("Scan Studio: Escape in a box only leaves the box; closing with a scan not saved asks first; an empty project and a 33rd scan are refused", async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = watchErrors(page);
+    await loadDoc(page, newDoc("Scanning", "beginner"));
+    await recordToasts(page);
+    const studio = page.locator("#scanstudio"), leave = page.locator("#sc-leave"), info = page.locator("#sc-info");
+    const unsaved = () => page.evaluate(() => window.__app.scanStudio.studio._unsaved());
+    await openMaker(page, "bb-scan");
+    await expect(studio).toBeVisible();
+    await page.selectOption("#sc-device", "scanner");
+    await importScan(page, "ball.ply", ballPly());
+    await expect(info).toBeVisible({ timeout: 90_000 }); // Basic level: a surface straight away, on the Fix tab
+    await expect(page.locator("#sc-busy")).toHaveCount(0);
+    const size = await info.innerText();
+    expect(await unsaved()).toBe(true);
+
+    // Escape in a number box leaves the box, not the studio
+    await page.locator("#sc-cutz").focus();
+    await page.keyboard.press("Escape");
+    await expect(studio).toBeVisible();
+    await expect(leave).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement && document.activeElement.id)).not.toBe("sc-cutz");
+
+    // Close with the scan not saved: a question; Keep working keeps everything
+    await page.locator("#sc-close").click();
+    await expect(leave).toBeVisible();
+    await expect(leave).toContainText("Close Scan Studio?");
+    await expect(leave).toContainText("1 scan is not saved");
+    await page.locator("#sc-leave-stay").click();
+    await expect(leave).toHaveCount(0);
+    await expect(studio).toBeVisible();
+    await expect.poll(() => info.innerText()).toBe(size);
+    // Escape with the focus on the page asks the same; Escape again answers Keep working
+    await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+    await page.keyboard.press("Escape");
+    await expect(leave).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(leave).toHaveCount(0);
+    await expect(studio).toBeVisible();
+
+    // Save project from the question: the file is saved, then the studio closes
+    await page.locator("#sc-close").click();
+    await expect(leave).toBeVisible();
+    const [save] = await Promise.all([page.waitForEvent("download"), page.locator("#sc-leave-save").click()]);
+    expect(save.suggestedFilename()).toBe("ball.jsscan");
+    const project = await bytesOf(save);
+    expect(project.subarray(0, 10).toString("latin1")).toBe("JS3DSCAN1\n");
+    await expect(studio).toHaveCount(0);
+
+    // opened from that file there is nothing to lose yet
+    const openProject = async (name, buffer) => {
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator("#sc-openproj").click()]);
+      await chooser.setFiles({ name, mimeType: "application/octet-stream", buffer });
+    };
+    await openMaker(page, "bb-scan");
+    await expect(studio).toBeVisible();
+    await openProject("ball.jsscan", project);
+    await expect(info).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => info.innerText()).toBe(size);
+    expect(await unsaved()).toBe(false);
+    // a project file with no scans or pictures is refused, and what is open stays as it was
+    await openProject("empty.jsscan", Buffer.concat([Buffer.from("JS3DSCAN1\n", "latin1"), Buffer.from([2, 0, 0, 0]), Buffer.from("{}")]));
+    await expect.poll(async () => (await toasts(page)).filter((t) => /no scans or pictures/.test(t))).toHaveLength(1);
+    expect(await page.evaluate(() => window.__app.scanStudio.studio._ui().scans.length)).toBe(1);
+    await expect.poll(() => info.innerText()).toBe(size);
+    expect(await unsaved()).toBe(false);
+    // a change makes it unsaved again; Save project makes it saved, and then Close closes at once
+    await page.locator("#sc-smoothall").click();
+    await expect.poll(unsaved).toBe(true);
+    await expect(page.locator("#sc-busy")).toHaveCount(0);
+    await page.locator("#sc-close").click();
+    await expect(leave).toBeVisible();
+    await page.locator("#sc-leave-stay").click();
+    const [save2] = await Promise.all([page.waitForEvent("download"), page.locator("#sc-save").click()]);
+    expect(save2.suggestedFilename()).toBe("ball.jsscan");
+    expect(await unsaved()).toBe(false);
+    await page.locator("#sc-close").click();
+    await expect(studio).toHaveCount(0);
+
+    // 32 scans at most: the 33rd is refused before its file is read
+    await openMaker(page, "bb-scan");
+    await expect(studio).toBeVisible();
+    const added = await page.evaluate(() => {
+      const s = window.__app.scanStudio.studio, scan = (name) => ({ name, P: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]) });
+      let n = 0;
+      for (let i = 0; i < 32; i++) if (s._addScan(scan("s" + i))) n++;
+      return { n, more: s._addScan(scan("one more")), count: s._ui().scans.length };
+    });
+    expect(added).toEqual({ n: 32, more: false, count: 32 });
+    const before = (await toasts(page)).length;
+    await page.selectOption("#sc-device", "scanner");
+    await importScan(page, "ball.ply", ballPly());
+    await expect.poll(async () => (await toasts(page)).slice(before)).toEqual([expect.stringContaining("There are already 32 scans")]);
+    await expect(page.locator("#sc-busy")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__app.scanStudio.studio._ui().scans.length)).toBe(32);
+    await page.locator("#sc-close").click();
+    await expect(leave).toContainText("32 scans are not saved");
+    await page.locator("#sc-leave-discard").click();
+    await expect(studio).toHaveCount(0);
+    // the refused project is reported on the console by the studio's progress box; nothing else is
+    expect(errors.filter((e) => !/no scans or pictures/.test(e))).toEqual([]);
+  });
+
+  // jumpstart-3d: review fix B1 (rf-beginner): More › Shapes lists Beginner's basic shapes, not whatever the strip shows
+  test("Simple: More › Shapes adds a box while the strip shows ready-made objects, and lists the basic shapes after a reload", async ({ page }, info) => {
+    const errors = watchErrors(page);
+    const kinds = () => page.evaluate(() => window.__store.doc.bodies.map((b) => b.node.t + ":" + b.node.kind));
+    await loadDoc(page, newDoc("Simple shapes", "beginner"));
+    await page.selectOption("#dock-cat", "characters");
+    await expect(page.locator('#dock-track .tile[data-kind="box"]')).toHaveCount(0);
+    await page.evaluate(() => window.__app.setFace("simple", true));
+    await page.click("#sr-more");
+    await page.fill("#simple-find", "box");
+    await page.locator('#simple-more button[data-shape="box"]').click();
+    await expect.poll(kinds).toEqual(["prim:box"]);
+    await expect(page.locator("#dock-cat")).toHaveValue("basic");
+    await expect(page.locator('#dock-track .tile[data-kind="box"]')).toHaveCount(1);
+    await waitIdle(page);
+
+    // opened again with a ready-made category saved: the list is still the basic shapes, and a click adds one
+    await page.evaluate(() => localStorage.setItem("jumpstart.dockCat", JSON.stringify({ objects: "characters", holes: "basic" })));
+    await boot(page, info);
+    await loadDoc(page, newDoc("After a reload", "beginner"));
+    await expect(page.locator("#dock-cat")).toHaveValue("characters");
+    await page.evaluate(() => window.__app.setFace("simple", true));
+    await page.click("#sr-more");
+    await page.fill("#simple-find", "cyl");
+    const cylinder = page.locator('#simple-more button[data-shape="cylinder"]');
+    await expect(cylinder).toBeVisible();
+    await expect(cylinder).toHaveText("Cylinder");
+    await expect(page.locator('#simple-more [data-for^="dock-shape-"]:not([data-shape])')).toHaveCount(0); // no ready-made objects from the strip
+    await cylinder.click();
+    await expect.poll(kinds).toEqual(["prim:cylinder"]);
+    await waitIdle(page);
+    expect(errors).toEqual([]);
+  });
+
+  // jumpstart-3d: review fix B2 (rf-beginner): a "Beginner › Shapes" result draws the Basic shapes before it adds one
+  test("Search tools: Box adds a box while the strip shows More shapes", async ({ page }) => {
+    const errors = watchErrors(page);
+    await loadDoc(page, newDoc("Search a shape", "beginner"));
+    await recordToasts(page);
+    await page.selectOption("#dock-cat", "more");
+    await expect(page.locator('#dock-track .tile[data-kind="box"]')).toHaveCount(0);
+    await page.click("#btn-toolsearch");
+    await page.fill("#ts-input", "Box");
+    const item = page.locator("#ts-list .ts-item").filter({ has: page.locator(".ts-g", { hasText: "Beginner › Shapes" }) }).filter({ has: page.locator(".ts-l", { hasText: /^Box$/ }) });
+    await item.first().click();
+    await expect.poll(() => page.evaluate(() => window.__store.doc.bodies.map((b) => b.node.kind)), { timeout: 5000 }).toEqual(["box"]);
+    expect((await toasts(page)).filter((t) => /Couldn't find/.test(t))).toEqual([]);
+    await waitIdle(page);
+    expect(errors).toEqual([]);
+  });
+
+  // jumpstart-3d: review fixes B3 and B4 (rf-beginner)
+  test("Ruler: Escape closes a dialog first and only the next one puts the ruler away; the scale reads in inches too", async ({ page }) => {
+    const errors = watchErrors(page);
+    await loadDoc(page, newDoc("Ruler and dialogs", "beginner"));
+    const ruler = page.locator("#bb-ruler");
+    await openMaker(page, "bb-ruler");
+    await expect(ruler).toHaveAttribute("aria-pressed", "true");
+    await page.click("#btn-tutorials");
+    const tutorials = page.locator(".modal-back", { has: page.locator("#tut-tab-marble") });
+    await expect(tutorials).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tutorials).toBeHidden();
+    await expect(ruler).toHaveAttribute("aria-pressed", "true"); // still waiting to be laid down
+    await page.keyboard.press("Escape");
+    await expect(ruler).toHaveAttribute("aria-pressed", "false");
+
+    // laid at the origin with nothing selected, each arm is 100 mm: a number every 50 mm, or every inch
+    await page.evaluate(() => window.__app.beginner.ruler.place(0, 0));
+    const numbers = () => page.evaluate(() => [...document.querySelectorAll(".ruler-num")].filter((l) => !l.hidden).map((l) => l.textContent));
+    await expect.poll(numbers).toEqual(["50 mm", "100", "50 mm", "100"]);
+    await page.click("#unit-toggle"); // inches
+    await expect.poll(numbers).toEqual(["1 in", "2", "3", "1 in", "2", "3"]);
+    await page.click("#unit-toggle"); // millimetres again
+    await expect.poll(numbers).toEqual(["50 mm", "100", "50 mm", "100"]);
+    expect(errors).toEqual([]);
+  });
+
+  // jumpstart-3d: review fix H1 (rf-shell): overlapping loads (a password typed, a slow format click) show only the newest code
+  test("Send to Class Quest: a password just typed takes the code down at once, and a slow format click never replaces a newer one", async ({ page }) => {
+    const errors = watchErrors(page);
+    await loadDoc(page, newDoc("Lopez, Maria, Keychain", "beginner", { bodies: [body("b1", "Tag", prim("box", { w: 40, d: 15, h: 3, r: 0, c: 0 }))] }));
+    // the STL takes 1.5 s longer to make; the project file comes at once
+    await page.evaluate(() => { const a = window.__app, make = a.makeExportFile; a.makeExportFile = async (f) => { const r = await make(f); if (f === "stl") await new Promise((ok) => setTimeout(ok, 1500)); return r; }; });
+    await page.evaluate(() => { window.__app.beamSend.open("json"); });
+    const note = page.locator("#beam-send .bs-note");
+    await expect(note).toHaveText(/^Ready: .+\.json$/, { timeout: 60_000 });
+    const state = () => page.evaluate(() => {
+      const el = document.querySelector("#beam-send beam-send"), r = el.shadowRoot, i = el.sender.info();
+      return { code: !!el.sender.enc, name: i && i.name, encrypted: i ? i.encrypted : null, goOff: r.getElementById("go").disabled, startOff: r.getElementById("start").disabled, file: r.getElementById("fsub").textContent };
+    });
+    await expect.poll(state).toMatchObject({ code: true, encrypted: false, goOff: false });
+
+    // the box is hidden in the simple layout, so it is typed into by script: the unprotected code goes in the same moment,
+    // before the 450 ms wait for more typing
+    const typed = await page.evaluate(() => {
+      const el = document.querySelector("#beam-send beam-send"), r = el.shadowRoot, pw = r.getElementById("pw");
+      pw.value = "owl"; pw.dispatchEvent(new Event("input"));
+      return { code: !!el.sender.enc, goOff: r.getElementById("go").disabled, startOff: r.getElementById("start").disabled, file: r.getElementById("fsub").textContent };
+    });
+    expect(typed).toEqual({ code: false, goOff: true, startOff: true, file: "Preparing…" });
+    await expect.poll(state, { timeout: 30_000 }).toMatchObject({ code: true, encrypted: true, name: "design.json", goOff: false });
+
+    // STL, then the project straight after: when the slow STL is made, the project's code stays
+    await page.locator('#beam-send .bs-opt[data-fmt="stl"]').click();
+    await page.locator('#beam-send .bs-opt[data-fmt="json"]').click();
+    await page.waitForTimeout(3000);
+    await expect(note).toHaveText(/^Ready: .+\.json$/);
+    await expect.poll(state).toMatchObject({ code: true, encrypted: true, name: "design.json", goOff: false });
+    await expect(page.locator('#beam-send .bs-opt[aria-checked="true"]')).toHaveAttribute("data-fmt", "json");
+    await page.locator("#beam-send .xbtn").click();
+    await expect(page.locator("#beam-send")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // jumpstart-3d: review fixes G1, G3 and G4 (rf-geometry, rf-beginner)
+  test("Multicolor: a resized kit keeps its parts' colors; one color turns Multicolor off (page API and Advanced); a group with an imported mesh has no Multicolor box", async ({ page }) => {
+    const errors = watchErrors(page);
+    const part = (x, size, color) => ({ node: prim("box", { w: size, d: size, h: size, r: 0, c: 0 }), m: translated(x, 0, 0), hole: false, color });
+    // a 10 mm red cube and a 4 mm blue one beside it: 27 mm wide
+    await loadDoc(page, newDoc("Two-color kit", "beginner", { seq: 1, bodies: [body("kit", "Kit", { t: "group", multi: true, mods: [], children: [part(0, 10, "#ff0000"), part(20, 4, "#0000ff")] })] }));
+    const look = () => page.evaluate(() => {
+      const b = window.__store.doc.bodies.find((x) => x.id === "kit"), v = window.__app.scene.views.get("kit");
+      return { multi: b.node.multi, color: b.color, parts: [...new Set(v.data.faceKids || [])].sort((p, q) => p - q), faceColors: v.mats.slice(3).map((m) => "#" + m.color.getHexString()).sort() };
+    });
+    const twoColors = { multi: true, parts: [0, 1], faceColors: ["#0000ff", "#ff0000"] };
+    await expect.poll(look).toMatchObject(twoColors);
+    await page.evaluate(() => window.__app.select(["kit"]));
+    await expect(page.locator("#insp-multi")).toBeChecked();
+
+    // twice as wide through the Width box: still every face its part's color
+    await expect(page.locator("#insp-s0")).toHaveValue("27");
+    await page.locator("#insp-s0").fill("54");
+    await page.keyboard.press("Enter");
+    await waitIdle(page);
+    expect(await page.evaluate(() => window.__store.doc.bodies[0].node.mods.map((m) => [m.t, m.k]))).toEqual([["scale", [2, 1, 1]]]);
+    expect((await bodies(page))[0].error).toBeNull();
+    expect((await worldBox(page, "kit")).size[0]).toBeCloseTo(54, 0);
+    await expect.poll(look).toMatchObject(twoColors);
+
+    // one color from the page API (MCP's set_color): Multicolor goes off and the color shows; one undo brings both back
+    await page.evaluate(() => window.JS3D.setColor(["kit"], "#00ff00"));
+    await waitIdle(page);
+    await expect.poll(look).toMatchObject({ multi: false, color: "#00ff00", faceColors: [] });
+    await page.evaluate(() => window.__app.undo());
+    await waitIdle(page);
+    await expect.poll(look).toMatchObject(twoColors);
+    // the same from Advanced's Properties color
+    await page.evaluate(() => { window.__app.setMode("advanced"); window.__app.select(["kit"]); });
+    await page.waitForSelector("#prop-color", { state: "attached" });
+    await page.evaluate(() => { const c = document.getElementById("prop-color"); c.value = "#ff00ff"; c.dispatchEvent(new Event("change")); });
+    await waitIdle(page);
+    await expect.poll(look).toMatchObject({ multi: false, color: "#ff00ff", faceColors: [] });
+    await page.evaluate(() => window.__app.setMode("beginner"));
+
+    // an imported mesh in a group: it builds on the mesh engine, which keeps no parts, so no Multicolor box is offered
+    const stl = fixture("import-stl-mesh");
+    await loadDoc(page, newDoc("Mesh and box", "beginner", { seq: 1, assets: stl.assets, bodies: [
+      body("mixed", "Mixed", { t: "group", multi: false, mods: [], children: [{ node: stl.bodies[0].node, m: IDENTITY, hole: false, color: "#ff0000" }, part(30, 10, "#0000ff")] }),
+    ] }));
+    expect((await bodies(page))[0].error).toBeNull();
+    expect(await page.evaluate(() => window.__app.scene.views.get("mixed").data.noMulticolor)).toBe(true);
+    await page.evaluate(() => window.__app.select(["mixed"]));
+    await expect(page.locator("#insp-s0")).toBeVisible(); // the inspector is up
+    await expect(page.locator("#insp-multi")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  // jumpstart-3d: review fixes H2 and H3 (rf-shell): body.autoform, body.scan and multi:false were refused as damaged
+  test("Share link: a design with an Autoform sheet, a scan and a group with Multicolor off opens on another computer", async ({ page, browser }, info) => {
+    const errors = watchErrors(page);
+    const stl = fixture("import-stl-mesh");
+    const part = (x, color) => ({ node: prim("box", { w: 10, d: 10, h: 10, r: 0, c: 0 }), m: translated(x, 0, 0), hole: false, color });
+    const sheet = { t: 1, gap: 0.3, margin: 5 };
+    const doc = newDoc("Formed, scanned and painted", "beginner", { seq: 3, assets: stl.assets, bodies: [
+      { ...stl.bodies[0], id: "sheet", name: "Sheet", autoform: sheet },
+      { ...stl.bodies[0], id: "scan", name: "Scan", m: translated(30, 0, 0), scan: { tris: 12 } },
+      body("kit", "Kit", { t: "group", multi: false, mods: [], children: [part(0, "#ff0000"), part(20, "#0000ff")] }, translated(0, 40, 0)),
+    ] });
+    await loadDoc(page, doc);
+    expect((await bodies(page)).filter((b) => b.error)).toEqual([]);
+    await page.click("#btn-export");
+    await page.click("#btn-share-link");
+    await expect(page.locator("#share-dialog")).toBeVisible();
+    await expect(page.locator("#share-copy")).toBeEnabled();
+    const link = await page.inputValue("#share-url");
+    await page.keyboard.press("Escape");
+    const frag = link.slice(link.indexOf("#") + 1);
+    expect(frag).toMatch(/^js3d=v1\./);
+
+    // a browser that has never seen the app, given the link and nothing else
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    try {
+      const friend = await context.newPage();
+      const friendErrors = watchErrors(friend);
+      await friend.addInitScript(() => { try { localStorage.setItem("jumpstart.chisel.intro", "1"); if (localStorage.getItem("jumpstart.face") === null) localStorage.setItem("jumpstart.face", "original"); } catch (e) {} });
+      await friend.goto(info.project.use.baseURL + "#" + frag);
+      await friend.waitForFunction(() => window.__app && window.__app.kernel && window.__app.kernel.ready, null, { timeout: 90_000 });
+      await friend.waitForSelector("#loading", { state: "hidden", timeout: 20_000 });
+      await friend.waitForFunction(() => window.__app.projects.started === true, null, { timeout: 20_000 });
+      await expect(friend.locator("#share-offer")).toBeVisible();
+      await friend.click("#share-accept");
+      await expect(friend.locator("#share-offer")).toHaveCount(0);
+      await waitIdle(friend);
+      const got = await friend.evaluate(() => ({ name: window.__store.doc.name, bodies: window.__store.doc.bodies.map((b) => ({ name: b.name, autoform: b.autoform, scan: b.scan, multi: b.node.multi })), lastError: window.__app.lastError || null }));
+      expect(got).toEqual({ name: doc.name, lastError: null, bodies: [
+        { name: "Sheet", autoform: sheet, scan: undefined, multi: undefined },
+        { name: "Scan", autoform: undefined, scan: { tris: 12 }, multi: undefined },
+        { name: "Kit", autoform: undefined, scan: undefined, multi: false },
+      ] });
+      expect((await bodies(friend)).filter((b) => b.error)).toEqual([]);
+      expect(friendErrors).toEqual([]);
+    } finally { await context.close(); }
+    expect(errors).toEqual([]);
+  });
+
+  // jumpstart-3d: review fix H6 (rf-shell): the units' columns were at least 300 px wide
+  test("Academy: the units fit a 360 px phone", async ({ page }) => {
+    const errors = watchErrors(page);
+    await loadDoc(page, newDoc("On a phone", "beginner"));
+    await makeProfile(page);
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expect.poll(() => page.evaluate(() => {
+      const u = document.querySelector("#academy .ac-units"), cards = u ? [...u.querySelectorAll(".ac-unit")] : [];
+      return { units: cards.length > 0, fits: !!u && u.scrollWidth <= u.clientWidth, cardsFit: cards.every((c) => c.getBoundingClientRect().width <= innerWidth) };
+    })).toEqual({ units: true, fits: true, cardsFit: true });
+    expect(errors).toEqual([]);
+  });
+
   test("About lists what the JumpStart original 3.0.8.22 to 3.0.8.62 added", async ({ page }) => {
     await page.click("#btn-about");
     const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
@@ -480,31 +834,39 @@ test.describe("in the app", () => {
 
 // Convert mode: Class Quest frames the app with #js3d-convert and posts project files to it. Site build only, like embed.spec
 // (a made-up host page cannot frame a file:// page). The host is 127.0.0.1 and the app localhost, so they are two sites.
-test("Convert mode: hello, ready and the STL and 3MF for a project from its parent; messages from other windows get nothing; nothing is stored", async ({ page }, info) => {
-  test.skip(buildOf(info) !== "site", "a host page cannot frame the single file");
-  test.setTimeout(180_000);
-  const pageErrors = [];
-  page.on("pageerror", (e) => pageErrors.push(e.message));
+async function convertHost(page, info) {
   const port = new URL(info.project.use.baseURL).port, app = `http://localhost:${port}`, host = `http://127.0.0.1:${port}`;
   if (page.context().browser()?.browserType().name() === "chromium") await page.context().grantPermissions(["local-network-access"], { origin: host });
   await page.route(`${host}/__convert-host.html`, (route) => route.fulfill({ contentType: "text/html", body: `<script>
       window.got = []; addEventListener("message", (e) => got.push({ data: e.data, fromApp: e.source === frames[0] }));
     </script><iframe id="app" src="${app}/#js3d-convert" style="width:800px;height:600px"></iframe><iframe id="other" srcdoc="<p>another frame</p>"></iframe>` }));
+  await page.goto(`${host}/__convert-host.html`);
+  // what the frame said, files left out
+  const said = (type, id) => page.evaluate(([type, id]) => window.got.filter((m) => m.data && m.data.js3d === type && (id == null || m.data.id === id)).map((m) => ({ ...m.data, files: undefined, fromApp: m.fromApp })), [type, id]);
+  const send = (m) => page.evaluate((m) => document.getElementById("app").contentWindow.postMessage(m, "*"), m); // from the parent
+  return { app, said, send };
+}
+const projectText = (doc) => JSON.stringify({ app: "jumpstart-3d", version: 1, doc });
+const blockProject = projectText(newDoc("Lopez, Maria, Block", "beginner", { seq: 1, bodies: [body("b1", "Block", prim("box", { w: 20, d: 30, h: 10, r: 0, c: 0 }))] }));
+
+test("Convert mode: hello, ready and the STL and 3MF for a project from its parent; messages from other windows get nothing; a body that fails gets ok:false; nothing is stored", async ({ page }, info) => {
+  test.skip(buildOf(info) !== "site", "a host page cannot frame the single file");
+  test.setTimeout(240_000);
+  const pageErrors = [];
+  page.on("pageerror", (e) => pageErrors.push(e.message));
+  const { app, said, send } = await convertHost(page, info);
   // a page from the app's own address, framed by the same host later: it sees the same (partitioned) storage the convert frame had
   await page.route(`${app}/__probe.html`, (route) => route.fulfill({ contentType: "text/html", body: "<p>probe</p>" }));
-  await page.goto(`${host}/__convert-host.html`);
-  const said = (type, id) => page.evaluate(([type, id]) => window.got.filter((m) => m.data && m.data.js3d === type && (id == null || m.data.id === id)).map((m) => ({ ...m.data, files: undefined, fromApp: m.fromApp })), [type, id]);
   await expect.poll(() => said("hello"), { timeout: 30_000 }).toEqual([expect.objectContaining({ version: VERSION, fromApp: true })]);
   await expect.poll(() => said("ready"), { timeout: 120_000 }).toHaveLength(1);
 
-  const project = JSON.stringify({ app: "jumpstart-3d", version: 1, doc: newDoc("Lopez, Maria, Block", "beginner", { seq: 1, bodies: [body("b1", "Block", prim("box", { w: 20, d: 30, h: 10, r: 0, c: 0 }))] }) });
-  const convert = (id) => ({ js3d: "convert", id, text: project, formats: ["stl", "3mf"] });
+  const convert = (id) => ({ js3d: "convert", id, text: blockProject, formats: ["stl", "3mf"] });
   // not from the parent: the frame itself, and a sibling frame of the same host
   const app3d = page.frames().find((f) => f.url().startsWith(app));
   await app3d.evaluate((m) => window.postMessage(m, "*"), convert("from-itself"));
   await page.frameLocator("#other").locator("p").evaluate((p, m) => p.ownerDocument.defaultView.parent.frames[0].postMessage(m, "*"), convert("from-sibling"));
   // from the parent: converted (one at a time, in order, so anything accepted before it would have answered first)
-  await page.evaluate((m) => document.getElementById("app").contentWindow.postMessage(m, "*"), convert("real"));
+  await send(convert("real"));
   await expect.poll(() => said("result", "real"), { timeout: 120_000 }).toHaveLength(1);
   await page.waitForTimeout(1000); // room for a late answer to the others, if they were taken
   const result = await page.evaluate(() => {
@@ -528,6 +890,17 @@ test("Convert mode: hello, ready and the STL and 3MF for a project from its pare
   const answers = await page.evaluate(() => window.got.filter((m) => m.data && m.data.js3d && m.data.js3d !== "hello" && m.data.js3d !== "ready").map((m) => [m.data.js3d, m.data.id, m.fromApp]));
   expect(answers).toEqual([["result", "real", true]]);
 
+  // jumpstart-3d: review fix C1 (rf-convert): a body the engine cannot build (a fillet far bigger than the box) means no files and
+  // ok:false naming it, since a print without it would look complete. Its id is the last design's, whose error must not carry over.
+  const edge = { a: [-10, -10, 0], b: [10, -10, 0], m: [0, -10, 0], t: "LINE" };
+  await send({ js3d: "convert", id: "broken", formats: ["stl", "3mf"], text: projectText(newDoc("Lopez, Maria, Box and lid", "beginner", { seq: 2, bodies: [
+    body("b1", "Box", prim("box", { w: 20, d: 30, h: 10, r: 0, c: 0 })),
+    body("b2", "Lid", prim("box", { w: 20, d: 20, h: 20, r: 0, c: 0 }, [{ id: "f1", seq: 2, t: "fillet", edges: [edge], r: 500 }])),
+  ] })) });
+  await expect.poll(() => said("result", "broken"), { timeout: 120_000 }).toHaveLength(1);
+  expect((await said("result", "broken"))[0]).toMatchObject({ ok: false, bodies: 2, errors: ["Lid"], error: expect.stringMatching(/could not be built: Lid\b/), fromApp: true });
+  expect(await page.evaluate(() => window.got.find((m) => m.data && m.data.id === "broken").data.files)).toEqual([]);
+
   // the convert frame kept nothing: a page of the app's address in the same place finds empty storage
   await page.evaluate((src) => new Promise((res) => { const f = document.createElement("iframe"); f.id = "probe"; f.onload = res; f.src = src; document.body.append(f); }), `${app}/__probe.html`);
   const probe = page.frames().find((f) => f.url() === `${app}/__probe.html`);
@@ -540,4 +913,18 @@ test("Convert mode: hello, ready and the STL and 3MF for a project from its pare
   });
   expect(stored).toEqual({ local: [], session: [], idb: [], opfs: [], caches: [] });
   expect(pageErrors).toEqual([]);
+});
+
+// jumpstart-3d: review fix C2 (rf-convert): the engine never starting left every request waiting forever
+test("Convert mode: when the geometry engine cannot start, every request is answered ok:false with the reason, and ready never comes", async ({ page }, info) => {
+  test.skip(buildOf(info) !== "site", "a host page cannot frame the single file");
+  test.setTimeout(120_000);
+  await page.route("**/occt-gz.wasm", (route) => route.fulfill({ status: 404, body: "" })); // the engine's download fails
+  const { said, send } = await convertHost(page, info);
+  await expect.poll(() => said("hello"), { timeout: 30_000 }).toHaveLength(1);
+  for (const id of ["first", "second"]) await send({ js3d: "convert", id, text: blockProject, formats: ["stl"] });
+  await expect.poll(async () => (await said("result")).map((r) => r.id).sort(), { timeout: 60_000 }).toEqual(["first", "second"]);
+  for (const r of await said("result")) expect(r).toMatchObject({ ok: false, fromApp: true, error: expect.stringMatching(/geometry engine could not start/) });
+  expect(await page.evaluate(() => window.got.filter((m) => m.data && m.data.js3d === "result").map((m) => m.data.files))).toEqual([[], []]);
+  expect(await said("ready")).toEqual([]);
 });

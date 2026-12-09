@@ -49,6 +49,12 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 | `academyprofile.test.mjs` | Academy profiles: checks, merge, limits, report |
 | `tutorialgaps.test.mjs` | tutorial-gaps.json is well formed (no duplicate groups) |
 | `simpleadvrows.test.mjs` | Simple face rows for Scan Studio and Bender |
+| `convertengine.test.mjs` | Convert mode: the engine failing to start answers every queued request with an error |
+| `convertproject.test.mjs` | Convert: failed or pending bodies give ok:false; file meshes belong to their own design |
+| `facekids.test.mjs` | Multicolor groups keep part colours after a resize (real kernel) |
+| `setcolor-multi.test.mjs` | Setting a colour on a multicolor kit turns Multicolor off (page API) |
+| `beginner-port30862.test.mjs` | Simple shapes and tool search with strip categories, Ruler Escape and inch marks |
+| `beamsend-race.test.mjs` | Send to Class Quest: the newest stream always wins |
 | `upstream3082.spec.mjs` | Both builds: parameter-bound angled extrusion, smart fillet, hexagon pipe, and Marble Run Maker from More through Send to design |
 | `mediasrc.spec.mjs` | Both builds: no project URL requests through load or direct use; embedded pictures still display |
 

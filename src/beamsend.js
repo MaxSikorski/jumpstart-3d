@@ -72,21 +72,25 @@ export function initBeamSend(app) {
       if (p) who.append(el("span", { class: "ac-av", style: { background: p.color || "#eee" } }, p.avatar || "🙂"), el("b", {}, `${p.first} ${p.last}`), el("span", { class: "hint" }, `Grade ${p.grade}`));
       else who.append(el("span", { class: "hint" }, "Type your first and last name below."));
     };
+    let gen = 0, ready = ""; // jumpstart-3d: format clicks overlap (an STL takes a while to make): only the newest click's file is sent
+    // jumpstart-3d: "Ready" when a code is really on screen, whichever load put it there (the password box reloads the file by itself)
+    sender.addEventListener("beam-ready", () => { if (ready) note.textContent = `Ready: ${ready}`; });
     const load = async () => {
+      const my = ++gen; // jumpstart-3d
       fmtRow.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b.dataset.fmt === f ? "true" : "false"));
       note.textContent = "Getting your file ready…";
+      ready = ""; if (sender.clear) sender.clear(); // jumpstart-3d: the other format's code goes at once, and Start waits for this one
       let file = null;
       try { file = app.makeExportFile ? await app.makeExportFile(f) : null; } catch (e) { file = null; }
-      if (!back) return;
+      if (!back || my !== gen) return; // jumpstart-3d: a newer click took over
       if (!file) { note.textContent = "Nothing to send yet. Make something first (holes on their own aren't sent)."; return; }
       const name = sender.details.student || (p ? `${p.first} ${p.last}` : "");
       const [first, ...rest] = name.trim().split(/\s+/);
       const details = { student: name, first: p ? p.first : first || "", last: p ? p.last : rest.join(" "), assignment: sender.details.assignment, design: store.doc.name || "", format: f, app: "JumpStart 3D " + VERSION };
       if (p) details.grade = String(p.grade);
-      try {
-        await sender.load(new File([file.bytes], file.name), { details });
-        note.textContent = `Ready: ${file.name}`;
-      } catch (e) { note.textContent = e.message; }
+      ready = file.name; // jumpstart-3d: beam-ready says "Ready" once its code is on screen
+      try { await sender.load(new File([file.bytes], file.name), { details }); } // jumpstart-3d: null if a newer load took over
+      catch (e) { if (my === gen) note.textContent = e.message; }
     };
     for (const [v, icon, label, hint] of FORMATS) fmtRow.append(el("button", { class: "btn bs-opt", role: "radio", "data-fmt": v, "aria-checked": "false", title: `${label} (${hint})`, onclick: () => { f = v; try { localStorage.setItem(FMT_KEY, v); } catch (e) {} load(); } }, el("span", { class: "bs-ic" }, icon), el("b", {}, label), el("small", {}, hint)));
     drawWho();

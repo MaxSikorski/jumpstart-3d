@@ -48,6 +48,7 @@ export class KernelClient {
     this.queue = new Map(); // key -> {id,key,node}
     this.inflight = null;
     this.ready = false;
+    this.failed = null; // jumpstart-3d: why the engine could not start (Class Quest's convert frame stops waiting on it), until it is ready
     // jumpstart-3d: retain stall details after mesh-cache eviction.
     this.bad = new Map();
     this.solo = new Set(); // jumpstart-3d: keys of bodies a timed-out batch is retrying one at a time
@@ -250,7 +251,7 @@ export class KernelClient {
     this.ready = false;
     const w = (this.worker = new Worker(this.workerUrl, this.workerType === "classic" ? {} : { type: "module" })); // jumpstart-3d: w
     this.worker.onmessage = (ev) => w === this.worker && this.handle(ev.data); // jumpstart-3d: ignore a late reply from a terminated worker
-    this.worker.onerror = (e) => { this.onFail && this.onFail(e.message || "The geometry engine failed to start"); };
+    this.worker.onerror = (e) => { const why = e.message || "The geometry engine failed to start"; if (!this.ready) this.failed = why; this.onFail && this.onFail(why); }; // jumpstart-3d: failed (only while starting)
     this.worker.postMessage({ type: "init", parts: this.parts });
   }
   handle(msg) {
@@ -263,7 +264,7 @@ export class KernelClient {
         }
       } else this.onProgress?.(msg);
     }
-    else if (msg.type === "ready") { this.ready = true; this.sendFonts(this.worker); this.onReady && this.onReady(); this.pump(); }
+    else if (msg.type === "ready") { this.ready = true; this.failed = null; this.sendFonts(this.worker); this.onReady && this.onReady(); this.pump(); } // jumpstart-3d: failed
     else if (msg.type === "built") {
       // jumpstart-3d: late results cannot complete a newer batch.
       if (msg.req !== undefined && (msg.req !== this.inflightReq || !this.inflight)) return;
@@ -294,7 +295,7 @@ export class KernelClient {
       if (w) { this.stepWaiters.delete(msg.req); w.reject(new Error(msg.error)); return; }
       // jumpstart-3d: scoped errors must also belong to the current batch.
       if (msg.req !== undefined && this.ready && (msg.req !== this.inflightReq || !this.inflight)) return;
-      if (!this.ready) { this.onFail && this.onFail(msg.error); return; }
+      if (!this.ready) { this.failed = msg.error || "The geometry engine failed to start"; this.onFail && this.onFail(msg.error); return; } // jumpstart-3d: failed
       clearTimeout(this.watchdog);
       clearTimeout(this.noteTimer); // jumpstart-3d: clear the long-build note when results arrive
       const items = this.inflight || [];

@@ -680,11 +680,22 @@ class Sender extends Emitter {
     this.opts = Object.assign({ density: 'standard', layout: 1, fps: 10, maxBytes: 20 * 1048576 }, opts);
     this.enc = null; this.prep = null; this.timer = null; this.shown = 0; this.elapsed = 0; this.modulePx = 0;
   }
+  // jumpstart-3d: drop the code on screen (the password, name or file changed): nothing to start until the next load is ready, and a
+  // load still preparing is out of date (its result is dropped). The generation counter is local to this page; the stream is unchanged.
+  clear() {
+    this._gen = (this._gen || 0) + 1; this.pause(); this.enc = null; this.prep = null; this.details = null; this.shown = 0; this.elapsed = 0;
+    const c = this.ctx; if (c) { c.fillStyle = '#fff'; c.fillRect(0, 0, this.canvas.width, this.canvas.height); }
+  }
   async load(input, { name, password, details } = {}) {
-    this.pause(); const bytes = await toBytes(input);
-    if (bytes.length > this.opts.maxBytes) { const e = new Error(`File is ${fmtB(bytes.length)}; the limit is ${fmtB(this.opts.maxBytes)}.`); e.code = 'TOO_BIG'; throw e; }
-    this.prep = await BC.prepare(bytes, name || input.name || 'file', password || '', details); this.details = details || null;
-    this.enc = null; this._build(); this.preview(); const i = this.info(); this.emit('info', i); return i;
+    this.clear(); const gen = this._gen; // jumpstart-3d: loads overlap (each key in the password box reloads): only the newest is shown
+    try {
+      const bytes = await toBytes(input);
+      if (bytes.length > this.opts.maxBytes) { const e = new Error(`File is ${fmtB(bytes.length)}; the limit is ${fmtB(this.opts.maxBytes)}.`); e.code = 'TOO_BIG'; throw e; }
+      const prep = await BC.prepare(bytes, name || input.name || 'file', password || '', details);
+      if (gen !== this._gen) return null; // jumpstart-3d: a newer load (or a change of inputs) came first: a slow unencrypted one must not replace it
+      this.prep = prep; this.details = details || null;
+      this.enc = null; this._build(); this.preview(); const i = this.info(); this.emit('info', i); return i;
+    } catch (e) { if (gen !== this._gen) return null; throw e; } // jumpstart-3d: an out-of-date load's error is not the newest one's
   }
   _build() {
     const bs = dens(this.opts.density)[0], lay = LAYOUT_CODE[+this.opts.layout] || 0;
@@ -1003,7 +1014,7 @@ class BeamSendElement extends HTMLBase {
     ['dragover', 'dragenter'].forEach(t => $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.add('over'); }));
     ['dragleave', 'drop'].forEach(t => $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
     $('drop').addEventListener('drop', e => !this.hasAttribute('no-picker') && e.dataTransfer.files[0] && this.load(e.dataTransfer.files[0]));
-    let pt; const reload = () => { clearTimeout(pt); pt = setTimeout(() => this._file && this.load(this._file), 450); };
+    let pt; const reload = () => { if (this._file) { this.clear(); $('fsub').textContent = 'Preparing…'; } clearTimeout(pt); pt = setTimeout(() => this._file && this.load(this._file).catch(() => { }), 450); }; // jumpstart-3d: the old code goes at once (a password just typed must not leave the unprotected code to start); load shows its own error
     $('pw').oninput = reload; $('student').oninput = reload; $('assignment').oninput = reload;
     this._applyAttrs();
     $('density').onchange = () => this.sender.set({ density: $('density').value });
@@ -1040,7 +1051,10 @@ class BeamSendElement extends HTMLBase {
   connectedCallback() { this._applyAttrs(); this._ro.observe(this.$('stage')); document.addEventListener('fullscreenchange', this._fs); }
   disconnectedCallback() { this._ro.disconnect(); document.removeEventListener('fullscreenchange', this._fs); this.sender.pause(); }
   attributeChangedCallback(n, o, v) { if (!this.sender) return; if (n === 'simple') { this.$('more').open = !this.hasAttribute('simple'); this._size(true); return; } if (n === 'student' || n === 'assignment' || n === 'accept') { this._applyAttrs(); if (n !== 'accept' && this._file) this.load(this._file); return; } if (v == null) return; const val = n === 'density' ? densName(v) : +v; this.sender.set({ [n]: val }); const el = this.$(n); if (el) el.value = String(val); if (n === 'fps') this.$('fpsv').textContent = v; }
+  // jumpstart-3d: drop the code on screen and turn Start off until the next load is ready (the host calls it when it changes the file)
+  clear() { this.sender.clear(); ['start', 'full', 'rec', 'go'].forEach(id => this.$(id).disabled = true); }
   async load(input, opts = {}) {
+    this.clear(); // jumpstart-3d: Start is off while the file is prepared
     this._file = input; const nm = opts.name || input.name || 'file'; this.$('fname').textContent = nm; this.$('fval').textContent = nm; this.$('fsub').textContent = 'Preparing…';
     if (opts.password != null) this.$('pw').value = opts.password;
     if (opts.details) { if (opts.details.student != null) this.$('student').value = opts.details.student; if (opts.details.assignment != null) this.$('assignment').value = opts.details.assignment; }
@@ -1048,7 +1062,7 @@ class BeamSendElement extends HTMLBase {
       const d = Object.assign({}, this._extra || {}, this.details);
       // a name typed over the host's name: its first / last no longer apply
       if (this._extra && this._extra.student && d.student !== this._extra.student) { delete d.first; delete d.last; }
-      const i = await this.sender.load(input, { name: nm, password: this.$('pw').value, details: d }); this.$('fsub').textContent = fmtB(i.originalSize) + (this.hasAttribute('no-picker') ? '' : ' · click to change'); return i; }
+      const i = await this.sender.load(input, { name: nm, password: this.$('pw').value, details: d }); if (!i) return null; /* jumpstart-3d: a newer load took over */ this.$('fsub').textContent = fmtB(i.originalSize) + (this.hasAttribute('no-picker') ? '' : ' · click to change'); return i; }
     catch (e) { this._msg(e.message, true); this.$('fsub').textContent = 'Choose another file'; throw e; }
   }
   start() { this.sender.start(); } pause() { this.sender.pause(); }

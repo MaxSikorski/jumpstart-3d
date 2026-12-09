@@ -72,3 +72,19 @@ test("faceKids must be an Int16Array with one entry per face, or absent", () => 
     done(k);
   }
 });
+
+// jumpstart-3d: review finding C2. The engine says when it could not start (kernel.failed), so Class Quest's convert frame answers the
+// requests waiting for it instead of waiting forever (src/convertmode.js); a later successful start clears it.
+test("an engine that could not start says why, until it is ready", () => {
+  const fails = [];
+  const k = new KernelClient({ onFail: (m) => fails.push(m) });
+  assert.equal(k.failed, null);
+  k.handle({ type: "error", error: "out of memory while loading" });
+  assert.equal(k.failed, "out of memory while loading");
+  assert.deepEqual(fails, ["out of memory while loading"], "the app's own message still shows");
+  k.worker = { postMessage() {} };
+  k.handle({ type: "ready" });
+  assert.equal(k.ready, true);
+  assert.equal(k.failed, null);
+  done(k);
+});

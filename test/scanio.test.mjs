@@ -135,3 +135,38 @@ test("a good PLY still reads the same (points, colors, triangles)", async () => 
   assert.deepEqual([...s.I], [0, 1, 2]);
   assert.equal(s.unit, "mm");
 });
+
+// jumpstart-3d: review fixes (rf-scan) for the 3.0.8.62 port
+test("PCD: compressed or unknown data is refused before the points are allocated (S4)", async () => {
+  // a POINTS count no typed array can hold: before the fix the points were allocated first, so this threw a RangeError
+  const hdr = (kind) => enc.encode(`# .PCD v0.7\nVERSION 0.7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\nWIDTH 1000000000000000\nHEIGHT 1\nPOINTS 1000000000000000\nDATA ${kind}\n`);
+  await assert.rejects(readScanFile("c.pcd", cat(hdr("binary_compressed"), triangle), { maxPoints: 1e16 }), /Compressed PCD/);
+  await assert.rejects(readScanFile("u.pcd", cat(hdr("mystery"), triangle), { maxPoints: 1e16 }), /mystery.*can't be read|can't be read.*mystery/);
+});
+
+test("binary PLY: a property type named toString (or any name off the list) is refused as damaged (S5)", async () => {
+  for (const t of ["toString", "constructor", "__proto__", "valueOf"]) {
+    const head = `ply\nformat binary_little_endian 1.0\nelement vertex 1000\nproperty ${t} x\nproperty float y\nproperty float z\nend_header\n`;
+    await assert.rejects(readScanFile("t.ply", cat(enc.encode(head), triangle)), /unknown number type/, t);
+    const list = `ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar ${t} vertex_indices\nend_header\n`;
+    await assert.rejects(readScanFile("l.ply", cat(enc.encode(list), triangle, new Uint8Array([3]), i32(0, 1, 2))), /unknown number type/, t);
+  }
+});
+
+test("3MF: the file's own unit is used; a 1 mm part stays 1 mm (it came in at 1000 mm), a unitless STL still guesses (S6)", async () => {
+  const { makeZip } = await import("../src/util.js");
+  const tet = (s) => `<object id="1" type="model"><mesh><vertices>${[[0, 0, 0], [s, 0, 0], [0, s, 0], [0, 0, s]].map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join("")}</vertices><triangles>${[[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]].map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join("")}</triangles></mesh></object>`;
+  const three = async (unit, s) => new Uint8Array(await makeZip([{ name: "3D/3dmodel.model", data: enc.encode(`<model unit="${unit}"><resources>${tet(s)}</resources><build><item objectid="1"/></build></model>`) }]).arrayBuffer());
+  const size = (s) => { let mx = -Infinity, mn = Infinity; for (let i = 0; i < s.P.length; i += 3) { mx = Math.max(mx, s.P[i]); mn = Math.min(mn, s.P[i]); } return mx - mn; };
+  const mm = await readScanFile("tiny.3mf", await three("millimeter", 1));
+  assert.equal(mm.unit, "mm");
+  assert.ok(Math.abs(size(mm) - 1) < 1e-4, `1 mm part read as ${size(mm)} mm`);
+  const metre = await readScanFile("m.3mf", await three("meter", 0.002));
+  assert.ok(Math.abs(size(metre) - 2) < 1e-3, `2 mm part in metres read as ${size(metre)} mm`);
+  // STL has no unit: a tiny one is still taken as metres
+  const stl = new Uint8Array(84 + 50);
+  new DataView(stl.buffer).setUint32(80, 1, true);
+  new Uint8Array(stl.buffer, 84 + 12, 36).set(new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer));
+  const st = await readScanFile("tiny.stl", stl);
+  assert.equal(st.unit, "m");
+});

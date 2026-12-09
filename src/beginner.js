@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { store, findBody, IDENTITY, primName, nextSeq } from "./store.js";
 import { el, fmt, round, PALETTE, clone, parseLength, uid } from "./util.js";
-import { showLen, parseLen, getUnit } from "./units.js"; // jumpstart-3d: move step. getUnit
+import { showLen, parseLen, getUnit, isInch } from "./units.js"; // jumpstart-3d: move step. getUnit. isInch: the Ruler's scale
 import { IS_MAC } from "./util.js"; // jumpstart-3d: move step. the status line says ⌥ on a Mac
 import { ICON, shapeTile } from "./icons.js";
 import { LIB, textureThumb } from "./texture.js";
@@ -28,6 +28,32 @@ const SHAPES = [
   ["wedge", "#1aa6a6"], ["torus", "#d14d8b"], ["tube", "#7b4fa8"], ["hemisphere", "#e47a2e"], ["prism", "#5a6b7c"], ["text", "#c0392b"],
   ["star", "#f2b705"], ["heart", "#e0475b"], ["roof", "#a0522d"], ["roundroof", "#3d8fd1"], ["paraboloid", "#8e5bd0"], ["gem", "#17a2b8"], ["spring", "#7d8a96"], ["capsule", "#2bb673"], ["arrow", "#ef7d22"],
 ];
+
+// jumpstart-3d: while the Ruler waits for its spot, Esc puts it down, unless something in front should have that Esc first:
+// a dialog, an open menu or Simple panel, or a field being typed in (Tab's size box #dim-input, the ruler's own boxes)
+export function escapeIsElsewhere(e, doc = document) {
+  const t = e && e.target;
+  if (t && (t.isContentEditable || (t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')))) return true;
+  const shown = (n) => !n.hidden && n.getClientRects().length > 0;
+  return [...doc.querySelectorAll(".modal-back, .bb-menu, #menu-theme, #menu-export, #snap-menu, #simple-more, #simple-shapes")].some(shown);
+}
+// jumpstart-3d: the Ruler's scale in the display unit, for an arm of L mm. mm: a tick every 5 mm, numbers every 50 mm;
+// inches: a tick every quarter inch, numbers every inch. The first number on each arm carries the unit. ticks: [at (mm), length]
+export function rulerMarks(L, inch) {
+  const step = inch ? 25.4 / 4 : 5, major = inch ? 4 : 10, every = inch ? 25.4 : 50;
+  const ticks = [], labels = [];
+  for (let i = 0; i * step <= L + 1e-6; i++) ticks.push([i * step, i % major === 0 ? 6 : i % 2 === 0 ? 4 : 2]);
+  for (let j = 1; j * every <= L + 1e-6; j++) labels.push([j * every, String(inch ? j : j * 50) + (j === 1 ? (inch ? " in" : " mm") : "")]);
+  return { ticks, labels };
+}
+// jumpstart-3d: per-part colours (Multicolor) come from the OpenCascade build only. A group with an imported mesh anywhere in it
+// builds on Manifold, and a full-detail (indexed) body draws with one material: either way it shows one colour. data: the body's
+// built mesh, when there is one (the kernel marks such a build mesh.noMulticolor)
+export function multiColorable(node, data) {
+  if (!node || node.t !== "group" || (data && (data.indexed || data.noMulticolor))) return false;
+  const meshy = (n) => !!n && typeof n === "object" && (n.t === "mesh" || meshy(n.src) || (n.children || []).some((c) => meshy(c.node)) || (n.mods || []).some((m) => meshy(m.tool)));
+  return !meshy(node);
+}
 
 export function initBeginner(app) {
   const vp = app.vp;
@@ -936,7 +962,10 @@ export function initBeginner(app) {
   function rulerTool() {
     if (ruler.placing) { stopPlacing(); return; }
     ruler.placing = true;
-    ruler.stopEsc = onEscape(stopPlacing); // jumpstart-3d: Esc puts the Ruler down without placing it
+    // jumpstart-3d: Esc puts the Ruler down without placing it, but a dialog, menu or field opened meanwhile gets its Esc first
+    const esc = (ev) => { if (ev.key === "Escape" && !escapeIsElsewhere(ev)) { ev.stopPropagation(); ev.preventDefault(); stopPlacing(); } };
+    window.addEventListener("keydown", esc, true);
+    ruler.stopEsc = () => window.removeEventListener("keydown", esc, true);
     vp.canvas.style.cursor = "crosshair";
     app.toast(ruler.on ? "Click the workplane where the ruler should move to." : "Click the workplane where the ruler's corner goes.");
     const b = $("bb-ruler"); if (b) b.setAttribute("aria-pressed", "true");
@@ -1009,7 +1038,8 @@ export function initBeginner(app) {
     // the ruler reaches a little past the selected shape (at least 100 mm)
     const len = (a) => Math.max(100, Math.ceil(((a || 0) + 20) / 10) * 10);
     const Lx = len(wb ? wb.max.x - o.x : 0), Ly = len(wb ? wb.max.y - o.y : 0);
-    const sig = [o.x, o.y, Lx, Ly].join();
+    const inch = isInch(), marks = { x: rulerMarks(Lx, inch), y: rulerMarks(Ly, inch) }; // jumpstart-3d: the scale in the display unit
+    const sig = [o.x, o.y, Lx, Ly, getUnit()].join(); // jumpstart-3d: a unit change redraws it
     if (sig !== ruler.sig) {
       ruler.sig = sig;
       clearRuler();
@@ -1021,15 +1051,15 @@ export function initBeginner(app) {
       const e = [P(-B, -B), P(Lx, -B), P(Lx, -B), P(Lx, 0), P(Lx, 0), P(0, 0), P(0, 0), P(0, Ly), P(0, Ly), P(-B, Ly), P(-B, Ly), P(-B, -B)];
       segs(e, RMAT.edge, ruler.g);
       const t = [];
-      for (let x = 0; x <= Lx; x += 5) { const k = x % 50 === 0 ? 6 : x % 10 === 0 ? 4 : 2; t.push(P(x, 0), P(x, -k)); }
-      for (let y = 0; y <= Ly; y += 5) { const k = y % 50 === 0 ? 6 : y % 10 === 0 ? 4 : 2; t.push(P(0, y), P(-k, y)); }
+      for (const [x, k] of marks.x.ticks) t.push(P(x, 0), P(x, -k)); // jumpstart-3d: quarter inches when the unit is inches
+      for (const [y, k] of marks.y.ticks) t.push(P(0, y), P(-k, y));
       segs(t, RMAT.tick, ruler.g);
     }
-    // numbers every 50 mm along both arms
+    // numbers every 50 mm (every inch) along both arms; jumpstart-3d: the first one says the unit
     let ni = 0;
     const num = (txt, p) => { let l = ruler.nums[ni++]; if (!l) { l = vp.addLabel("ruler-num"); ruler.nums.push(l); } l.hidden = false; l.textContent = txt; const s = vp.project(p); l.style.transform = `translate(${s[0]}px, ${s[1]}px) translate(-50%,-50%)`; };
-    for (let x = 50; x <= Lx; x += 50) num(String(x), new THREE.Vector3(o.x + x, o.y - 12, 0));
-    for (let y = 50; y <= Ly; y += 50) num(String(y), new THREE.Vector3(o.x - 12, o.y + y, 0));
+    for (const [x, txt] of marks.x.labels) num(txt, new THREE.Vector3(o.x + x, o.y - 12, 0)); // jumpstart-3d
+    for (const [y, txt] of marks.y.labels) num(txt, new THREE.Vector3(o.x - 12, o.y + y, 0));
     for (let i = ni; i < ruler.nums.length; i++) ruler.nums[i].hidden = true;
     // the corner: edges or middles, and take the ruler away
     if (!ruler.corner) {
@@ -1476,10 +1506,11 @@ export function initBeginner(app) {
       const paint = (c) => store.update((doc) => { for (const id of app.sel) { const b = findBody(doc, id); if (!b) continue; b.color = c; b.hole = false; if (b.node.t === "group" && b.node.multi) b.node.multi = false; } }, "Color");
       for (const c of PALETTE) colors.append(el("button", { style: { background: c }, "aria-label": "Color " + c, "aria-pressed": sel.every((b) => b.color === c && !(b.node.t === "group" && b.node.multi)), onclick: () => paint(c) }));
       body.append(colors);
-      if (one && one.node.t === "group") {
-        body.append(el("label", { class: "check", id: "insp-multi-row", title: "Multicolor: every part of the group keeps its own color" },
+      const canMulti = one && one.node.t === "group" && multiColorable(one.node, app.scene.views.get(one.id)?.data); // jumpstart-3d
+      if (one && one.node.t === "group" && (canMulti || one.node.multi)) { // jumpstart-3d: not for a group that can only show one colour (kept while ticked, so it can be unticked)
+        body.append(el("label", { class: "check", id: "insp-multi-row", title: canMulti ? "Multicolor: every part of the group keeps its own color" : "This group shows one color: a group with an imported mesh, or a full-detail mesh, can't color each part. Untick to use the group's color." }, // jumpstart-3d
           el("input", { type: "checkbox", id: "insp-multi", checked: !!one.node.multi, onchange: (e) => { const on = e.target.checked; store.update((doc) => { const b = findBody(doc, one.id); if (b) b.node.multi = on; }, on ? "Multicolor" : "One color"); } }),
-          "Multicolor (each part keeps its color)"));
+          canMulti ? "Multicolor (each part keeps its color)" : "Multicolor (this group shows one color)")); // jumpstart-3d
       }
     }
     const plainPrim = one && one.node.t === "prim" && !(one.node.mods || []).some((m) => m.t === "scale");
@@ -1772,6 +1803,7 @@ export function initBeginner(app) {
     handler,
     key,
     showTile,
+    basicShapes: SHAPES.map(([kind]) => kind), // jumpstart-3d: Simple's More > Shapes lists these whatever category the strip shows
     // the shape library (tool search adds from it): a preset or ready-made object in the middle
     addFromLibrary(id, hole = false) { const item = KITS.has(id) ? kitItem(id) : MORE.has(id) ? presetItem(id, hole) : null; if (item) placeAt(item, null, hole, null); return !!item; },
     ruler: { place: (x, y) => { ruler.o.set(x, y, 0); ruler.on = true; ruler.sig = ""; stopPlacing(); const b = $("bb-ruler"); if (b) b.setAttribute("aria-pressed", "true"); vp.request(); }, remove: removeRuler, get on() { return ruler.on; }, set mid(v) { ruler.mid = !!v; vp.request(); } }, // jumpstart-3d: place() goes through stopPlacing, which also releases Esc

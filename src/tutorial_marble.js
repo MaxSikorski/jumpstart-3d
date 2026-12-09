@@ -1,5 +1,5 @@
 // v3.0.8.21 Marble Run tutorials (v3.0.8.23: eight more tool guides at the end): twelve projects, easy to elaborate, in the Marble Run Maker
-// (Makers → Marble Run). Same shape as the other tutorials: name the design, steps with a check
+// (More → Marble Run Maker; jumpstart-3d: it is under More). Same shape as the other tutorials: name the design, steps with a check
 // that ticks itself off where the app can tell, and save (and export or send where it fits).
 import { nameStep } from "./tutorial_data.js";
 
@@ -261,7 +261,7 @@ const T8 = [
       setting("Export a 3MF", "3MF", "#mr-3mf", ["Click <b>3MF (all parts)</b>."], null, (t) => t.exported("3mf")),
       setting("Export STL files", "STL files", "#mr-stl", ["Click <b>STL files (zip)</b>."], null, (t) => t.exported("stl")),
       pick("Finish", ["Click <b>Build</b> first, then pick the finish."]),
-      step("Send one piece", "Send this piece", "import", S("#mr-sendpiece"), ["Click <b>Send this piece…</b>, keep <b>Standing, as built</b>, pick <b>Beginner</b> and click <b>Send</b>."], "The piece becomes a shape in your design you can change. Open Makers → Marble Run again to keep building.", (t) => t.mrSent()),
+      step("Send one piece", "Send this piece", "import", S("#mr-sendpiece"), ["Click <b>Send this piece…</b>, keep <b>Standing, as built</b>, pick <b>Beginner</b> and click <b>Send</b>."], "The piece becomes a shape in your design you can change. Open More → Marble Run Maker again to keep building.", (t) => t.mrSent()), // jumpstart-3d: it is under More
       step("Save your design", "Save", "finish", S("#btn-save"), ["Click <b>Save</b> at the top, or press <b>Ctrl+S</b>."], null, (t) => t.saved())] }),
 ];
 MARBLE_TUTORIALS.push(...T8);

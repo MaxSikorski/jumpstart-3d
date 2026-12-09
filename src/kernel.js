@@ -2062,6 +2062,7 @@ function attachFillReports(node, mesh) {
     if (report) (mesh.fillReports ||= {})[mod.id] = report; // jumpstart-3d: no report for a skipped step
   }
 }
+const BEND_TOO_DETAILED = "Bend: this shape has too many triangles to bend smoothly. Choose a lower detail for the bend, or bend a simpler part."; // jumpstart-3d
 function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: only keeppiece with src "import" reads it
   switch (mod.t) {
     // jumpstart-3d: fill openings
@@ -2077,6 +2078,7 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
       if (!(Math.abs(+mod.angle || 0) > 1e-6)) return shape;
       const ms = meshForExport(shape, mod.q || "standard");
       const out = bendMesh(ms.vertices, ms.triangles, mod);
+      if (out.capped) throw new Error(BEND_TOO_DETAILED); // jumpstart-3d: the zone could not be cut finer at all: a coarse bend would be wrong, so say so
       const s2 = solidFromMesh(out.V, out.I);
       if (!(safeVolume(s2) > 1e-9)) { s2.delete(); throw new Error("Bend: this shape couldn't be bent into a solid. Try a smaller angle or a bigger radius."); }
       shape.delete();
@@ -6377,6 +6379,15 @@ const FACE_KIDS_MAX = 32767; // jumpstart-3d: the largest child index an Int16Ar
 function faceKidsOf(node, mesh) {
   const kids = node.children || [], parts = [];
   if (kids.length > FACE_KIDS_MAX) return undefined; // jumpstart-3d: too many parts for per-part colours: the group shows in its own colour
+  // jumpstart-3d: Beginner resizes a group with trailing scale steps (each p' = k p + o, per axis), but the parts are matched as they
+  // jumpstart-3d: are, unscaled: each face's point is mapped back through those steps (q = (q' - o) / k, last step first)
+  const back = [], K = [1, 1, 1], mods = node.mods || []; // jumpstart-3d
+  for (let i = mods.length - 1; i >= 0 && mods[i] && mods[i].t === "scale"; i--) { // jumpstart-3d
+    const { k, o } = mods[i], ok = (a, z) => Array.isArray(a) && a.length === 3 && a.every((v) => Number.isFinite(v) && (!z || Math.abs(v) > 1e-12)); // jumpstart-3d
+    if (!ok(k, true) || (o != null && !ok(o, false))) return undefined; // jumpstart-3d: a damaged step: no per-part colours
+    back.push({ k, o: o || [0, 0, 0] }); for (let c = 0; c < 3; c++) K[c] *= k[c]; // jumpstart-3d
+  }
+  const unscale = (q) => { for (const s of back) for (let c = 0; c < 3; c++) q[c] = (q[c] - s.o[c]) / s.k[c]; return q; }; // jumpstart-3d
   try { // jumpstart-3d: the parts loop is inside the try, so the shapes already made are freed when a later child throws
     kids.forEach((k, i) => {
       if (k.hole) return;
@@ -6385,7 +6396,7 @@ function faceKidsOf(node, mesh) {
       part.bb = bboxOf(part.sh); // jumpstart-3d
     });
     const P = mesh.vertices, T = mesh.triangles, bb = mesh.bbox; // jumpstart-3d: moved inside the try
-    const tol = Math.max(0.01, Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]) * 1e-3); // jumpstart-3d: moved inside the try
+    const tol = Math.max(0.01, Math.hypot(...[0, 1, 2].map((c) => (bb.max[c] - bb.min[c]) / Math.abs(K[c]))) * 1e-3); // jumpstart-3d: moved inside the try; the size unscaled, as the parts are
     const out = new Int16Array(mesh.faceGroups.length).fill(-1); // jumpstart-3d: moved inside the try
     mesh.faceGroups.forEach(([s0, c], f) => {
       let best = -1, ba = -1;
@@ -6396,7 +6407,7 @@ function faceKidsOf(node, mesh) {
         if (ar > ba) { ba = ar; best = t; }
       }
       if (best < 0) return;
-      const q = [0, 1, 2].map((k) => (P[T[best] * 3 + k] + P[T[best + 1] * 3 + k] + P[T[best + 2] * 3 + k]) / 3);
+      const q = unscale([0, 1, 2].map((k) => (P[T[best] * 3 + k] + P[T[best + 1] * 3 + k] + P[T[best + 2] * 3 + k]) / 3)); // jumpstart-3d: unscale
       const cand = parts.filter((x) => [0, 1, 2].every((k) => q[k] >= x.bb.min[k] - tol && q[k] <= x.bb.max[k] + tol));
       if (cand.length === 1) { out[f] = cand[0].i; return; }
       if (!cand.length) return;
@@ -6416,6 +6427,15 @@ function faceKidsOf(node, mesh) {
   } finally { for (const x of parts) { try { x.sh.delete(); } catch (e) {} } }
 }
 
+// jumpstart-3d: a group whose build cannot show each part's own colour says so (mesh.noMulticolor), so Beginner can hide or explain
+// jumpstart-3d: its Multicolor box instead of a ticked box over a one-colour body: Manifold's route (a group with an imported mesh part)
+// jumpstart-3d: and an indexed mesh have no per-part faces (scene.js draws an indexed body with one material), whether Multicolor is on
+// jumpstart-3d: or not; on the OpenCascade route only a multicolour group whose parts could not be matched (faceKidsOf gave nothing)
+function markNoMulticolor(node, mesh) { // jumpstart-3d: the whole function is ours
+  if (node.t !== "group" || !mesh) return;
+  if (mesh.indexed || mesh.meshEngine === "manifold" || (node.multi && !mesh.faceKids)) mesh.noMulticolor = true;
+}
+
 export function buildBodies(bodies, quality = 1, options = {}) {
   setMeshQuality(quality); // jumpstart-3d: Manifold results are made at this mesh detail, including the B-reps built from them
   const out = [];
@@ -6430,7 +6450,7 @@ export function buildBodies(bodies, quality = 1, options = {}) {
       const t0 = Date.now();
       // jumpstart-3d: full-detail meshes and Manifold results supply display triangles directly. Legacy builds can fall back to OCCT.
       const viaManifold = directMeshBody(b.node) || meshBody(b.node, quality);
-      if (viaManifold) { attachFillReports(b.node, viaManifold); out.push({ id: b.id, rev: b.rev, ok: true, mesh: viaManifold, ms: Date.now() - t0, notes: NOTES.length ? NOTES : undefined }); continue; } // jumpstart-3d: fill openings keep their reports on this route too
+      if (viaManifold) { attachFillReports(b.node, viaManifold); markNoMulticolor(b.node, viaManifold); out.push({ id: b.id, rev: b.rev, ok: true, mesh: viaManifold, ms: Date.now() - t0, notes: NOTES.length ? NOTES : undefined }); continue; } // jumpstart-3d: fill openings keep their reports on this route too; markNoMulticolor
       featClock = options.perf ? { base: b.node, mods: new Set(b.node.mods || []), out: [] } : null; // jumpstart-3d: perf panel
       shape = evalNode(b.node, probeKey);
       { const c = dropSheets(shape); if (c) { shape.delete(); shape = c; } }
@@ -6462,6 +6482,7 @@ export function buildBodies(bodies, quality = 1, options = {}) {
       try { mesh.hasNonSolidFaces = faces.More(); }
       finally { faces.delete(); }
       if (b.node.t === "group" && b.node.multi) { try { const kids = faceKidsOf(b.node, mesh); if (kids) mesh.faceKids = kids; } catch (e) {} } // jumpstart-3d: the JumpStart original 3.0.8.5 multicolor groups, on the OpenCascade route (our shape is freed in finally)
+      markNoMulticolor(b.node, mesh); // jumpstart-3d
       out.push({ id: b.id, rev: b.rev, ok: true, mesh, ms: Date.now() - t0, notes: NOTES.length ? NOTES : undefined, feats: featClock ? featClock.out : [] }); // jumpstart-3d: perf panel
       // jumpstart-3d: result construction is complete.
       stepStage("sending");

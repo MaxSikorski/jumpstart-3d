@@ -10316,7 +10316,7 @@ export function initAdvanced(app) {
         el("dt", {}, "Volume"), el("dd", {}, v && v.data && v.data.volume != null ? fmt(v.data.volume / 1000, 3) + " cm³" : "–"),
         el("dt", {}, "Features"), el("dd", {}, String((b.node.mods || []).length)));
       const color = el("input", { type: "color", value: b.color || "#9fb1c4", id: "prop-color", title: "Body color", style: { width: "34px", height: "24px", border: 0, padding: 0, background: "none" } });
-      color.onchange = () => store.update((d) => { findBody(d, b.id).color = color.value; }, "Color");
+      color.onchange = () => store.update((d) => { const x = findBody(d, b.id); if (!x) return; x.color = color.value; if (x.node.t === "group" && x.node.multi) x.node.multi = false; }, "Color"); // jumpstart-3d: one colour turns a multicolour group's Multicolor off (as Beginner's paint and setBodyProps), so it shows
       const name = el("input", { class: "num", value: b.name, id: "prop-name", style: { fontFamily: "var(--f-ui)" } });
       name.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") name.blur(); };
       name.onchange = () => store.update((d) => { findBody(d, b.id).name = name.value.trim() || b.name; }, "Rename");

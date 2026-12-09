@@ -2136,7 +2136,7 @@ body.s3d-on .tut-bubble { z-index: 97; }
 .ac-badges { display: flex; gap: 6px; flex-wrap: wrap; }
 .ac-badge { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 19px; background: #fef3c7; border: 2px solid #f59e0b; }
 .ac-badge.off { filter: grayscale(1); opacity: .35; }
-.ac-units { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.ac-units { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 10px; } /* jumpstart-3d: fits a 360 px phone */
 .ac-unit { border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .ac-unit-h { display: flex; gap: 6px; align-items: center; }
 .ac-lesson { display: flex; gap: 8px; align-items: center; }

@@ -48,6 +48,9 @@ export function initToolSearch(app) {
       }
       if (t.mode === "chisel") await waitFor(() => { const d = docOf({ frame: "chisel" }); return d && d.querySelector("#toolSec"); });
       const find = () => { const d = docOf(t); return d && d.querySelector(t.sel); };
+      // jumpstart-3d: a basic shape's tile is in the strip only while it shows Basic shapes: Beginner draws that category first
+      const tile = !t.frame && /^\.tile:not\(\.hole\)\[data-kind="([\w-]+)"\]$/.exec(t.sel || "");
+      if (tile && !find() && app.beginner && app.beginner.showTile) app.beginner.showTile(tile[1], false);
       if (t.level && app.chisel && app.chisel.level !== t.level && !find()) { app.chisel.setLevel(t.level); await sleep(300); }
       if (t.opener && !find()) { const o = document.querySelector(t.opener); if (o) o.click(); }
       if (t.tab) { const tb = await waitFor(() => document.querySelector(t.tab)); if (tb) { tb.click(); await sleep(150); } }
