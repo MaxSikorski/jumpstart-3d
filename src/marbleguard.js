@@ -12,6 +12,8 @@ const integer = (value, min, max, fallback) => Math.round(bounded(value, min, ma
 const color = (value, fallback) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value : fallback;
 const validId = (value) => typeof value === "string" && /^[\w-]{1,40}$/.test(value);
 const pick = (value, choices, fallback) => choices.includes(value) ? value : fallback;
+// a heading in radians, kept between -π and π
+const turn = (value) => Number.isFinite(value) && Math.abs(value) < 1e6 ? Math.atan2(Math.sin(value), Math.cos(value)) : 0;
 
 function pieceSettings(piece, defaults) {
   const type = piece.type, p = object(piece.p) ? piece.p : {};
@@ -87,12 +89,20 @@ export function cleanMarbleRun(raw, defaults = defaultRun(), pieces = PIECES, pr
     work += length * lanes * Math.min(3, Math.max(1, length / cutLength));
     if (work > MAX_TRACK_WORK) return null;
   }
+  // An ornament stands beside its piece, or (once dragged or nudged, 3.0.8.21) at its own spot on the floor.
   const ornaments = (items, limit, clean) => {
     const out = [];
     for (const item of Array.isArray(items) ? items.slice(0, limit) : []) {
-      if (!object(item) || !validId(item.id) || ids.has(item.id) || !track.some((pc) => pc.id === item.piece)) continue;
+      if (!object(item) || !validId(item.id) || ids.has(item.id)) continue;
+      const onPiece = track.some((pc) => pc.id === item.piece);
+      const free = Number.isFinite(item.x) && Number.isFinite(item.y);
+      if (!onPiece && !free) continue;
       ids.add(item.id);
-      out.push({ id: item.id, piece: item.piece, side: item.side === -1 ? -1 : 1, at: bounded(item.at, 0, 1, 0.5), ...clean(item) });
+      out.push({
+        id: item.id, piece: onPiece ? item.piece : null, side: item.side === -1 ? -1 : 1, at: bounded(item.at, 0, 1, 0.5),
+        ...(free && { x: bounded(item.x, -10000, 10000, 0), y: bounded(item.y, -10000, 10000, 0), h: turn(item.h) }),
+        ...clean(item),
+      });
     }
     return out;
   };
@@ -104,14 +114,16 @@ export function cleanMarbleRun(raw, defaults = defaultRun(), pieces = PIECES, pr
     signs: ornaments(raw.signs, RUN_LIMITS.signs, (sign) => {
       const pic = picture(sign.pic);
       return {
-        text: typeof sign.text === "string" ? sign.text.slice(0, 60) : "",
-        size: integer(sign.size, 1, 3, 2), postH: bounded(sign.postH, 30, 250, 80),
+        text: typeof sign.text === "string" ? sign.text.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").slice(0, 60) : "",
+        size: integer(sign.size, 1, 4, 2), postH: bounded(sign.postH, 30, 250, 80),
         font: pick(sign.font, ["sans", "serif", "mono"], "sans"), ...(pic && { pic }),
       };
     }),
-    decor: ornaments(raw.decor, RUN_LIMITS.decor, (d) => ({
-      kind: d.kind === "podium" ? "podium" : "stand", rows: integer(d.rows, 1, 4, 3),
-      seats: integer(d.seats, 2, 12, 6), crowd: integer(d.crowd, 0, 2, 2),
-    })),
+    decor: ornaments(raw.decor, RUN_LIMITS.decor, (d) => d.kind === "podium"
+      ? { kind: "podium", size: integer(d.size, 1, 3, 1) }
+      : {
+        kind: "stand", rows: integer(d.rows, 1, 4, 3), seats: integer(d.seats, 2, 12, 6), crowd: integer(d.crowd, 0, 2, 2),
+        text: typeof d.text === "string" ? d.text.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 30) : "",
+      }),
   };
 }

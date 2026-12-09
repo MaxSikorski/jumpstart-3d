@@ -9,6 +9,7 @@ import { gunzipSync } from "node:zlib";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { makeFullDetailIndexed, shallowBox } from "./fixtures/full-detail-mesh.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -70,9 +71,9 @@ import { pathToFileURL } from "node:url";
 const lidFile = process.env.JS3D_PILID || root + "examples/pi-lid/raspberry-pi-4-case-lid.stl";
 const tp = root + "third_party/";
 const bundle = await build({
-  stdin: { contents: 'export { initKernel, evalNode, setAsset, buildBodies, exportStep, clearCache, _test, fillReportCacheForTest } from "./src/kernel.js"; export * as R from "replicad"; export { readMeshFile, packMesh } from "./src/meshimport.js"; export { startManifold, manifoldReady, manifoldModule, manifoldError } from "./src/meshbool.js";', resolveDir: root },
+  stdin: { contents: 'export { initKernel, evalNode, setAsset, buildBodies, exportMeshes, exportStep, clearCache, _test, fillReportCacheForTest } from "./src/kernel.js"; export * as R from "replicad"; export { readMeshFile, packMesh } from "./src/meshimport.js"; export { startManifold, manifoldReady, manifoldModule, manifoldError } from "./src/meshbool.js";', resolveDir: root },
   // the Fill openings report cache, so the tests can count what a build keeps (fillopen.test.mjs does the same)
-  plugins: [{ name: "inspect-fill-report-cache", setup(builder) { builder.onLoad({ filter: /\/kernel\.js$/ }, ({ path }) => ({ contents: readFileSync(path, "utf8") + "\nexport const fillReportCacheForTest = fillReports;", loader: "js" })); } }],
+  plugins: [{ name: "inspect-fill-report-cache", setup(builder) { builder.onLoad({ filter: /\/kernel\.js$/ }, ({ path }) => ({ contents: readFileSync(path, "utf8").replace(/^(function solidFromMesh\([^\n]+\{)$/m, "$1\n  solidFromMeshCalls++;") + "\nexport const fillReportCacheForTest = fillReports; export let solidFromMeshCalls = 0;", loader: "js" })); } }],
   bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent",
   // the engine's Node branch calls createRequire(import.meta.url), and a data: URL is not a file
   define: { "import.meta.url": JSON.stringify(pathToFileURL(root + "src/kernel.js").href) },
@@ -456,6 +457,13 @@ describe("a Manifold that fails to start leaves the build on OpenCascade", () =>
       assert.ok(r.ok, r.error);
       assert.equal(r.mesh.meshEngine, "occt-fallback");
       assert.ok(r.mesh.volume > 1000);
+      const calls = k.solidFromMeshCalls;
+      const full = { ...node.children[0].node, fullDetail: true };
+      const [direct, strict] = k.buildBodies([{ id: "direct", node: full }, { id: "strict", node: group([kid(full), node.children[1]]) }]);
+      assert.equal(direct.mesh?.meshEngine, "indexed");
+      assert.equal(strict.ok, false);
+      assert.match(strict.error, mode === "rejects" ? /Manifold.*no wasm here/ : /Manifold.*did not start within/);
+      assert.equal(k.solidFromMeshCalls, calls);
     });
   }
 });
@@ -850,5 +858,126 @@ describe("a sharp curve at Fine detail stays on Manifold", () => {
       approx(mf.mesh.volume, want, 1e-3 * want, `x ${x}: volume against OpenCascade`);
       approx(joinVol - mf.mesh.volume, joinVol - want, 0.01 * (joinVol - want), `x ${x}: removed volume against OpenCascade's`);
     }
+  });
+});
+
+describe("full-detail mesh routes", () => {
+  function fullMesh({ V, I }) {
+    const asset = "full" + nextId++;
+    K.setAsset(asset, "mesh", K.packMesh({ V, I }));
+    return { t: "mesh", fullDetail: true, keepPos: true, asset, mods: [] };
+  }
+  const exp = (node) => {
+    const [r] = K.exportMeshes([{ id: "export", node }]);
+    assert.ok(r.ok, r.error);
+    return r.mesh;
+  };
+  const tetra = () => fullMesh({
+    V: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1),
+    I: Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3),
+  });
+  const vol = ({ vertices: V, triangles: T }) => signedVolume(Array.from({ length: T.length / 3 },
+    (_, t) => Array.from(T.subarray(t * 3, t * 3 + 3), vi => Array.from(V.subarray(vi * 3, vi * 3 + 3)))));
+  function display(node) {
+    const r = build1(node);
+    assert.ok(r.ok, r.error);
+    return r.mesh;
+  }
+
+  test("placement, scale and reflected copies keep indexed geometry and outward winding", () => {
+    const calls = K.solidFromMeshCalls, node = tetra();
+    const raw = display(node);
+    assert.equal(raw.meshEngine, "indexed");
+    assert.equal(raw.vertices.length / 3, 4);
+    assert.equal(raw.triangles.length / 3, 4);
+    assert.equal(raw.solidCount, 1);
+    assert.equal(vol(raw), 1 / 6);
+    const placed = { t: "placed", src: { ...node, k: 2, mods: [{ t: "scale", k: [2, 3, 4], o: [0, 0, 0] }] },
+      srcM: [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1] };
+    const mirrored = { t: "mirror", src: placed, srcM: I(), plane: { o: [10, 0, 0], n: [1, 0, 0] } };
+    const transformed = display(mirrored);
+    assert.deepEqual(transformed.bbox, { min: [10, 20, 30], max: [16, 24, 38] });
+    assert.equal(transformed.volume, 32);
+    assert.ok(Math.abs(vol(transformed) - 32) < 1e-10);
+    assert.deepEqual(exp(mirrored).triangles, transformed.triangles);
+    assert.equal(K.solidFromMeshCalls, calls);
+  });
+
+  test("centers an open surface, exports all its triangles, and refuses solid booleans", () => {
+    const calls = K.solidFromMeshCalls;
+    const node = { ...fullMesh({
+      V: Float32Array.of(10, 20, 3, 12, 20, 3, 10, 24, 3),
+      I: Uint32Array.of(0, 1, 2),
+    }), keepPos: false, k: 2 };
+    const mesh = display(node);
+    assert.deepEqual(mesh.bbox, { min: [-2, -4, 0], max: [2, 4, 0] });
+    assert.equal(mesh.solidCount, 0);
+    assert.equal(mesh.hasNonSolidFaces, true);
+    assert.deepEqual(exp(node).triangles, Uint32Array.of(0, 1, 2));
+    const r = build1(group([kid(node), kid(box(4, 4, 4))]));
+    assert.equal(r.ok, false);
+    assert.match(r.error, /Full-detail mesh: Manifold.*(?:manifold|status)/i);
+    assert.equal(K.solidFromMeshCalls, calls);
+  });
+
+  test("closed full-detail inputs use Manifold for cut, intersect, a mirror join, a joined pattern and keep-piece", () => {
+    const calls = K.solidFromMeshCalls;
+    const src = cube(-4, -4, 0, 8, 8, 4);
+    const node = { ...rawMesh(trisOf(src)), fullDetail: true };
+    src.delete();
+    const tool = box(2, 2, 6);
+    const operation = (op) => ({ ...node, mods: [{ t: "bool", op, tool, m: I(0, 0, -1) }] });
+    for (const [op, expected] of [["cut", 240], ["intersect", 16]]) {
+      const mesh = display(operation(op));
+      assert.equal(mesh.meshEngine, "manifold");
+      assert.equal(mesh.indexed, true);
+      assert.ok(Math.abs(vol(mesh) - expected) < 1e-5);
+      assert.equal(exp(operation(op)).triangles.length, mesh.triangles.length);
+    }
+    const mirror = { t: "mirror", src: node, srcM: I(), plane: { o: [4, 0, 0], n: [1, 0, 0] } };
+    const joined = { ...node, mods: [{ t: "bool", tool: mirror, m: I() }] };
+    assert.equal(display(joined).volume, 512);
+    const pattern = { t: "pattern", what: "shape", kind: "rect", ax1: [1, 0, 0], n1: 2, s1: 10 };
+    assert.equal(display({ ...node, mods: [pattern] }).solidCount, 2);
+    const piece = display({ ...node, mods: [pattern, { t: "keeppiece", count: 2, piece: 1 }] });
+    assert.equal(piece.volume, 256);
+    assert.equal(piece.solidCount, 1);
+    assert.equal(K.solidFromMeshCalls, calls);
+  });
+
+  test("an unavailable Manifold still allows direct display and export, and reports the join failure", () => {
+    const calls = K.solidFromMeshCalls, node = tetra();
+    K._test.setMeshBoolEnabled(false);
+    try {
+      assert.equal(display(node).meshEngine, "indexed");
+      assert.equal(exp(node).triangles.length, 12);
+      const result = build1(group([kid(node), kid(box(2, 2, 2))]));
+      assert.equal(result.ok, false);
+      assert.match(result.error, /Manifold.*unavailable/);
+      assert.equal(K.solidFromMeshCalls, calls);
+    } finally { K._test.setMeshBoolEnabled(true); }
+  });
+
+  test("the shallow box joins the fixture without reducing its triangle count", () => {
+    const calls = K.solidFromMeshCalls;
+    const node = fullMesh(makeFullDetailIndexed({ small: !process.env.JS3D_TEST_FULL_MESH }));
+    const before = display(node);
+    const [w, d, h] = shallowBox.max.map((n, i) => n - shallowBox.min[i]);
+    const after = display(group([kid(node), kid(box(w, d, h), I(0, 0, shallowBox.min[2]))]));
+    assert.equal(after.meshEngine, "manifold");
+    assert.equal(after.solidCount, 1);
+    assert.ok(after.volume > before.volume);
+    console.log(`full-detail join: ${before.triangles.length / 3} → ${after.triangles.length / 3} triangles; volume ${before.volume} → ${after.volume} mm³`);
+    assert.ok(after.triangles.length > before.triangles.length, `${after.triangles.length / 3} vs ${before.triangles.length / 3}`);
+    const small = fullMesh(makeFullDetailIndexed({ small: true }));
+    const smallVolume = display(small).volume;
+    for (const op of ["cut", "intersect"]) {
+      const result = display({ ...small, mods: [{ t: "bool", op, tool: box(w, d, h), m: I(0, 0, shallowBox.min[2]) }] });
+      assert.equal(result.meshEngine, "manifold");
+      assert.equal(result.solidCount, 1);
+      assert.ok(result.volume > 0 && result.volume < smallVolume);
+      assert.deepEqual(edgeCheck(result), { open: 0, nonManifold: 0 });
+    }
+    assert.equal(K.solidFromMeshCalls, calls);
   });
 });

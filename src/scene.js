@@ -3,23 +3,27 @@ import * as THREE from "three";
 import { isSafeMediaSrc, warnUnsafeMedia } from "./safeurl.js"; // jumpstart-3d: project pictures cannot fetch URLs
 import { theme, sketchColor, sketchScaled } from "./theme.js";
 import { thickLines } from "./thickline.js";
-import { fromB64 } from "./meshimport.js";
-import { resolveNode, bodyKey, regionsFor, sketchTexts } from "./store.js";
+import { assetPayload, equalBytes, nodeAssets } from "./meshstore.js"; // jumpstart-3d: detect changed imported bytes
+import { store, resolveNode, bodyKey, regionsFor, sketchTexts } from "./store.js"; // jumpstart-3d: store, for the load count
 import { textContours } from "./textgeo.js";
 import { resolveSketch, sampleCurve } from "./regions.js";
 import { applyTextures, matchTextureFaces } from "./texture.js";
 import { lookOf, heightColors } from "./appearance.js";
+import { retainIndexedGeometry, releaseIndexedGeometry, indexedFace, translateMeshMatrix } from "./fullmeshview.js"; // jumpstart-3d: reuse full-detail display and picking buffers
 import { syncMeshPreview, disposePreview, meshStretch } from "./meshpreview.js"; // jumpstart-3d: import preview
 
 // textured meshes are expensive to make: keep the last few
+// jumpstart-3d: an entry is used only for the very mesh it was made from. A key can get another mesh (a file's built shape, then the
+// engine's own build of the same recipe), and the key alone would keep showing (and exporting) the textured copy of the first one.
 const texCache = new Map();
 export function texturedMesh(key, mesh, textures) {
   const k = key + "|" + JSON.stringify(textures);
-  let out = texCache.get(k);
-  if (out) { texCache.delete(k); texCache.set(k, out); return out; }
+  const hit = texCache.get(k);
+  if (hit && hit.src === mesh) { texCache.delete(k); texCache.set(k, hit); return hit.out; } // jumpstart-3d: same source mesh only
+  let out;
   try { out = applyTextures(mesh, textures); }
   catch (e) { console.warn("texture failed", e); out = mesh; }
-  texCache.set(k, out);
+  texCache.delete(k); texCache.set(k, { src: mesh, out }); // jumpstart-3d
   while (texCache.size > 8) texCache.delete(texCache.keys().next().value);
   return out;
 }
@@ -90,21 +94,35 @@ class BodyView {
     this.edges = null;
     this.data = null;
     this.key = null;
+    this.src = null; // jumpstart-3d: the kernel result's mesh shown (data may be its textured copy)
   }
   setData(data, body, style) {
+    if (this.mesh) {
+      this.clearFaceHighlight(); // jumpstart-3d: indexed highlights have their own small geometry
+      this.group.remove(this.mesh);
+      if (this.data.indexed) releaseIndexedGeometry(this.data); // jumpstart-3d: copies share their indexed geometry
+      else this.mesh.geometry.dispose();
+      for (const material of this.mats) material.dispose();
+    }
     this.data = data;
-    if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); }
-    if (this.edges) { this.group.remove(this.edges); this.edges.geometry.dispose(); }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(data.vertices, 3));
-    g.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
-    g.setIndex(new THREE.BufferAttribute(data.triangles, 1));
-    data.faceGroups.forEach(([s, c]) => g.addGroup(s, c, 0));
-    g.computeBoundingSphere();
-    g.computeBoundingBox();
+    if (this.edges) { this.group.remove(this.edges); this.edges.geometry.dispose(); this.edges.material.dispose(); }
+    const g = data.indexed ? retainIndexedGeometry(data) : new THREE.BufferGeometry(); // jumpstart-3d: full detail uses one indexed geometry
+    if (!data.indexed) {
+      g.setAttribute("position", new THREE.BufferAttribute(data.vertices, 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(data.normals, 3));
+      g.setIndex(new THREE.BufferAttribute(data.triangles, 1));
+      data.faceGroups.forEach(([s, c]) => g.addGroup(s, c, 0));
+      g.computeBoundingSphere();
+      g.computeBoundingBox();
+    }
     this.mats = this.makeMats(body, style);
     this.dataVer = (this.dataVer || 0) + 1; this.apSig = null; this.faceMat = null;
-    this.mesh = new THREE.Mesh(g, this.mats);
+    // jumpstart-3d: full-detail display is flat shaded and drawn once for the body material.
+    if (data.indexed) {
+      for (const m of this.mats) m.flatShading = true;
+      for (const m of this.mats.slice(1)) { m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -1; }
+    }
+    this.mesh = new THREE.Mesh(g, data.indexed ? this.mats[0] : this.mats);
     this.mesh.userData.bodyView = this;
     this.group.add(this.mesh);
     const eg = new THREE.BufferGeometry();
@@ -158,10 +176,10 @@ class BodyView {
     if (body.locked && !style.selected && !style.hovered) { em.color.set(theme.name === "light" ? "#7c8794" : "#9aa6b2"); em.opacity = 0.9; }
     this.mesh.renderOrder = ghost ? 3 : 0;
     this.mesh.castShadow = this.mesh.receiveShadow = !ghost;
-    this.applyAppearance(ghost || cut || style.collide ? null : style.appearance, base);
+    this.applyAppearance(ghost || cut || style.collide ? null : style.appearance, base, ghost || cut || style.collide || style.mono ? null : style.multi);
   }
   // colors and simulated materials (Advanced mode): the whole body and/or single faces
-  applyAppearance(ap, base) {
+  applyAppearance(ap, base, multi = null) {
     const env = ap && this.scene.vp.studioEnv ? this.scene.vp.studioEnv() : null;
     let zr = null; // the body's bottom and top, for rainbow / gradient silk
     const zRange = () => { if (!zr) { const g = this.mesh.geometry; if (!g.boundingBox) g.computeBoundingBox(); this.mesh.updateMatrixWorld(); const b = g.boundingBox.clone().applyMatrix4(this.mesh.matrixWorld); zr = [b.min.z, b.max.z]; } return zr; };
@@ -179,13 +197,30 @@ class BodyView {
       if (base.userData.fxKey) heightColors(base, { fx: null }, 0, 0);
       if (base.metalness !== 0.04 || base.envMap) { base.metalness = 0.04; base.roughness = 0.62; base.envMap = null; base.needsUpdate = true; }
     }
-    const faces = ap && ap.faces && ap.faces.length ? ap.faces : null;
-    const sig = faces ? JSON.stringify(faces) + "|" + this.dataVer : "";
+    const faces = !this.data.indexed && ap && ap.faces && ap.faces.length ? ap.faces : null;
+    // a multicolor group: each face in the color of the part it came from
+    const kidCols = !faces && multi && this.data && !this.data.indexed && this.data.faceKids ? multi : null; // jumpstart-3d: an indexed body draws with one material, so it never takes per-face colors
+    const sig = faces ? JSON.stringify(faces) + "|" + this.dataVer : kidCols ? "kids:" + kidCols.join(",") + "|" + this.dataVer : "";
     if (sig !== this.apSig) {
       this.apSig = sig;
       for (const m of this.mats.splice(3)) m.dispose(); // drop old face materials
       this.faceMat = null;
-      if (faces) {
+      if (kidCols) {
+        this.faceMat = new Map();
+        const byCol = new Map();
+        this.data.faceKids.forEach((k, i) => {
+          const col = k >= 0 ? kidCols[k] : null;
+          if (!col) return;
+          let mi = byCol.get(col);
+          if (mi === undefined) {
+            const m = this.mats[0].clone();
+            m.userData.fxKey = null; m.onBeforeCompile = () => {}; m.customProgramCacheKey = () => "";
+            m.color.set(col);
+            this.mats.push(m); mi = this.mats.length - 1; byCol.set(col, mi);
+          }
+          this.faceMat.set(i, mi);
+        });
+      } else if (faces) {
         this.faceMat = new Map();
         for (const f of faces) {
           const idx = matchTextureFaces(this.data, [f]);
@@ -198,7 +233,7 @@ class BodyView {
           for (const i of idx) this.faceMat.set(i, this.mats.length - 1);
         }
       }
-      this.mesh.material = this.mats;
+      this.mesh.material = this.data.indexed ? base : this.mats; // jumpstart-3d: one draw for indexed bodies
     }
     // face materials follow the body's highlight
     for (let i = 3; i < this.mats.length; i++) { const m = this.mats[i]; m.emissive.copy(base.emissive); m.emissiveIntensity = base.emissiveIntensity; if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; } }
@@ -206,13 +241,52 @@ class BodyView {
   setFaceStates(states) {
     // states: Map(faceIndex -> 1 hover | 2 selected)
     if (!this.mesh) return;
+    if (this.data.indexed) { this.highlightIndexedFaces(states); return; } // jumpstart-3d: highlight only the picked triangles
     const groups = this.mesh.geometry.groups;
     groups.forEach((g, i) => (g.materialIndex = states.get(i) || (this.faceMat && this.faceMat.get(i)) || 0));
   }
+  // jumpstart-3d: batch the sparse face highlights into one draw per material.
+  highlightIndexedFaces(states) {
+    const sig = JSON.stringify([...states]);
+    if (sig === this.faceHighlightSig) return;
+    this.clearFaceHighlight();
+    this.faceHighlightSig = sig;
+    if (!states.size) return;
+    const { vertices, triangles } = this.data;
+    const positions = [], geometry = new THREE.BufferGeometry();
+    for (const mat of [1, 2]) {
+      const start = positions.length / 3;
+      for (const [face, picked] of states) if (picked === mat && face >= 0 && face * 3 < triangles.length) {
+        for (let i = face * 3; i < face * 3 + 3; i++) {
+          const v = triangles[i] * 3;
+          positions.push(vertices[v], vertices[v + 1], vertices[v + 2]);
+        }
+      }
+      if (positions.length / 3 > start) geometry.addGroup(start, positions.length / 3 - start, mat);
+    }
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    this.faceHighlight = new THREE.Mesh(geometry, this.mats);
+    this.faceHighlight.raycast = () => {};
+    this.faceHighlight.renderOrder = 4;
+    this.mesh.add(this.faceHighlight);
+  }
+  clearFaceHighlight() {
+    this.faceHighlightSig = null;
+    if (!this.faceHighlight) return;
+    this.mesh.remove(this.faceHighlight);
+    this.faceHighlight.geometry.dispose();
+    this.faceHighlight = null;
+  }
   dispose() {
+    this.clearFaceHighlight(); // jumpstart-3d: release indexed face highlights
     disposePreview(this); // jumpstart-3d: import preview
-    if (this.mesh) this.mesh.geometry.dispose();
-    if (this.edges) this.edges.geometry.dispose();
+    if (this.mesh) {
+      if (this.data.indexed) releaseIndexedGeometry(this.data); // jumpstart-3d: last view releases the GPU buffers
+      else this.mesh.geometry.dispose();
+      for (const material of this.mats) material.dispose();
+    }
+    if (this.edges) { this.edges.geometry.dispose(); this.edges.material.dispose(); }
   }
 }
 
@@ -231,10 +305,19 @@ export function faceArea(d, fi) {
   d._fa.set(fi, a);
   return a;
 }
+// jumpstart-3d: rf3-seed. A body's view belongs to one load of a design: it only ever shows a mesh that came during that load (the
+// engine's build, or the opened file's own mesh). Body ids repeat across designs ("b1"), so a view kept across a load would keep the
+// last design's shape on screen, and in every export that reads the views, whenever the new body fails or is not built yet. So the
+// first sync after a load starts with no views and no errors; a recipe the engine has already built is drawn again in that same sync.
+// The count is kept by a listener added when this module loads, before app.js adds the listener that syncs the scene, so it is
+// always counted before that sync runs.
+let loads = 0; // jumpstart-3d: rf3-seed
+store.on((kind) => { if (kind === "load") loads++; }); // jumpstart-3d: rf3-seed
 export class SceneSync {
   constructor(vp, kernel) {
     this.vp = vp;
     this.kernel = kernel;
+    this.loads = loads; // jumpstart-3d: rf3-seed. the load the views belong to
     this.views = new Map(); // bodyId -> BodyView
     this.sketchViews = new Map();
     this.errors = new Map(); // bodyId -> message
@@ -254,23 +337,61 @@ export class SceneSync {
   // body id -> {key, node}
   sync(doc) {
     this.doc = doc;
+    if (this.loads !== loads) { // jumpstart-3d: rf3-seed. another design loaded: nothing of the last one's views or errors carries over
+      this.loads = loads;
+      for (const id of [...this.views.keys()]) this.dropView(id);
+      this.errors.clear();
+    }
     // imported models' files go to the geometry worker before anything that uses them
     // (sculpt data is only for Chisel; the kernel builds the sculpt's preview mesh)
-    for (const [id, a] of Object.entries(doc.assets || {})) if (a.kind !== "sculpt" && !this.kernel.hasAsset(id)) this.kernel.addAsset(id, a.kind, fromB64(a.data));
+    // jumpstart-3d: keep worker and view caches in step with a same-id asset replacement.
+    const replaced = new Set(), pending = new Map();
+    for (const [id, a] of Object.entries(doc.assets || {})) {
+      if (a.kind === "sculpt") continue;
+      const held = this.kernel.assets.get(id);
+      const payload = assetPayload(a);
+      if (payload.pending) pending.set(id, payload.pending);
+      if (held?.payload === payload) continue;
+      const same = held?.payload?.content && payload.content
+        ? held.payload.content === payload.content
+        : held && equalBytes(held.bytes, payload.value);
+      if (held && (held.kind !== a.kind || !same)) {
+        this.kernel.dropAsset(id);
+        replaced.add(id);
+      }
+      if (!this.kernel.hasAsset(id)) this.kernel.addAsset(id, a.kind, payload.value);
+      const active = this.kernel.assets.get(id);
+      active.bytes = payload.value;
+      active.payload = payload;
+    }
+    // jumpstart-3d: assets of a closed design can be reloaded from its saved source.
+    for (const [id, held] of this.kernel.assets) {
+      if (held.payload && !Object.hasOwn(doc.assets || {}, id)) this.kernel.dropAsset(id);
+    }
+    if (pending.size) {
+      const ready = this.assetHashes = Promise.all(pending.values());
+      ready.then(() => { if (this.assetHashes === ready && this.doc === doc) this.sync(doc); });
+    } else this.assetHashes = null;
+    if (replaced.size) this.kernel.clearAssetCaches(replaced);
     const want = [];
     const keys = new Set();
     for (const b of doc.bodies) {
       let resolved, key;
       try {
         resolved = resolveNode(b.node, doc);
-        key = bodyKey(resolved) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
+        key = bodyKey(resolved, doc) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
       } catch (e) {
         this.errors.set(b.id, "Couldn't read this body's sketch");
+        delete b._key; // jumpstart-3d: rf5-key-stl. a body whose recipe can't be read has no key, so refresh never reads a cached mesh for it
         continue;
       }
       b._key = key;
       keys.add(key);
-      if (!this.kernel.has(key)) want.push({ id: b.id, key, node: resolved });
+      const assets = replaced.size || pending.size ? [...nodeAssets(resolved)] : [];
+      const view = this.views.get(b.id);
+      if (view && assets.some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
+      // The hash callback resyncs the scene. Wait for the final cache key before building.
+      if (!this.kernel.has(key) && !assets.some((id) => pending.has(id))) want.push({ id: b.id, key, node: resolved });
     }
     this.kernel.prune(keys);
     this.kernel.request(want);
@@ -296,10 +417,12 @@ export class SceneSync {
             this.noted = this.noted || new Set();
             if (!this.noted.has(b._key)) { this.noted.add(b._key); this.onNotes && this.onNotes(b, res.notes); }
           }
-          const tsig = textureSig(b);
-          if (v.key !== b._key || v.tsig !== tsig) {
+          const tsig = !res.mesh.indexed && textureSig(b); // jumpstart-3d: keep the full-detail view indexed
+          // jumpstart-3d: v.src: the result's own mesh. The same key can get another mesh (a file's built shape is forgotten when
+          // another design loads, and the engine builds that recipe for real), so the key alone would keep the first one on screen
+          if (v.key !== b._key || v.tsig !== tsig || v.src !== res.mesh) {
             v.setData(tsig ? texturedMesh(b._key, res.mesh, b.textures) : res.mesh, b, this.styleFor(b));
-            v.key = b._key; v.tsig = tsig; v.shownNode = JSON.parse(JSON.stringify(b.node));
+            v.key = b._key; v.tsig = tsig; v.src = res.mesh; v.shownNode = JSON.parse(JSON.stringify(b.node)); // jumpstart-3d: v.src
           }
         } else this.errors.set(b.id, res.error);
         v.standIn = false;
@@ -308,7 +431,7 @@ export class SceneSync {
         const pre = this.kernel.standIn && this.kernel.standIn(b._key);
         if (pre && v.key !== "pre:" + b._key) {
           v.setData(pre.mesh, b, this.styleFor(b));
-          v.key = "pre:" + b._key; v.tsig = null; v.shownNode = null;
+          v.key = "pre:" + b._key; v.tsig = null; v.src = null; v.shownNode = null; // jumpstart-3d: v.src
         }
         v.standIn = !!pre;
       }
@@ -319,6 +442,7 @@ export class SceneSync {
       // joint simulations move bodies without changing the design
       const pose = this.state.pose.get(b.id);
       if (pose) v.group.matrix.premultiply(pose);
+      translateMeshMatrix(v.group.matrix, v.data?.origin);
       v.group.matrixWorldNeedsUpdate = true;
       v.group.visible = !b.hidden && !this.state.simHide.has(b.id) && (!this.state.iso || this.state.iso.has(b.id));
       if (v.mesh) {
@@ -338,19 +462,23 @@ export class SceneSync {
         }
         v.mesh.scale.set(...k);
         v.edges.scale.set(...k);
-        v.mesh.position.set(...off);
-        v.edges.position.set(...off);
+        const origin = v.data.origin;
+        const relativeOff = origin ? off.map((x, i) => x + (k[i] - 1) * origin[i]) : off;
+        v.mesh.position.set(...relativeOff);
+        v.edges.position.set(...relativeOff);
       }
       v.applyStyle(b, v.standIn ? { ...this.styleFor(b), standIn: true } : this.styleFor(b));
       v.setFaceStates(this.state.faces.get(b.id) || new Map());
       // projection media (pictures / videos on the object)
       if (this.onView) this.onView(v, b, doc);
     }
-    for (const [id, v] of this.views) if (!seen.has(id)) { this.root.remove(v.group); v.dispose(); this.views.delete(id); }
+    for (const id of [...this.views.keys()]) if (!seen.has(id)) this.dropView(id); // jumpstart-3d: rf3-seed. dropView
     this.drawEdgeHighlights();
     this.vp.request();
     this.onRefresh && this.onRefresh();
   }
+
+  dropView(id) { const v = this.views.get(id); this.root.remove(v.group); v.dispose(); this.views.delete(id); } // jumpstart-3d: rf3-seed
 
   styleFor(b) {
     const s = this.state;
@@ -365,6 +493,7 @@ export class SceneSync {
       mono: false,
       collide: !!(s.collide && s.collide.has(b.id)),
       appearance: s.mode === "advanced" && s.appearance !== false && b.appearance && !b.hole ? b.appearance : null,
+      multi: b.node && b.node.t === "group" && b.node.multi && !b.hole ? b.node.children.map((c) => (c.hole ? null : c.color || b.color)) : null,
     };
   }
 
@@ -416,6 +545,7 @@ export class SceneSync {
     return { body: v.body.id, face, point: h.point.clone(), normal: nWorld, info: v.data.faceInfo[face], view: v, distance: h.distance };
   }
   faceOfHit(data, faceIndex) {
+    if (data.indexed) return indexedFace(data, faceIndex); // jumpstart-3d: derive the picked triangle on demand
     const idx = faceIndex * 3, groups = data.faceGroups;
     let lo = 0, hi = groups.length - 1;
     while (lo <= hi) {
@@ -502,6 +632,7 @@ export class SceneSync {
   boxWithMatrix(id, matrix) {
     const v = this.views.get(id);
     if (!v || !v.data) return null;
+    if (v.data.origin && matrix !== v.group.matrix) matrix = translateMeshMatrix(matrix.clone(), v.data.origin);
     // cached per mesh + matrix: textured meshes can have a million vertices
     const mk = matrix.elements.join(",");
     if (v._box && v._box.data === v.data && v._box.mk === mk) return v._box.box.clone();

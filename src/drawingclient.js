@@ -7,7 +7,7 @@ export const LIMITS = { startMs: 90000, runMs: 120000 };
 const text = (v) => String(v).slice(0, 2000);
 function fail(kind, message) { return Object.assign(new Error(message), { kind }); }
 
-// kernel: the app's KernelClient (workerUrl, workerType, parts, assets and sendAsset are used). Returns { done, cancel };
+// kernel: the app's KernelClient (workerUrl, workerType, parts, sendFonts and sendNodeAssets are used). Returns { done, cancel };
 // done resolves to { views, skipped, faces } with raw curves. onView(view, i, n) is called as each view starts.
 export function runDrawingJob(kernel, { bodies, views }, onView, limits = LIMITS) {
   let stop;
@@ -29,7 +29,8 @@ export function runDrawingJob(kernel, { bodies, views }, onView, limits = LIMITS
       if (m.type === "ready" && !running) {
         clearTimeout(startTimer);
         running = true;
-        for (const id of kernel.assets.keys()) kernel.sendAsset(id, worker);
+        kernel.sendFonts(worker);
+        kernel.sendNodeAssets(bodies.map(b => b.node), worker);
         runTimer = setTimeout(() => end(reject, fail("timeout", `The drawing took more than ${Math.round(limits.runMs / 1000)} seconds, so it was stopped. Draw fewer bodies or views.`)), limits.runMs);
         worker.postMessage({ type: "drawing", req: 1, bodies, views });
       } else if (!running) {

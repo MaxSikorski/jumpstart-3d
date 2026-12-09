@@ -1,12 +1,11 @@
 {
-  "note": "Buttons in the toolbars and menus that no tutorial step points at yet (test/tutorials.spec.mjs). Buttons without an id are keyed menu:data-value or menu:text:... (export:3mf, theme:perf:high). A NEW button without a tutorial fails the test: add a tutorial step for it, or list it here. When a tutorial starts using one, delete it from this list (the test says so). Regenerate the groups from test-results/tutorial-coverage-<build>.json after a run. ar-planexp (Floor plan: PDF, SVG, DXF) is in none of the JumpStart original's 12 Architect lessons; upstream25.spec.mjs saves all three formats. From the JumpStart original 2.7.8 to 2.8.1.3: its new buttons (Floor Planner, whose ten tutorials live inside the planner; Quick Hinge; Bin & Box Maker; Stained Glass; the Fasteners entries other than Advanced Create; the Print Sim ribbon G-code button) have no JumpStart 3D lesson; upstream2813.spec.mjs covers each. From the JumpStart original 2.8.1.4 to 2.9.3: Clearance, its Gears entries, the Neon Sign Builder, the pinned Constraints palette, Architect furniture, stairs, railings, porches and floor holes, the STL/3MF quality and Save-download switches, and the layout and Tablet entries have no JumpStart 3D lesson; upstream293.spec.mjs covers the headline ones (its ten Advanced/Expert tutorials are walked; its twelve Chisel tutorials run inside Chisel and are not). From the JumpStart original 2.9.4 to 2.9.7.1: Neon Sign and Box Maker replace Chip Carve, Lathe and Stained Glass on the Beginner ribbon (bb-neon, bb-bins have no lesson; upstream2971.spec.mjs covers them); the Architect staging camera has no lesson. Tutorials batch 5 (c5-* in src/tutorial_data_community.js) covers the laser cut files, the whole 3D Print Sim toolbar, Layerscape, the Helmet Maker, Color lithophane and the Simulate tab's Bin & Box Maker.",
+  "note": "Buttons in the toolbars and menus that no tutorial step points at yet (test/tutorials.spec.mjs). Buttons without an id are keyed menu:data-value or menu:text:... (export:3mf, theme:perf:high). A NEW button without a tutorial fails the test: add a tutorial step for it, or list it here. When a tutorial starts using one, delete it from this list (the test says so). Regenerate the groups from test-results/tutorial-coverage-<build>.json after a run. From the JumpStart original 2.7.8 to 2.8.1.3: its new buttons (Floor Planner, whose ten tutorials live inside the planner; Quick Hinge; Bin & Box Maker; Stained Glass; the Fasteners entries other than Advanced Create; the Print Sim ribbon G-code button) have no JumpStart 3D lesson; upstream2813.spec.mjs covers each. From the JumpStart original 2.8.1.4 to 2.9.3: Clearance, its Gears entries, the Neon Sign Builder, the pinned Constraints palette, Architect furniture, stairs, railings, porches and floor holes, the STL/3MF quality and Save-download switches, and the layout and Tablet entries have no JumpStart 3D lesson; upstream293.spec.mjs covers the headline ones (its ten Advanced/Expert tutorials are walked; its twelve Chisel tutorials run inside Chisel and are not). From the JumpStart original 2.9.4 to 2.9.7.1: Neon Sign and Box Maker replace Chip Carve, Lathe and Stained Glass on the Beginner ribbon (bb-neon, bb-bins have no lesson; upstream2971.spec.mjs covers them); the Architect staging camera has no lesson. Tutorials batch 5 (c5-* in src/tutorial_data_community.js) covers the laser cut files, the whole 3D Print Sim toolbar, Layerscape, the Helmet Maker, Color lithophane and the Simulate tab's Bin & Box Maker. From the JumpStart original 3.0.8.22 to 3.0.8.62: Bender (bb-bender, ad-bender), Ruler (bb-ruler), Scan Studio behind More (bb-scan, ad-scan, sim-scan) and Send to Class Quest (exp-beam) have no lesson in any tutorial; upstream30862.spec.mjs covers Bender, Ruler and Scan Studio from the Beginner toolbar and Send to Class Quest from the Academy (ac-send). The Academy and Check my work buttons (tut-academy, tut-acheck, ac-send) live in the Tutorials panel, which this test does not scan, so they are not listed. Session 73 clean-up: the file had the group \"Advanced simulate toolbar\" twice, so JSON kept only the second and sim-marble, sim-more-makers were silently not allowed; merged. Ids a tutorial step now points at were removed (test/tutorialgaps.test.mjs checks that offline): the Marble Run lessons' first step names bb-marble, ad-marble and sim-marble, and earlier lessons name the rest.",
   "gaps": {
     "Advanced toolbar": [
+      "ad-bender",
       "ad-chipcarve",
       "ad-clearance",
       "ad-fillopen",
-      "ad-gears",
-      "ad-hinge",
       "ad-ins-dxf",
       "ad-ins-fast",
       "ad-ins-gear",
@@ -14,31 +13,43 @@
       "ad-ins-img",
       "ad-ins-realpart",
       "ad-ins-svg",
-      "ad-marble",
       "ad-more-makers",
       "ad-moverot",
-      "ad-pipe",
-      "ad-plane-ang",
       "ad-plane-mid",
+      "ad-scan",
       "ad-sketch3d"
     ],
     "Advanced simulate toolbar": [
-      "sim-marble",
-      "sim-more-makers"
+      "sim-apply",
+      "sim-chipcarve",
+      "sim-cosforge",
+      "sim-drive",
+      "sim-fasteners",
+      "sim-gears",
+      "sim-hinge",
+      "sim-joint",
+      "sim-lathe",
+      "sim-more-makers",
+      "sim-motion",
+      "sim-neon",
+      "sim-print",
+      "sim-render",
+      "sim-reset",
+      "sim-scan",
+      "sim-sglass",
+      "sim-stress"
     ],
     "Beginner toolbar": [
+      "bb-bender",
       "bb-cosforge",
       "bb-dd-more",
       "bb-extrude",
       "bb-facebox",
-      "bb-fillet",
       "bb-fillopen",
-      "bb-hinge",
       "bb-import",
-      "bb-marble",
       "bb-neon",
-      "bb-shell",
-      "bb-sketch",
+      "bb-ruler",
+      "bb-scan",
       "bb-sketch3d"
     ],
     "top bar": [
@@ -52,6 +63,7 @@
       "btn-insertpart-menu",
       "btn-plate",
       "btn-report",
+      "exp-beam",
       "export-q-extra",
       "export-q-fine",
       "export-q-standard",
@@ -105,24 +117,6 @@
       "hole-tile:tube",
       "hole-tile:wedge"
     ],
-    "Advanced simulate toolbar": [
-      "sim-apply",
-      "sim-chipcarve",
-      "sim-cosforge",
-      "sim-drive",
-      "sim-fasteners",
-      "sim-gears",
-      "sim-hinge",
-      "sim-joint",
-      "sim-lathe",
-      "sim-motion",
-      "sim-neon",
-      "sim-print",
-      "sim-render",
-      "sim-reset",
-      "sim-sglass",
-      "sim-stress"
-    ],
     "Advanced sketch toolbar": [
       "sk-arc3",
       "sk-arcc",
@@ -141,25 +135,11 @@
       "sk-spline",
       "sk-text"
     ],
-    "Beginner shape tiles": [
-      "tile:arrow",
-      "tile:capsule",
-      "tile:gem",
-      "tile:heart",
-      "tile:paraboloid",
-      "tile:spring"
-    ],
     "Architect toolbar": [
       "Architect toolbar:text:Metric",
       "Architect toolbar:text:ft · in",
-      "ar-camera",
       "ar-floorplanner",
-      "ar-furn-tool",
-      "ar-hole",
-      "ar-planexp",
-      "ar-porch",
-      "ar-rail",
-      "ar-stairs"
+      "ar-hole"
     ]
   }
 }

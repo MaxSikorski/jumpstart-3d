@@ -36,7 +36,10 @@ import { readLayerscape, addMeshBodies } from "./lsimport.js";
 import { objParts, objZipParts, glbParts, repairedMeshStl, MAX_PARTS } from "./partsimport.js"; // jumpstart-3d: parts import
 import { addPartBodies } from "./partsbodies.js"; // jumpstart-3d: parts import
 import { initMeasure } from "./measure.js";
-import { commitCombine, hasLaterKeepPiece } from "./combinesplit.js"; // jumpstart-3d: separate Combine pieces
+import { indexedGeometry, indexedFace, canPickMeshCreases, ensureMeshCreases, translateMeshMatrix } from "./fullmeshview.js"; // jumpstart-3d: indexed picking
+import { fullMeshSummary } from "./fullmeshdialog.js"; // jumpstart-3d: show the input detail before applying
+import { commitCombine, commitMeshCopies, hasLaterKeepPiece } from "./combinesplit.js"; // jumpstart-3d: separate Combine pieces
+import { initBender } from "./bender.js";
 import { textBounds } from "./textgeo.js";
 import { initSection } from "./section.js";
 import { sketchesDXF } from "./dxf.js";
@@ -97,7 +100,7 @@ export function initAdvanced(app) {
     if (c) return c;
     const b = findBody(store.doc, bodyId);
     if (!b) return null;
-    const key = bodyKey(resolveNode(b.node, store.doc)) + (app.kernel.quality > 1 ? "@q" + app.kernel.quality : ""); // jumpstart-3d: the scene caches finer meshes under @q<n>
+    const key = bodyKey(resolveNode(b.node, store.doc), store.doc) + (app.kernel.quality > 1 ? "@q" + app.kernel.quality : ""); // jumpstart-3d: the scene caches finer meshes under @q<n>
     let r = app.kernel.get(key);
     // (the engine may have let go of a mesh the view still shows)
     let shown = false;
@@ -108,7 +111,7 @@ export function initAdvanced(app) {
       // clicked, so its faces are never out of reach; it is looked up again once the body is built
       else if (v && v.standIn && v.data) { r = { ok: true, mesh: v.data }; shown = true; }
     }
-    const out = r && r.ok ? { body: b, data: r.mesh, m: M4(b.m), standIn: shown } : null;
+    const out = r && r.ok ? { body: b, data: r.mesh, m: translateMeshMatrix(M4(b.m), r.mesh.origin), standIn: shown } : null;
     if (out && !shown) baseCache.set(bodyId, out);
     return out;
   }
@@ -129,7 +132,7 @@ export function initAdvanced(app) {
   // geometry is shared between identical bodies; each body gets its own mesh and matrix
   const pickGeoCache = new Map();
   function pickMesh(base) {
-    let g = pickGeoCache.get(base.data);
+    let g = base.data.indexed ? indexedGeometry(base.data) : pickGeoCache.get(base.data); // jumpstart-3d: share the full-detail draw geometry
     if (!g) {
       g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(base.data.vertices, 3));
@@ -187,6 +190,7 @@ export function initAdvanced(app) {
     app.toast(message);
   }
   function faceIndexOf(base, faceIndex) {
+    if (base.data.indexed) return indexedFace(base.data, faceIndex); // jumpstart-3d: derive the picked triangle on demand
     const idx = faceIndex * 3, fg = base.data.faceGroups;
     for (let i = 0; i < fg.length; i++) if (idx >= fg[i][0] && idx < fg[i][0] + fg[i][1]) return i;
     return -1;
@@ -283,6 +287,10 @@ export function initAdvanced(app) {
     const [mx, my] = vp.local(e);
     const list = bases(filter);
     const meshes = list.map(pickMesh);
+    // jumpstart-3d: ask for creases only during edge picking and only on the mesh under the pointer.
+    vp.ray(e);
+    const meshHit = vp.raycaster.intersectObjects(meshes.filter(m => canPickMeshCreases(m.userData.base.data)), false)[0];
+    if (meshHit) ensureMeshCreases(meshHit.object.userData.base.data);
     const cam = vp.camera;
     const cands = [];
     const t = new THREE.Vector3();
@@ -617,7 +625,8 @@ export function initAdvanced(app) {
       if (app.command !== def) return;
       try {
         def.error = null;
-        if (def.valid && !def.valid()) { store.setPreview(null); }
+        // jumpstart-3d: build full-detail booleans once, after the user applies.
+        if (def.meshDetail?.() || def.valid && !def.valid()) { store.setPreview(null); }
         else store.setPreview((doc) => { app.previewing = true; try { def.apply(doc); } finally { app.previewing = false; } });
       } catch (err) { def.error = err.message; }
       def.refreshOk && def.refreshOk();
@@ -654,6 +663,13 @@ export function initAdvanced(app) {
     } catch (err) { app.toast(err.message, "err"); return; }
     closeCmd(true);
   }
+  // jumpstart-3d: validate joined full-detail copies before changing the design.
+  async function commitJoinedMeshes(def, label) {
+    if (!def.valid()) return;
+    closeCmd(false);
+    try { await commitMeshCopies(app, def.apply, label); }
+    catch (err) { app.toast(err.message, "err"); }
+  }
   // the kernel reports preview failures asynchronously; show them in the open dialog
   let skipSig = "";
   function showBuildErrors() {
@@ -679,7 +695,10 @@ export function initAdvanced(app) {
     for (const b of doc.bodies) if (scene.errors.has(b.id) && (!store.preview || store.preview === doc)) {
       const committed = findBody(store.doc, b.id);
       // only failures this command introduced
-      if (store.preview && committed && bodyKey(resolveNode(committed.node, store.doc)) === b._key) continue;
+      if (store.preview && committed) {
+        const quality = app.kernel.quality > 1 ? "@q" + app.kernel.quality : "";
+        if (bodyKey(resolveNode(committed.node, store.doc), store.doc) + quality === b._key) continue;
+      }
       if (b._key && !app.kernel.get(b._key)) continue; // still building
       msgs.push(scene.errors.get(b.id));
     }
@@ -5515,7 +5534,8 @@ export function initAdvanced(app) {
           }
         }
       },
-      ok() { commit(def, "Mirror"); },
+      meshDetail: () => st.join && fullMeshSummary(app, st.bodies), // jumpstart-3d: full-detail joined copies
+      ok() { if (def.meshDetail()) return commitJoinedMeshes(def, "Mirror"); commit(def, "Mirror"); }, // jumpstart-3d: atomic mesh joins
       hint: () => st.pickPlane ? "Click a plane or a flat face to mirror across (or pick YZ / XZ / XY)." : !st.bodies.length ? "Click the bodies to mirror." : !st.plane ? "Click more bodies, then click the Mirror plane box, or pick YZ / XZ / XY." : "Click bodies to add or remove them.",
       sceneSel: () => st.bodies,
       build(body) {
@@ -5528,6 +5548,8 @@ export function initAdvanced(app) {
           sel.onchange = () => { const p = cps.find((q) => q.id === sel.value); if (p) { st.plane = { o: p.plane.o.slice(), n: p.plane.n.slice() }; st.planeName = p.name; st.pickPlane = false; refresh(); } };
           body.append(row("", sel, "mir-cplane"));
         }
+        const detail = def.meshDetail(); // jumpstart-3d: show full-detail inputs
+        if (detail) body.append(el("div", { class: "hint" }, detail));
         body.append(row("Result", seg([[false, "New body"], [true, "Join"]], st.join, (v) => { st.join = v; refresh(); }, "mir-op")));
         body.append(el("div", { class: "hint", style: { padding: 0 } }, st.join ? "Join merges each body with its mirror image into one body." : "New body makes a linked copy: it updates when you change the original."));
       },
@@ -6774,6 +6796,7 @@ export function initAdvanced(app) {
     const name = (id) => findBody(store.doc, id)?.name || "body";
     const def = {
       title: editing ? "Edit Combine" : "Combine",
+      meshDetail: () => fullMeshSummary(app, [st.target, ...st.tools]), // jumpstart-3d: full-detail inputs
       keepSelection: false,
       valid: () => !!st.target && (editing || st.tools.length > 0),
       canOk: () => def.valid(),
@@ -6812,6 +6835,8 @@ export function initAdvanced(app) {
         body.append(box("target", "Target body", st.target ? el("span", {}, el("i", { class: "sw", style: { background: "#2f6fe8" } }), el("b", {}, name(st.target))) : "Select", !editing && st.target ? () => { st.target = null; picking = "target"; refresh(); } : null));
         if (!editing) body.append(box("tools", "Tool bodies", st.tools.length ? el("span", {}, el("i", { class: "sw", style: { background: "#f08a24" } }), el("b", {}, st.tools.length), " selected") : "Select", st.tools.length ? () => { st.tools = []; refresh(); } : null));
         if (!editing && st.tools.length) body.append(el("div", { class: "hint cb-names", style: { padding: "0 0 4px" } }, st.tools.map(name).join(", ")));
+        const detail = def.meshDetail(); // jumpstart-3d: show full-detail inputs
+        if (detail) body.append(el("div", { class: "hint" }, detail));
         body.append(row("Operation", seg([["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]], st.op, (v) => { st.op = v; refresh(); }, "cb-op")));
         if (!editing) body.append(el("label", { class: "check" }, el("input", { type: "checkbox", id: "cb-keep", checked: st.keep, onchange: (e) => { st.keep = e.target.checked; refresh(); } }), "Keep tools"));
       },
@@ -7568,7 +7593,7 @@ export function initAdvanced(app) {
     const toolCache = new Map();
     function toolMesh(b, m) {
       let key;
-      try { key = "feat:" + bodyKey(resolveNode(m.tool, store.doc)); } catch (e) { return null; }
+      try { key = "feat:" + bodyKey(resolveNode(m.tool, store.doc), store.doc); } catch (e) { return null; }
       const res = app.kernel.get(key);
       if (!res) {
         if (!app.kernel.isPending(key)) { try { app.kernel.request([{ id: "feat-" + m.id, key, node: resolveNode(m.tool, store.doc) }]); } catch (e) {} }
@@ -8046,7 +8071,7 @@ export function initAdvanced(app) {
               id: st.idmap["join" + first.id] || (st.idmap["join" + first.id] = uid("b")),
               name: first.name + " pattern", seq: nextSeq(doc), color: first.color, hole: !!first.hole, hidden: false,
               m: IDENTITY.slice(),
-              node: { t: "group", children: group.map((b) => ({ node: b.node, m: b.m, hole: false, name: b.name, color: b.color })), mods: [] },
+              node: { t: "group", joinedPattern: true, children: group.map((b) => ({ node: b.node, m: b.m, hole: false, name: b.name, color: b.color })), mods: [] },
             };
             const ids = new Set(group.map((b) => b.id));
             const at = doc.bodies.findIndex((b) => b.id === first.id);
@@ -8055,7 +8080,8 @@ export function initAdvanced(app) {
           }
         }
       },
-      ok() { commit(def, "Pattern"); },
+      ok() { if (def.meshDetail()) return commitJoinedMeshes(def, "Pattern"); commit(def, "Pattern"); }, // jumpstart-3d: atomic mesh joins
+      meshDetail: () => st.what === "bodies" && (editing || st.join) && fullMeshSummary(app, st.ids),
       onDelete: editing ? () => deleteFeature(editing) : null, // jumpstart-3d: pattern
       hint: () => editing ? "Change the count, spacing or angle. The copies update in the model." : wantAxis() ? "Click a circular edge, the side of a cylinder or cone, or a round flat face to pattern around it."
         : stacked() ? "The copies land on top of the original: it sits on the center line. Choose Round edge or face and click the round part to go around."
@@ -8123,6 +8149,8 @@ export function initAdvanced(app) {
         }
         const total = transforms().length + 1;
         body.append(el("div", { class: "hint", id: "pt-total", style: { padding: 0 } }, `${total} instance${total === 1 ? "" : "s"} in total.`));
+        const detail = def.meshDetail(); // jumpstart-3d: show full-detail inputs
+        if (detail) body.append(el("div", { class: "hint" }, detail));
         if (st.what === "bodies" && !editing) body.append(el("label", { class: "check" }, el("input", { type: "checkbox", id: "pt-join", checked: st.join, onchange: (e) => { st.join = e.target.checked; changed(); } }), "Join copies into one body")); // jumpstart-3d: pattern
         if (app.mode === "advanced" && st.type === "path") body.append(el("div", { class: "hint", style: { padding: 0 } }, "Path patterns are not editable yet: they make separate copies or fixed features.")); // jumpstart-3d: pattern
       },
@@ -8667,9 +8695,10 @@ export function initAdvanced(app) {
     return { id: where + "-makers", label: "Makers", title: "Maker apps: Bin & Box Maker, Storage from Shape, Fasteners, Hinges, Gears, Puzzlefier, Layerscape, FlexiGen, Voxel Studio, Jump Brick Builder, Flower Studio, CosForge, Helmet Maker, Neon Sign Builder and Stained Glass", icon: "box",
       dropdown: list.map((it) => (where === "sim" ? it : { ...it, id: it.id.replace(/^sim-/, "mk-") })) };
   }
-  // jumpstart-3d: keep Marble Run Maker behind More.
+  // jumpstart-3d: keep Marble Run Maker and Scan Studio (the JumpStart original 3.0.8.62) behind More; both load on first open.
   function moreMakersItem(where) {
-    return { id: where + "-more-makers", label: "More", title: "More maker tools", icon: "marble", dropdown: [
+    return { id: where + "-more-makers", label: "More", title: "More maker tools: Scan Studio and Marble Run Maker", icon: "marble", dropdown: [ // jumpstart-3d: Scan Studio behind More
+      { id: where + "-scan", label: "Scan Studio", title: "Scan Studio: 3D scan real objects with a webcam or phone photos and the printed scan mat, or import scans from Kinect, RealSense, LiDAR apps and 3D scanners; line up and merge them, fix them with brushes, make them solid or hollow, then print or edit them (opens in its own window)", icon: "scan", fn: () => app.scanStudio.open() }, // jumpstart-3d: Scan Studio behind More (app.scanStudio.open() loads it on first use)
       { id: where + "-marble", label: "Marble Run Maker", title: "Marble Run Maker: snap together a marble run (1 to 6 lanes) from curves, hills, jumps, spirals, gates, switches and spinners, race up to six marbles down it, then print it with no supports, cut to fit your printer (opens in its own window)", icon: "marble", fn: () => app.openMarble() }
     ] };
   }
@@ -9436,7 +9465,7 @@ export function initAdvanced(app) {
       check();
       const base = baseOf(id);
       if (!base || base.standIn) throw new Error("This body needs to finish building before it can be replaced.");
-      const bottom = bottomCentre(base.data.bbox);
+      const bottom = bottomCentre(base.data.kbbox || base.data.bbox);
       if (!bottom.every(Number.isFinite)) throw new Error("Couldn't find the bottom of this body.");
       file ??= await pickFile(REPLACE_MODELS);
       if (!file) return;
@@ -9539,6 +9568,7 @@ export function initAdvanced(app) {
     else if (m.t === "keeppiece" && m.src === "import") app.toast(`This body is part ${m.piece + 1} of ${m.count} of an imported STEP file.`); // jumpstart-3d: STEP parts (#173)
     else if (m.t === "keeppiece") app.toast(`This body keeps piece ${m.piece + 1} of ${m.count}. Its earlier features are independent copies. Undo Combine or Group to restore the inputs.`); // jumpstart-3d: split pieces
     else if (m.t === "wrap") wrapCmd(null, { body: b.id, mod: m.id });
+    else if (m.t === "bend") benderCmd({ body: b.id, mod: m.id });
     else if (m.t === "route") routerCmd({ body: b.id, mod: m.id });
     else if (m.t === "halfspace" || m.t === "sketchsplit" || m.t === "splitface") app.toast(m.t !== "splitface" ? "A split can't be edited. Undo it, or delete it from the timeline and split again." : "A face split can't be edited. Delete it from the timeline and split again.");
     else if (m.t === "bool" && m.src === "keyhole") keyholeCmd({ body: b.id, mod: m.id });
@@ -9836,7 +9866,8 @@ export function initAdvanced(app) {
       { id: "ad-shell", label: "Shell", icon: "shell", fn: () => shellCmd() },
       { id: "ad-fillopen", label: "Fill openings", title: "Make the openings in a flat face solid (vents, slots, holes, logos)", icon: "fillOpen", fn: () => fillOpen.cmd() }, // jumpstart-3d: fill openings
       { id: "ad-smartremove", label: "Smart Remove", title: "Smart Remove: click a face of a hole, bump, pocket, tab, rounded or bevelled edge and it is removed, the body healed, with no booleans", icon: "smartRemove", fn: () => smartRemoveCmd() },
-      { id: "ad-advmod", label: "Advanced Modify", title: "Freehand Router, Offset face, Clearance, Combine, Split body, Lattice, Expandable and Split face", icon: "combine", dropdown: [
+      { id: "ad-advmod", label: "Advanced Modify", title: "Bender, Freehand Router, Offset face, Clearance, Combine, Split body, Lattice, Expandable and Split face", icon: "combine", dropdown: [
+        { id: "ad-bender", label: "Bender", title: "Bender: fold a shape like sheet metal (drag to bend it freely, or type an exact angle), curve it into an arc or a ring, or vacuum form (Autoform) a sheet over shapes", icon: "bender", fn: () => benderCmd() },
         { id: "ad-puzzle", label: "Puzzlefier", title: "Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL", icon: "puzzle", fn: () => puzzleCmd() },
         { id: "ad-router", label: "Freehand Router", title: "Freehand Router: draw on any face, flat or curved, with a finger, pen or mouse to cut a groove. Ball, flat or V (scalpel) bit, any depth, pen pressure or taper, SMART clean-up", icon: "router", fn: () => routerCmd() },
         { id: "ad-offset", label: "Offset face", title: "Offset face / press pull (Q): click faces, or drag a box around a whole body", icon: "offset", fn: () => offsetCmd() },
@@ -10298,7 +10329,7 @@ export function initAdvanced(app) {
         el("dt", {}, "Volume"), el("dd", {}, v && v.data && v.data.volume != null ? fmt(v.data.volume / 1000, 3) + " cm³" : "–"),
         el("dt", {}, "Features"), el("dd", {}, String((b.node.mods || []).length)));
       const color = el("input", { type: "color", value: b.color || "#9fb1c4", id: "prop-color", title: "Body color", style: { width: "34px", height: "24px", border: 0, padding: 0, background: "none" } });
-      color.onchange = () => store.update((d) => { findBody(d, b.id).color = color.value; }, "Color");
+      color.onchange = () => store.update((d) => { const x = findBody(d, b.id); if (!x) return; x.color = color.value; if (x.node.t === "group" && x.node.multi) x.node.multi = false; }, "Color"); // jumpstart-3d: one colour turns a multicolour group's Multicolor off (as Beginner's paint and setBodyProps), so it shows
       const name = el("input", { class: "num", value: b.name, id: "prop-name", style: { fontFamily: "var(--f-ui)" } });
       name.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") name.blur(); };
       name.onchange = () => store.update((d) => { findBody(d, b.id).name = name.value.trim() || b.name; }, "Rename");
@@ -10329,7 +10360,7 @@ export function initAdvanced(app) {
   }
 
   // ------------------------------------------------------------------ timeline
-  const TL_ICON = { rib: "rib", keyhole: "keyhole", sketch: "sketch", prim: "prim", extrude: "extrude", revolve: "revolve", fillet: "fillet", chamfer: "chamfer", hole: "hole", shell: "shell", offset: "offset", smartremove: "smartRemove", combine: "combineIcon", bool: "extrude", thread: "thread", scale: "scale", texture: "texture", sweep: "sweep", pipe: "pipe", coil: "coil", loft: "loft", mirror: "mirror", halfspace: "splitBody", sketchsplit: "splitBody", splitface: "splitFace", emboss: "emboss", facepat: "facePattern", wrap: "facePattern", route: "router", puzzle: "puzzle", plane: "planeOffset", joint: "joint", keeppiece: "splitBody", pattern: "pattern", fillopen: "fillOpen" }; // jumpstart-3d: pattern, fill openings
+  const TL_ICON = { rib: "rib", keyhole: "keyhole", sketch: "sketch", prim: "prim", extrude: "extrude", revolve: "revolve", fillet: "fillet", chamfer: "chamfer", hole: "hole", shell: "shell", offset: "offset", smartremove: "smartRemove", combine: "combineIcon", bool: "extrude", thread: "thread", scale: "scale", texture: "texture", sweep: "sweep", pipe: "pipe", coil: "coil", loft: "loft", mirror: "mirror", halfspace: "splitBody", sketchsplit: "splitBody", splitface: "splitFace", emboss: "emboss", facepat: "facePattern", wrap: "facePattern", bend: "bender", route: "router", puzzle: "puzzle", plane: "planeOffset", joint: "joint", keeppiece: "splitBody", pattern: "pattern", fillopen: "fillOpen" }; // jumpstart-3d: pattern, fill openings; bend from the JumpStart original 3.0.8.62
   let lastTl = null, lastTlT = 0;
   const tlDbl = { key: null, open: null, at: -1e9 }; // jumpstart-3d: Firefox timeline double-click (see the tl-item onclick)
   // ---- stepping through the timeline (rollback): see the design as it was after any step
@@ -10601,6 +10632,7 @@ export function initAdvanced(app) {
     el("button", { class: "xbtn", id: "section-clear", "aria-label": "Turn off section analysis", title: "Turn off section analysis", html: ICON.close, onclick: () => section.clear() }));
   vp.canvas.parentElement.append(secChip);
   section.onChange((info) => { secChip.hidden = !info || !!info.slice; if (info) secChip.querySelector(".txt").textContent = "Section: " + (info.ref.label || "plane") + (info.d ? ` ${info.d > 0 ? "+" : ""}${withUnit(info.d, 1)}` : ""); });
+  const { benderCmd } = initBender(app, { vp, openCmd, closeCmd, commit, schedulePreview, baseOf, pickBaseFace, row, seg, pickbox, deleteFeature });
   const { measureCmd } = initMeasure(app, { vp, openCmd, closeCmd, pickBaseFace, pickBaseEdge, edgeWorldPts, drawLine, drawFace, drawDot, clearOv, row, seg });
   const views3d = (app.views3d = initViews3D(app));
   const plateUpdate = () => app.plateView && app.plateView.update(); // jumpstart-3d: printer plate. the overhang overlay steps aside while a simulation workspace is open
@@ -10731,6 +10763,7 @@ export function initAdvanced(app) {
     get selectedSketch() { return selSketch; },
     scale: () => scaleCmd(),
     measure: () => measureCmd(),
+    bender: (mode) => benderCmd(null, mode || null),
     emboss: (pre) => embossCmd(null, pre || null),
     facePattern: (opts) => facePatternCmd(opts || null),
     text3d: (id) => textCmd(id || null),

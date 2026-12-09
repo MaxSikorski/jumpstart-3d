@@ -1184,3 +1184,44 @@ test("pipe and coil links only accept named sections", () => {
     }
   }
 });
+
+// jumpstart-3d: the JumpStart original 3.0.8.5 Bender steps and shape library kits open from links, checked
+test("bend steps and multicolor kit groups open from a link; damaged ones do not", () => {
+  const bend = (extra) => (d) => { d.bodies[0].node.mods = [{ id: "m1", t: "bend", seq: 1, kind: "fold", u: 0, n: 2, sgn: 1, angle: 90, r: 1, f: 0.5, side: 1, dirName: "up", ...extra }]; const m = d.bodies[0].node.mods[0]; for (const k of Object.keys(m)) if (m[k] === undefined) delete m[k]; };
+  validateEnvelope(valid(bend({}), "beginner-box"));
+  validateEnvelope(valid(bend({ kind: "curve", angle: 360, r: undefined, f: undefined, side: undefined }), "beginner-box"));
+  for (const extra of [{ u: -1e12 }, { u: 2, n: 2 }, { angle: 1e9 }, { q: "constructor" }, { sgn: 5 }, { kind: "twist" }]) bad(bend(extra), undefined, undefined, "beginner-box"); // each a ShareError: the size check or the bend check
+  bad(bend({ dirName: "x".repeat(40) }), "damaged", /bend direction/, "beginner-box");
+  bad((d) => { d.bodies[0].node.mods = [{ id: "m1", t: "pattern", seq: 1, kind: "linear", what: "all", n1: 1, n2: 1, u: 0 }]; }, "damaged", /modifier setting/, "beginner-box");
+  const kit = (node, extra) => (d) => { const b = d.bodies[0]; d.bodies[0] = { ...b, kit: "race-car", ...extra, node: { t: "group", multi: true, mods: [], children: [{ node: b.node, m: b.m, color: b.color, hole: false }], ...node } }; };
+  validateEnvelope(valid(kit({}, {}), "beginner-box"));
+  bad(kit({ multi: "yes" }, {}), "damaged", /multicolor/, "beginner-box");
+  bad(kit({}, { kit: 5 }), "damaged", /shape library/, "beginner-box");
+  bad((d) => { d.bodies[0].node.multi = true; }, "damaged", /multicolor/, "beginner-box");
+});
+
+// jumpstart-3d: review of the 3.0.8.62 port: Autoform sheets (body.autoform, bender.js) and scans (body.scan, scanstudio.js) open
+// from links, checked strictly; a kit recoloured or with Multicolor unticked (multi: false, beginner.js) opens too
+test("Autoform sheets and scans open from a link; damaged marks do not", () => {
+  const mark = (extra) => (d) => { Object.assign(d.bodies[0], extra); };
+  validateEnvelope(valid(mark({ autoform: { t: 1, gap: 0.3, margin: 5 } }), "beginner-box"));
+  validateEnvelope(valid(mark({ autoform: { t: 0.2, gap: 0, margin: 0 } }), "beginner-box"));
+  validateEnvelope(valid(mark({ scan: { tris: 12000 } }), "beginner-box"));
+  validateEnvelope(valid(mark({ scan: { tris: 0 } }), "beginner-box"));
+  validateEnvelope(valid(mark({ scan: { tris: 250000 } }), "beginner-box")); // a count, not a length: not held to the 100,000 mm cap
+  bad(mark({ autoform: { t: 1e9, gap: 0.3, margin: 5 } }), "toolarge", undefined, "beginner-box"); // the general size check comes first
+  for (const autoform of [null, [], 5, { t: 1, gap: 0.3 }, { t: 0, gap: 0.3, margin: 5 }, { t: -1, gap: 0.3, margin: 5 }, { t: 1, gap: -0.1, margin: 5 }, { t: 1, gap: 0.3, margin: -5 },
+    { t: 500, gap: 0.3, margin: 5 }, { t: 1, gap: 500, margin: 5 }, { t: 1, gap: 0.3, margin: 5000 }, { t: "1", gap: 0.3, margin: 5 }]) bad(mark({ autoform }), "damaged", /Autoform/, "beginner-box");
+  bad(mark({ autoform: { t: 1, gap: 0.3, margin: 5, x: 1 } }), "unsupported", /Autoform/, "beginner-box"); // a newer app's setting, as elsewhere
+  bad(mark({ autoform: { t: 1, gap: 0.3, margin: 5, constructor: 1 } }), "damaged", /reserved/, "beginner-box");
+  for (const scan of [null, [], 5, {}, { tris: -1 }, { tris: 1.5 }, { tris: "12" }, { tris: 1e12 }]) bad(mark({ scan }), "damaged", /scan/, "beginner-box");
+  bad(mark({ scan: { tris: 3, x: 1 } }), "unsupported", /scan/, "beginner-box");
+});
+
+test("a kit group with Multicolor off (multi: false) opens from a link; multi stays a group-only true or false", () => {
+  const kit = (multi) => (d) => { const b = d.bodies[0]; d.bodies[0] = { ...b, kit: "race-car", node: { t: "group", multi, mods: [], children: [{ node: b.node, m: b.m, color: b.color, hole: false }] } }; };
+  validateEnvelope(valid(kit(false), "beginner-box"));
+  validateEnvelope(valid(kit(true), "beginner-box"));
+  for (const multi of [0, 1, "false", null]) bad(kit(multi), "damaged", /multicolor/, "beginner-box");
+  bad((d) => { d.bodies[0].node.multi = false; }, "damaged", /multicolor/, "beginner-box");
+});

@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import { store, findBody, IDENTITY, nextSeq } from "./store.js";
 import { uid } from "./util.js";
-import { PRIM_DEFAULTS, nextName, groupBodies } from "./ops.js";
+import { PRIM_DEFAULTS, nextName, groupBodiesChecked } from "./ops.js";
 import { getUnit } from "./units.js";
 import { ASSETS } from "./gameassets.js";
 import { RULE_WHEN, RULE_DO, SKIES, MUSIC, CAMERAS, WEATHER } from "./gameruntime.js";
@@ -228,8 +228,11 @@ export function initChatBuilder(app) {
     let reply;
     try { reply = understand(text); }
     catch (e) { console.warn(e); reply = { t: "Something went wrong while I was building that, so I stopped. Nothing half-made was left behind. Could you say it another way?" }; }
-    if (reply) say(reply.t, reply.c);
-    return reply;
+    const report = (answer) => {
+      if (answer) say(answer.t, answer.c);
+      return answer;
+    };
+    return reply?.then ? reply.then(report) : report(reply);
   }
   function understand(raw) {
     const text = raw.trim();
@@ -519,9 +522,13 @@ export function initChatBuilder(app) {
     if (/\b(combine|merge|join|group|weld|glue|stick) (them|it|all|everything|these|those|the)\b|\b(combine|merge|join|group)\s*$/.test(t)) {
       const ids = /\b(all|everything)\b/.test(t) ? B.map((b) => b.id) : (app.sel && app.sel.length > 1 ? app.sel.slice() : ctx.lastMade && ctx.lastMade.length > 1 ? ctx.lastMade : B.map((b) => b.id));
       if (ids.length < 2) return { t: "There's only one thing, so there's nothing to combine with. Make another shape first?", c: ["Add a cylinder", "Add a sphere"] };
-      const gid = groupBodies(ids, { label: "Chat: combine" });
-      focus([gid]);
-      return { t: `Combined ${ids.length} things into one${B.some((b) => b.hole) ? " (holes cut out of the solids)" : ""}.`, c: ["Make it hollow", "Round the corners", "Undo"] };
+      const combined = (gid) => {
+        if (!gid) return { t: "I couldn't combine those bodies. Select at least two existing bodies and try again." };
+        focus([gid]);
+        return { t: `Combined ${ids.length} things into one${B.some((b) => b.hole) ? " (holes cut out of the solids)" : ""}.`, c: ["Make it hollow", "Round the corners", "Undo"] };
+      };
+      const group = groupBodiesChecked(app, ids, { label: "Chat: combine" });
+      return group?.then ? group.then(combined, error => ({ t: `I couldn't combine those bodies. ${error.message}` })) : combined(group);
     }
     // ---- rename
     const rn = text.match(/\b(?:call|name|rename)\s+(?:it|that|this|the \w+)?\s*(?:to|as)?\s*["“]?([A-Za-z0-9][\w -]{0,30}?)["”]?\s*$/i);

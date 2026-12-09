@@ -4,6 +4,7 @@
 // Every call fails quietly: without storage the app simply builds as before.
 // jumpstart-3d: embedded geometry never reaches persistent storage.
 import { embedActive } from "./embedmode.js";
+import { assetKeyStart } from "./meshstore.js";
 const DB = "jumpstart3d-meshes", STORE = "m", MAX = 250;
 let dbp = null;
 function open(version) {
@@ -28,10 +29,13 @@ function open(version) {
 // digits of a number (12.185732119529888 / 12.18573211952989), and built shapes saved in this
 // browser or in a project file must still be found.
 export function looseKey(key) {
-  return String(key).replace(/-?\d+\.\d+(?:e[-+]?\d+)?|-?\d+e[-+]?\d+/gi, (t) => {
+  key = String(key);
+  const suffix = assetKeyStart(key);
+  const recipe = suffix < 0 ? key : key.slice(0, suffix);
+  return recipe.replace(/-?\d+\.\d+(?:e[-+]?\d+)?|-?\d+e[-+]?\d+/gi, (t) => {
     const v = Math.round(parseFloat(t) * 1e6) / 1e6;
     return Object.is(v, -0) ? "0" : String(v);
-  });
+  }) + (suffix < 0 ? "" : key.slice(suffix));
 }
 // a short name for a long body key (the key is the body's whole recipe)
 export function hashKey(version, key) {

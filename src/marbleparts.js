@@ -972,7 +972,7 @@ export function pathPointAt(run, pc, s) {
 // ------------------------------------------------------------------ signs
 // A sign on a post: one flat part (the board and its post, with the words or picture raised 1 mm
 // on its face), printed lying flat, that stands in a little stand with a slot.
-export const SIGN_SIZES = [[60, 34], [80, 46], [110, 62]];
+export const SIGN_SIZES = [[60, 34], [80, 46], [110, 62], [140, 80]];
 const PLATE_T = 3, RELIEF = 1, POST_W = 8;
 function nestRings(rings) {
   const depth = rings.map((c, i) => rings.reduce((n, o, j) => (j !== i && o.length > 2 && pointInPoly(c[0], o) ? n + 1 : n), 0));
@@ -1003,7 +1003,7 @@ function fitShapes(shapes, box, h) {
   return out;
 }
 export function signParts(sign) {
-  const [bw, bh] = SIGN_SIZES[Math.max(0, Math.min(2, (sign.size || 2) - 1))];
+  const [bw, bh] = SIGN_SIZES[Math.max(0, Math.min(3, (sign.size || 2) - 1))];
   const postH = Math.max(30, Math.min(250, sign.postH || 80)), r = 4;
   // the board and its post, one outline
   const o = [[-POST_W / 2, 0], [POST_W / 2, 0], [POST_W / 2, postH]];
@@ -1038,7 +1038,8 @@ export function signParts(sign) {
 export function standParts(dm, d) {
   const { D } = dm, R = D / 2;
   const rows = Math.max(1, Math.min(4, d.rows || 3)), seats = Math.max(2, Math.min(12, d.seats || 6));
-  const sp = D + 5, rd = D + 6, rh = D * 0.6 + 4, Ls = seats * sp + 6, Dp = rows * rd + 4;
+  const text = String(d.text || "").trim().slice(0, 30), railD = text ? 16 : 2;
+  const sp = D + 5, rd = D + 6, rh = D * 0.6 + 4, Ls = seats * sp + 6, Dp = rows * rd + 2 + railD;
   const dr = D * 0.38, cupD = R - Math.sqrt(R * R - dr * dr);
   const seatPos = [];
   for (let r = 0; r < rows; r++) for (let k = 0; k < seats; k++) seatPos.push([-Ls / 2 + 3 + (k + 0.5) * sp, 2 + r * rd + rd / 2, 3 + (r + 1) * rh]);
@@ -1055,11 +1056,18 @@ export function standParts(dm, d) {
   const us = new Set([0, Dp]); for (let v = 0; v <= Dp; v += 1) us.add(+v.toFixed(3));
   for (let r = 0; r <= rows; r++) { us.add(+(2 + r * rd - 0.02).toFixed(3)); us.add(+(2 + r * rd + 0.02).toFixed(3)); }
   const mesh = sweptBlock({ path: { L: Ls, at: (s) => [s - Ls / 2, 0, 1, 0] }, ss: [...ss].sort((a, b) => a - b), us: [...us].filter((v) => v >= 0 && v <= Dp).sort((a, b) => a - b), top });
-  return { mesh, seats: seatPos.map(([x, y, z]) => [x, y, z - cupD + R]), w: Ls, d: Dp };
+  const parts = [mesh];
+  if (text) {
+    // the words raised along the back rail, reading from the front
+    const railZ = 3 + rows * rh + D * 0.5;
+    const sh = textShapes({ str: text, size: 10, x: 0, y: 0, font: d.font || "sans" });
+    for (const m of fitShapes(sh, [-Ls / 2 + 4, rows * rd + 4, Ls / 2 - 4, Dp - 3], 1)) parts.push(transformMesh(m, new THREE.Matrix4().makeTranslation(0, 0, railZ - 0.02)));
+  }
+  return { mesh: parts.length > 1 ? joinMeshes(parts) : mesh, seats: seatPos.map(([x, y, z]) => [x, y, z - cupD + R]), w: Ls, d: Dp };
 }
-export function podiumParts(dm) {
-  const { D } = dm, R = D / 2;
-  const bw = D + 14, dp = D + 18, H = [D * 2 + 3, D * 3 + 3, D * 1.3 + 3]; // 2nd, 1st, 3rd
+export function podiumParts(dm, d = {}) {
+  const { D } = dm, R = D / 2, k = [1, 1.35, 1.75][Math.max(1, Math.min(3, d.size || 1)) - 1];
+  const bw = (D + 14) * k, dp = (D + 18) * k, H = [D * 2 * k + 3, D * 3 * k + 3, D * 1.3 * k + 3]; // 2nd, 1st, 3rd
   const dr = D * 0.38, cupD = R - Math.sqrt(R * R - dr * dr), cy = dp - D * 0.5 - 4;
   const blockAt = (x) => (x < -bw / 2 ? 0 : x <= bw / 2 ? 1 : 2);
   const top = (s, u) => {
@@ -1075,7 +1083,7 @@ export function podiumParts(dm) {
   // the numbers, raised on top in front of the cups
   ["2", "1", "3"].forEach((n, i) => {
     const sh = textShapes({ str: n, size: 10, x: 0, y: 0, font: "sans" });
-    const cx = (i - 1) * bw, box = [cx - 5, 3, cx + 5, Math.min(13, cy - dr - 2)];
+    const cx = (i - 1) * bw, box = [cx - 5 * k, 3, cx + 5 * k, Math.min(3 + 10 * k, cy - dr - 2)];
     for (const m of fitShapes(sh, box, 1)) parts.push(transformMesh(m, new THREE.Matrix4().makeTranslation(0, 0, H[i] - 0.02)));
   });
   return { mesh: joinMeshes(parts), seats: [[0, cy, H[1] - cupD + R], [-bw, cy, H[0] - cupD + R], [bw, cy, H[2] - cupD + R]], w: 3 * bw, d: dp };

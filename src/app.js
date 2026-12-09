@@ -1,6 +1,8 @@
+// App core: wiring, modes, selection, keyboard, shared UI helpers.
+// first: convert mode (a hidden copy for Class Quest) must switch off storage before anything else runs
+import { CONVERT, startConvertService } from "./convertmode.js"; // jumpstart-3d: the very first import, so no module reads storage before convert mode isolates it
 // jumpstart-3d: STEP sessions are initialized before the engine starts.
 import { initStepProgress } from "./stepprogress.js";
-// App core: wiring, modes, selection, keyboard, shared UI helpers.
 import { initProjector } from "./projector.js";
 import { initMedia } from "./media.js";
 import { inflate } from "./inflate.js";
@@ -14,6 +16,9 @@ import { initColorLitho } from "./colorlitho.js";
 import { VERSION, BUILD } from "./version.js";
 const BUILD_LABEL = VERSION + " · community build " + BUILD;
 import { initBricks } from "./bricks.js";
+// jumpstart-3d: Marble Run Maker (marble.js) and Scan Studio (scanstudio.js) are dynamic imports below, so they load on first open, not at startup
+import { initAcademy } from "./academyprofile.js"; // jumpstart-3d: the Academy's data loads at startup; its window (academy.js with qr.js) on first open
+import { initBeamSend } from "./beamsend.js";
 import { initVoxel } from "./voxel.js";
 import { initArch } from "./arch.js";
 import { initCam } from "./cam.js";
@@ -228,6 +233,21 @@ app.openMarble = async () => {
     app.toast("Could not open Marble Run Maker: " + error.message, "err");
   }
 };
+// jumpstart-3d: Scan Studio (the JumpStart original 3.0.8.6, ~67 KB gzipped) loads on its first open, the same way. app.scanStudio stays
+// an object with open() so the original's call sites work; load() hands tests the studio itself (null until then: app.scanStudio.studio).
+let scanLoading, scanStudio = null;
+app.scanStudio = {
+  load: () => (scanLoading ??= import("./scanstudio.js").then(({ initScanStudio }) => (scanStudio = initScanStudio(app)))),
+  async open() {
+    try { (await app.scanStudio.load()).open(); }
+    catch (error) { scanLoading = undefined; app.toast("Could not open Scan Studio: " + error.message, "err"); }
+  },
+  close: () => scanStudio && scanStudio.close(),
+  get isOpen() { return !!scanStudio && scanStudio.isOpen; },
+  get studio() { return scanStudio; },
+};
+app.academy = initAcademy(app, { docName: () => store.doc.name }); // jumpstart-3d: open(), home() and report() load the window the first time (one shared import, a toast on failure)
+app.beamSend = initBeamSend(app);
 app.voxel = initVoxel(app);
   // Save makes a new version (v1, v2...); the number shows next to the name
   app.onVersion = () => app.refreshUI && app.refreshUI("version");
@@ -427,6 +447,7 @@ app.voxel = initVoxel(app);
     app.setMode(store.doc.mode || "beginner", true);
     vp.setView("home", scene.allBox().isEmpty() ? null : scene.allBox());
     app.refreshUI("version");
+    if (CONVERT) { startConvertService(app); return; }
     app.tutorials.resumeIfAny();
     app.sharelink.offer(); // jumpstart-3d: share link. a design link that opened the page is offered now that the saved design is loaded
     app.backupNudge = initBackupNudge(app); // jumpstart-3d: single-file backup reminder
@@ -922,6 +943,46 @@ app.showAbout = function () {
         el("a", { class: "btn", id: "ab-support", href: "https://buy.stripe.com/28E4gydyeetR0S9aNb0gw08", target: "_blank", rel: "noopener" }, "Support"),
         el("a", { class: "btn", id: "ab-site", href: SITE_URL, target: "_blank", rel: "noopener" }, "The JumpStart original's site")),
       el("p", { class: "ab-upmsg", id: "ab-upmsg", role: "status", hidden: true }),
+      sec("New in version 3.0.8.62", [
+        ["Up to 100 pictures:", "Scan Studio builds a model from up to 100 photos or camera pictures (choose more photos later to add to them). More pictures from more angles give a closer shape. The pictures are read one at a time, so even 100 don't use much memory."],
+        ["Scan projects:", "💾 Save project keeps every picture and every scan (with colors), the level and the settings in one .jsscan file; 📂 Open project carries on where you left off, on this computer or another."],
+      ]),
+      sec("New in version 3.0.8.61", [
+        ["Scan Studio fix:", "on screens set to 125%, 150% or more (common on Windows laptops) the 3D view grew over the tools panel on the right. It now always stays in its own space, so every tool is there to click."],
+      ]),
+      sec("New in version 3.0.8.6", [
+        ["Scan Studio:", "More › Scan Studio (Beginner and Advanced) turns real objects into 3D models you can print or change in JumpStart, all on this computer (nothing is uploaded). Basic, Normal and High levels show more tools as skills grow, and ⚡ Quick print does it all in one go: solid, flat bottom, into your design, and the 3D Print Sim."], // jumpstart-3d: Scan Studio is under More, in both modes
+        ["Scan with a camera:", "print the scan mat (🖨 Markers), put the object on it, and scan with this computer's camera (it takes the pictures by itself as you turn the mat, and a ring shows which sides are done) or choose photos from a phone. The mat's QR codes say where they are and how big they're printed, so the model comes out the real size, in color."],
+        ["Scans from other devices:", "open scans saved by Kinect apps, Intel RealSense, iPhone and iPad LiDAR apps and 3D scanners (Revopoint, Creality, EinScan and others): PLY, OBJ, STL, 3MF, GLB, XYZ, PTS, ASC, CSV, TXT and PCD, with their colors. Scans can be lined up automatically (or by three matching points) and merged into one."],
+        ["Fix and finish:", "brushes (inflate, deflate, smooth, flatten, pinch, pull, erase, paint) with undo; fill holes, smooth, remove crumbs, make solid (closing gaps), hollow with a drain hole, flat bottom, cut away the table, simplify; real size or a size you pick; save STL, or OBJ and PLY with colors."],
+        ["Markers to print:", "the scan mat (white, or green for white objects), scale tags (QR codes that say their own size, 15 to 60 mm: in the camera they show their size and how far apart they are) and marker dots for 3D scanners that track stickers."],
+      ]),
+      sec("New in version 3.0.8.5", [
+        ["Bender:", "bend shapes like sheet metal. In Beginner it is on the toolbar; in Advanced it is under Modify › Advanced Modify. Fold: click the shape where the bend line goes, then drag the orange ball to bend it by hand, or type an exact angle (or pick 15° to 180°), up, down, left or right, with an inner radius like a real bending brake. Curve: bend the whole length into an arc, or 360° into a ring (a bracelet), or sideways like text round an arc. A bend is a step on the shape: resize the shape and it bends again; edit or delete it from the timeline."],
+        ["Autoform:", "in the Bender, vacuum form a plastic sheet over shapes: choose the sheet's thickness, a gap so it fits back over the mold, and a flat flange round the edge. Like the real thing, it can't go under overhangs."],
+        ["Ruler:", "Beginner's toolbar has a Tinkercad-style ruler. Lay it on the workplane and the selected shape shows how far it is from the ruler (to its edges or its middle) and its width, depth and height; type new numbers to move or resize it. Measure is still there for points, edges and angles."],
+        ["Shape library:", "the Objects strip has categories now: Basic shapes, More shapes (30 more, from triangles and hexagons to rings, eggs, gears and starbursts) and over 100 ready-made objects to build with: characters, wheels and gears, cars and trucks, boats, planes, rockets and space, trees and nature, animals and pets, buildings, food, and things and toys. Each one drops in as a colorful group: move it, resize it, or Ungroup it to change its parts. Holes have More holes too. Tool search finds them all (try “rocket” or “dog”)."],
+        ["Multicolor groups:", "a group can keep every part's own color: tick Multicolor for the group in Beginner (picking one color turns it off again)."],
+      ]),
+      sec("New in version 3.0.8.4", [
+        ["Send to Class Quest:", "Open/Export → 📡 Send to Class Quest (or 📡 Send design in the Academy) shows your design as codes on the screen. Pick STL or 3MF (for printing) or the project file, press Start (the code fills the screen) and hold the screen up to your teacher's webcam, steady and close (Code size: Easy if it isn't read): Class Quest 1.2 (📡 Receive files) reads them and saves the very same file, ready to open in a slicer on another computer. Your name and grade from your Academy profile go with it. No internet, no USB stick, no email."],
+        ["How it works:", "the file is compressed, split into pieces and shown as a stream of QR codes. Codes can be read in any order and missed ones don't matter: the teacher's computer finishes as soon as it has enough of them, then checks the file is an exact copy. Add a password to keep the file and your name private (your teacher needs it too)."],
+      ]),
+      sec("New in version 3.0.8.3", [
+        ["JumpStart Academy:", "open Tutorials → 🎓 Academy to make a student profile: your name, your grade (4 to 10) and an avatar. The Academy follows the JumpStart curriculum for your grade (Grades 4–5 Design Explorers, 6–8 Design Engineers, 9–10 Product Design and Engineering), lesson by lesson, with XP, levels and badges like Class Quest's. Profiles stay on this computer; download one to keep it safe or open it on another computer."],
+        ["Check my work:", "in an Academy tutorial, 🎓 Check my work (or Finish) checks your design against every step of the tutorial. Ticking \"I did this\" doesn't count: the app has to see each step done. Anything that isn't right is listed with what's wrong and how to do it, and Go fix it takes you back to that step. Your design must carry your name too."],
+        ["QR codes for your teacher:", "master a tutorial to earn XP and a QR code with your name, grade and the tutorial. Your teacher scans it with Class Quest 1.1 (📷 Scan QR, using the webcam) and your XP goes straight onto the class leaderboard. The code can also be downloaded, or typed in if there's no camera."],
+      ]),
+      sec("New in version 3.0.8.23", [
+        ["8 Marble Run tool guides:", "eight more tutorials on the Marble Run tab that between them show every tool: getting around (turn, zoom, pick, green arrows, remove, undo), every track piece and its settings, moving and turning the run and pole height, marble size, lanes and colours, the Test view, the moving pieces (gate, switch, merge, spinners), drops, towers and tricks, and printing, exporting and sending parts to your design."],
+      ]),
+      sec("New in version 3.0.8.22", [
+        ["Marble Run pole height:", "a Pole height control in the Build panel makes every pole taller or shorter (the whole run goes up or down), and Move this run's ▲ ▼ buttons now really raise and lower the run."],
+      ]),
+      sec("New in version 3.0.8.21", [
+        ["Marble Run tutorials:", "12 new tutorials on a new Marble Run tab in Tutorials, from Easy to Expert: your first run, slopes and hills, lanes and colours, gates and spinners, the spiral tower, funnels and drop towers, jumps, switches and shortcut holes, loops and peg boards, stadium day (signs, grandstands, podium), printing on your printer, and a grand marble coaster. Each step points at the tool to use and ticks itself off when it's done."],
+        ["Signs, grandstands and podiums anywhere:", "a Signs and crowd section is always in the Build panel: add a sign, grandstand or podium beside the picked piece, or on the floor in front of the run. Drag any of them in the 3D view to put it wherever you like, or nudge and turn it with the arrow buttons. Signs have four sizes (S, M, L, XL), grandstands can have words raised along the back, and podiums come in three sizes."],
+      ]),
       sec("New in version 3.0.8.2", [
         ["Grandstands and a winners' podium:", "pick a piece in the Marble Run Maker and add a grandstand beside it: 1 to 4 rows of seats, each a cup a spare marble sits in, so your audience is extra marbles (empty, half full or full). They bounce and cheer when the race goes past and at the end. A podium (2nd, 1st, 3rd, numbered) shows the first three marbles on top after each race. Both print with no supports."],
         ["Marble Run parts in your design:", "Send to design (in the Marble Run Maker's top bar, the Print view, or Send this piece on a picked piece) brings the whole run, just one piece, or one of each part into Beginner or Advanced, standing as built or laid out flat for printing. They come in as shapes you can move, resize, colour, group, cut and fillet (in Advanced, in a folder in the Browser), and the run itself stays in the Marble Run Maker to change later."],
@@ -1806,9 +1867,10 @@ app.sketchHint = function () {
 };
 
 // ------------------------------------------------------------------ shared UI helpers
-app.toast = function (msg, kind = "") {
+app.toast = function (msg, kind = "", action) { // jumpstart-3d: save failures can offer a project download
   if (kind === "err") app.lastError = String(msg); // jumpstart-3d: report (the last error is carried into the report)
   const t = el("div", { class: "toast " + kind }, msg);
+  if (action) t.append(el("button", { class: "btn", type: "button", style: { pointerEvents: "auto", marginLeft: "8px" }, onclick: action.run }, action.label)); // jumpstart-3d: actionable toast
   $("toasts").append(t);
   setTimeout(() => t.remove(), kind === "err" ? 5200 : 2600);
 };

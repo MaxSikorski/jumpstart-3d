@@ -128,3 +128,19 @@ test("checkpoint rollback restores a removed mesh and can itself be undone and r
   assert.equal(store.doc.assets.acube10, mesh);
   assert.notEqual(api.doc().assets.acube10, mesh);
 });
+
+test("deleting the last full-detail reference releases the asset and Undo restores it", () => {
+  const { api, store, mesh } = importedCube();
+  const id = store.doc.bodies[0].id;
+  store.update(doc => { doc.bodies[0].node.fullDetail = true; });
+  const [copy] = api.duplicate(id);
+  api.remove(id);
+  assert.equal(store.doc.assets.acube10, mesh);
+  api.remove(copy);
+  assert.equal(Object.hasOwn(store.doc.assets, "acube10"), false);
+  assert.equal(store.undo(), "Delete");
+  assert.equal(store.doc.assets.acube10, mesh);
+  assert.equal(store.doc.bodies[0].id, copy);
+  assert.equal(store.redo(), "Delete");
+  assert.equal(Object.hasOwn(store.doc.assets, "acube10"), false);
+});

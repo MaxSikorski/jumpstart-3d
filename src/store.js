@@ -4,6 +4,7 @@ import { clone, cloneDoc, freezeAssetEntries, uid } from "./util.js"; // jumpsta
 import { resolveSketch, findRegions, resolveRegionRef, regionContains, polyArea } from "./regions.js";
 import { textShapes, textBounds } from "./textgeo.js";
 import { applyParams } from "./params.js"; // jumpstart-3d: parameters
+import { assetKeySuffix, prepareMeshAssets } from "./meshstore.js"; // jumpstart-3d: start hashing when assets enter the document
 
 // text entities resolved to a spec the kernel and the outline code understand
 export function sketchTexts(sk) {
@@ -34,6 +35,7 @@ export function docMode(doc) {
 const listeners = new Set();
 function commitEdit(store, next, label) {
   freezeAssetEntries(next);
+  prepareMeshAssets(next); // jumpstart-3d: immutable mesh entries share a cached digest
   store.undoStack.push({ doc: store.doc, label });
   if (store.undoStack.length > 120) store.undoStack.shift();
   store.redoStack = [];
@@ -64,6 +66,7 @@ export const store = {
   emit(kind) { if (kind === "change" || kind === "load") this.revision++; for (const f of listeners) f(kind); }, // jumpstart-3d: revision count
   load(doc) {
     this.doc = freezeAssetEntries(migrate(doc));
+    prepareMeshAssets(this.doc); // jumpstart-3d: prepare inline meshes before any save or rescue
     this.droppedUnsafeMedia = dropUnsafeMedia(this.doc); // jumpstart-3d: before any load listener can render
     applyParams(this.doc); // jumpstart-3d: parameters
     this.preview = null;
@@ -121,6 +124,9 @@ export const store = {
 function migrate(doc) {
   const d = { ...newDoc(), ...doc };
   d.bodies = d.bodies || [];
+  // jumpstart-3d: rf5-key-stl. a build key (_key) is the app's own, worked out from the recipe on every sync (scene.js); one carried
+  // by a file is dropped here, so no load (Open, convert, the agent, a link, a saved copy) can point a body at another body's mesh
+  if (Array.isArray(d.bodies)) d.bodies = d.bodies.map((b) => (b && typeof b === "object" && Object.hasOwn(b, "_key") ? (({ _key, ...rest }) => rest)(b) : b)); // jumpstart-3d: rf5-key-stl
   d.sketches = d.sketches || [];
   d.planes = d.planes || [];
   d.joints = d.joints || [];
@@ -422,8 +428,9 @@ function patternFeats(m, before, doc) {
   return (m.feats || []).map((id) => before.find((x) => x.id === id)).filter((f) => f && ["hole", "emboss", "bool"].includes(f.t)).map((f) => (f.t === "bool" ? { ...f, tool: resolveNode(f.tool, doc) } : f));
 }
 
-export function bodyKey(resolved) {
-  return JSON.stringify(resolved, (k, v) => (k === "id" || k === "seq" || k === "name" || k === "color" || k === "exprs" || k === "exprUnits" ? undefined : v)); // jumpstart-3d: parameters
+export function bodyKey(resolved, doc) {
+  return JSON.stringify(resolved, (k, v) => (k === "id" || k === "seq" || k === "name" || k === "color" || k === "exprs" || k === "exprUnits" ? undefined : v))
+    + assetKeySuffix(resolved, doc?.assets);
 }
 
 // ------------------------------------------------------------- timeline
@@ -493,7 +500,7 @@ export function timeline(doc) {
     items.push({ seq: b.seq, kind, label: label + exprTag(n), body: b.id }); // jumpstart-3d: parameters
     for (const m of n.mods || []) {
       // jumpstart-3d: fill openings. STEP parts (#173): a keeppiece of an imported file reads "Part N of the file"
-      const lab = { fillopen: "Fill openings", keeppiece: m.src === "import" ? `Part ${m.piece + 1} of the file` : `Keep piece ${m.piece + 1}`, halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", smartremove: "Smart Remove", wrap: "Wrapped drawing", thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: m.lattice ? "Lattice" : "Pattern on face", route: "Freehand route", pattern: "Pattern", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: pattern (label)
+      const lab = { fillopen: "Fill openings", keeppiece: m.src === "import" ? `Part ${m.piece + 1} of the file` : `Keep piece ${m.piece + 1}`, halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", smartremove: "Smart Remove", wrap: "Wrapped drawing", bend: m.kind === "curve" ? `Curve ${Math.round(m.angle)}°` : `Bend ${Math.round(m.angle)}°`, thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: m.lattice ? "Lattice" : "Pattern on face", route: "Freehand route", pattern: "Pattern", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: pattern (label); bend from the JumpStart original 3.0.8.5
       if (m.src === "rib" || m.src === "keyhole") { items.push({ seq: m.seq || b.seq, kind: m.src, label: m.src === "rib" ? (m.rib && m.rib.shape === "gusset" ? "Gusset" : "Rib") + (m.rib && m.rib.count > 1 ? " ×" + m.rib.count : "") : "Keyhole slot" + (m.kh && m.kh.at.length > 1 ? " ×" + m.kh.at.length : ""), body: b.id, mod: m.id }); continue; }
       if (m.src === "clearance") { items.push({ seq: m.seq || b.seq, kind: "offset", label: "Clearance " + (m.gap || 0) + " mm", body: b.id, mod: m.id }); continue; }
       if (m.src === "combine") { items.push({ seq: m.seq || b.seq, kind: "combine", label: "Combine" + (m.op === "cut" ? " (cut)" : m.op === "intersect" ? " (intersect)" : ""), body: b.id, mod: m.id }); continue; }

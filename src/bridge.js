@@ -26,7 +26,7 @@
 //              move(ids, [dx,dy,dz]), moveTo(id, [x,y,z]), rotate(ids, axis, degrees, {about})
 //              resize(id, {w,d,h,...}) plain shapes only, scale(ids, k, {about}) any shape
 //              setHole(ids, bool), setColor(ids, "#rrggbb"), rename(id, name), setHidden(ids, bool)
-//              group(ids, {name, op}) -> id, ungroup(id) -> new ids
+//              group(ids, {name, op}) -> id (Promise<id> for full-detail inputs), ungroup(id) -> new ids
 //   Parameters setParam(name, expr, {unit}) -> value, removeParam(name) -> count, bind(id, key, expr|null)
 //   History    undo(), redo() -> label or null
 //   View       select(ids), fit(), setMode("beginner"|"advanced"|"arch"), screenshot({fit, width}), screenshotDataURL({fit, width})
@@ -43,14 +43,16 @@ import { initBridgeGen } from "./bridgegen.js"; // jumpstart-3d: generator calls
 import { specCalls } from "./bridgespec.js"; // jumpstart-3d: part spec checks
 import { inspectCalls } from "./bridgeinspect.js"; // 9.2 inspect calls
 import { VERSION } from "./version.js";
-import { store, findBody, nextSeq, primName } from "./store.js";
-import { makePrimBody, PRIM_DEFAULTS, groupBodies, ungroupBody, deleteBodies, duplicateBodies, transformBodies, setBodyProps, M4, arr } from "./ops.js";
+import { store, findBody, nextSeq, primName, resolveNode } from "./store.js";
+import { makePrimBody, PRIM_DEFAULTS, groupBodiesChecked, ungroupBody, deleteBodies, duplicateBodies, transformBodies, setBodyProps, M4, arr } from "./ops.js";
+import { fullMeshAssets } from "./fullmesh.js";
 import { paramNameOk, removeParam, setExpr, evalExpr, exprScope, applyParams } from "./params.js";
 import { historyCalls } from "./bridgehistory.js";
 import { cloneDoc, uid } from "./util.js"; // jumpstart-3d: checkpoint snapshots
 import { initBridgeCad } from "./bridgecad.js"; // jumpstart-3d: advanced CAD calls
 import { embedActive } from "./embedmode.js";
 import { startEmbed } from "./embed.js";
+import { CONVERT } from "./convertmode.js"; // jumpstart-3d: no AI agent link in convert mode
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const r4 = (x) => Math.round(x * 1e4) / 1e4;
@@ -336,7 +338,8 @@ export function initBridge(app) {
       ids = idList(ids);
       if (ids.length < 2) throw new Error(`group needs at least two bodies, got ids ${show(ids)}. Call JS3D.list() to see the body ids.`);
       if (opts.op !== undefined && opts.op !== "intersect" && opts.op !== "cut") throw new Error(`op must be "intersect" or "cut" (leave it out to join), got ${show(opts.op)}. Remove op to join.`);
-      const id = groupBodies(ids, { name: opts.name, op: opts.op, target: opts.op === "cut" ? ids[0] : undefined });
+      const groupOpts = { name: opts.name, op: opts.op, target: opts.op === "cut" ? ids[0] : undefined };
+      const id = groupBodiesChecked(app, ids, groupOpts);
       if (!id) throw new Error(`could not group those bodies: fewer than two ids in ${show(ids)} were found in the design. Call JS3D.list() and retry with two existing ids.`);
       return id;
     },
@@ -427,6 +430,9 @@ export function initBridge(app) {
       await ready();
       // like the Export menu with nothing selected: every shown solid (named bodies too: holes and hidden ones are left out)
       const bodies = (opts.ids ? idList(opts.ids).map(need) : store.doc.bodies).filter((b) => !b.hole && !b.hidden);
+      if (kind === "step" && bodies.some(b => fullMeshAssets(resolveNode(b.node, store.doc)).size)) {
+        throw new Error("STEP export cannot include bodies containing full-detail meshes. Create CAD copies or pass only CAD body ids in opts.ids.");
+      }
       const failed = bodies.find((b) => app.scene.errors.has(b.id));
       if (failed) throw new Error(`${show(failed.name)} has a build error (${show(app.scene.errors.get(failed.id))}). ${kernelHint(app.scene.errors.get(failed.id))} Check JS3D.list() for it, then fix it or leave it out with opts.ids and export again.`);
       const items = bodies.length && (kind === "stl" || kind === "3mf") ? await app.projects.exportItems(bodies) : bodies;
@@ -488,6 +494,7 @@ export function initBridge(app) {
       return r instanceof Uint8Array ? { $bytes: base64(r) } : r;
     },
     connect(url = AGENT_URL) {
+      if (CONVERT) throw new Error("The AI agent link is off in Class Quest's hidden convert frame."); // jumpstart-3d: an agent must never drive the frame that converts students' files
       let ok = false;
       try { ok = /^wss?:$/.test(new URL(url).protocol); } catch (e) {}
       if (!ok) throw new Error(`url must be a ws:// or wss:// address, got ${show(url)}. Try "ws://127.0.0.1:8822".`);
@@ -582,6 +589,7 @@ export function initBridge(app) {
   // the setting: on = true/false, or null to read the remembered one. quiet: apply without saving or telling.
   app.setAgent = function (on, quiet) {
     if (embedActive()) { app.toast("Open the full app to connect an AI agent."); return; }
+    if (CONVERT) return; // jumpstart-3d: Class Quest's hidden convert frame never connects (nobody sees it; a remembered "on" must not wake it)
     if (on == null) { try { on = localStorage.getItem(AGENT_KEY) === "on"; } catch (e) { on = false; } }
     if (on) api.connect(); else if (link.on) api.disconnect();
     if (quiet) return;
@@ -599,5 +607,5 @@ export function initBridge(app) {
   if (embedActive()) {
     if (app.projects) startEmbed(app, api);
   }
-  else app.setAgent(null, true); // the app has read its other settings by now (loadPrefs); this one needs window.JS3D
+  else if (!CONVERT) app.setAgent(null, true); // the app has read its other settings by now (loadPrefs); this one needs window.JS3D. jumpstart-3d: never in convert mode
 }

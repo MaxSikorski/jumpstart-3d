@@ -1372,7 +1372,7 @@ test("Tutorials: the Parameters tutorial exists and ticks its steps off for a ma
     return out;
   });
   expect(r.steps).toBeGreaterThanOrEqual(7);
-  expect(r.count).toBe(182); // 3.0.x: his tutorial_projects.js and tutorial_tools.js (51 more, ids checked against his release and our main: none lost, none doubled). tutorials batch 5: c5-laser-tag, c5-print-plate, c5-print-watch, c5-slot-puzzle, c5-maker-tour. c-first-print. 2.9.8.9.x: his thirteen lamp and workshop lessons (tutorial_lamps.js). 2.9.3: his ten Advanced/Expert projects (tutorial_pro.js) and twelve Chisel tutorials (tutorial_chisel.js)
+  expect(r.count).toBe(202); // 3.0.8.62 (3.0.8.23): his eight Marble Run tool guides (tutorial_marble.js, ids m-t-…). 3.0.8.21: his twelve Marble Run lessons (tutorial_marble.js). 3.0.x: his tutorial_projects.js and tutorial_tools.js (51 more, ids checked against his release and our main: none lost, none doubled). tutorials batch 5: c5-laser-tag, c5-print-plate, c5-print-watch, c5-slot-puzzle, c5-maker-tour. c-first-print. 2.9.8.9.x: his thirteen lamp and workshop lessons (tutorial_lamps.js). 2.9.3: his ten Advanced/Expert projects (tutorial_pro.js) and twelve Chisel tutorials (tutorial_chisel.js)
   expect(r.beginner).toBe(62); // 3.0.x: 21 more of his.  c5-laser-tag, c5-slot-puzzle. c-first-print. 2.9.8.9.x: six lamp and workshop lessons. 2.9.6: his Spinning top and our Turned bead (both Lathe) moved to Advanced with the Lathe
   expect(r.adv).toBe(75); // 3.0.x: 10 more of his.  c5-print-plate, c5-print-watch, c5-maker-tour. 2.9.8.9.x: seven lamp and workshop lessons
   expect(r.arch).toBe(23); // 3.0.x: 10 more of his
@@ -1394,7 +1394,7 @@ test("Tutorials: the Parameters tutorial exists and ticks its steps off for a ma
   expect((await bodies(page))[0].volume).toBeCloseTo(80 * 40 * 8, 0);
 });
 
-test("About keeps the author's tutorial count (fifty-one); the app lists 182; About lists what the community build adds", async () => {
+test("About keeps the author's tutorial count (fifty-one); the app lists 202; About lists what the community build adds", async () => {
   await page.click("#btn-about");
   const about = page.locator(".modal", { hasText: "Based on the JumpStart original" });
   // The JumpStart original's text counts its own tutorials and is not ours to change; the community lessons are on top of it
@@ -1402,8 +1402,8 @@ test("About keeps the author's tutorial count (fifty-one); the app lists 182; Ab
   expect(await page.evaluate(() => {
     const list = window.__app.tutorials.list;
     return [list.length, ...["beginner", "advanced", "arch", "chisel"].map((mode) => list.filter((t) => t.mode === mode).length)];
-  })).toEqual([182, 62, 75, 23, 22]); // 3.0.x: his 51 new lessons (Beginner 21, Advanced 10, Architect 10, Chisel 10).  tutorials batch 5: two Beginner and three Advanced lessons. c-first-print (our first Beginner lesson). 2.9.8.9.x added six Beginner and seven Advanced lamp and workshop lessons. // 2.9.6 moved the Lathe off the Beginner ribbon: our Turned bead lesson went to Advanced;
-  for (const t of ["New in version 3.0.8.2", "New in version 3.0.8.1", "New in version 3.0.8", "New in version 3.0.7", "New in version 3.0.6.13", "Feature labels are the same every time:", "New in version 3.0.6.12", "New in version 3.0.1", "Browser panel:"]) await expect(about).toContainText(t);
+  })).toEqual([202, 62, 75, 23, 22]); // 3.0.8.62 (3.0.8.23): eight Marble Run tool guides (mode marble), the other modes unchanged. 3.0.8.21: twelve Marble Run lessons (mode marble). 3.0.x: his 51 new lessons (Beginner 21, Advanced 10, Architect 10, Chisel 10).  tutorials batch 5: two Beginner and three Advanced lessons. c-first-print (our first Beginner lesson). 2.9.8.9.x added six Beginner and seven Advanced lamp and workshop lessons. // 2.9.6 moved the Lathe off the Beginner ribbon: our Turned bead lesson went to Advanced;
+  for (const t of ["New in version 3.0.8.21", "New in version 3.0.8.2", "New in version 3.0.8.1", "New in version 3.0.8", "New in version 3.0.7", "New in version 3.0.6.13", "Feature labels are the same every time:", "New in version 3.0.6.12", "New in version 3.0.1", "Browser panel:"]) await expect(about).toContainText(t);
   await expect(about).toContainText("Community build adds: named parameters across sketches, features and Beginner shapes, an editable Pattern, CSV parameters, OBJ export, Mesh detail.");
   await page.keyboard.press("Escape");
   await expect(about).toBeHidden();

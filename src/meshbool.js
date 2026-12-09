@@ -6,12 +6,14 @@
 // The idea: a "meshy" body is a boolean (a group of two or more children, or a node with a bool mod) with an imported mesh anywhere in
 // its operands. buildBodies asks meshBody() for the whole body and draws it from a Manifold, with no OpenCascade work at all.
 // A B-rep of the result (STEP export, a fillet or shell on top, Code CAD) is built lazily from the Manifold by evalNode (meshBrep).
-// Whenever Manifold refuses an input or its result fails a check, the answer is null and today's OpenCascade code runs unchanged.
+// Legacy nodes retain their fallback. Full-detail nodes report Manifold refusals.
 //
 // Loading: the engine is part of the geometry worker's file (third_party/manifold-3d/, about 225 KB gzipped) and starts only when a
 // design has an imported mesh: worker.js calls startManifold() on a mesh "asset" message and waits for manifoldReady() before a build.
-// A failed start leaves Manifold unavailable and every operation runs on OpenCascade, as before.
+// A failed start leaves the legacy path available and full-detail booleans report the startup error.
 import loadManifold from "../third_party/manifold-3d/index.js";
+import { boundsOf, determinant, fullMeshAssets, indexedAsset, indexedDisplay, isDirectMeshNode, isFullMesh, mirrorMatrix, MISSING_IMPORTED_ASSET, reverseWinding, scaleMatrix, unpackIndexed } from "./fullmesh.js";
+import { IS_IOS, IS_ANDROID, LOW_MEMORY } from "./util.js"; // the device budget, as in meshimport.js
 import { bottomCentreOffset } from "./bodyplacement.js";
 
 let M = null, loading = null, loadError = null;
@@ -50,7 +52,7 @@ function containsMesh(node) {
   if (!node || typeof node !== "object") return false;
   if (node.t === "mesh") return true;
   if (node.t === "group" && (node.children || []).some((c) => containsMesh(c.node))) return true;
-  if (node.t === "placed" && containsMesh(node.src)) return true;
+  if ((node.t === "placed" || node.t === "mirror" && fullMeshAssets(node.src).size) && containsMesh(node.src)) return true;
   return (node.mods || []).some((m) => m.t === "bool" && containsMesh(m.tool));
 }
 // 0: not Manifold's (a B-rep shape, or a node whose last mod needs one); 1: a plain imported mesh (scale / keeppiece only, no boolean);
@@ -59,9 +61,10 @@ function kind(node) {
   const mods = node.mods || [];
   if (mods.length) {
     const last = mods[mods.length - 1], prefix = { ...node, mods: mods.slice(0, -1) };
+    if (last.t === "pattern" && last.what === "shape" && fullMeshAssets(prefix).size) return 2;
     if (!SUPPORTED.has(last.t)) return 0;
     if (last.t === "bool") return containsMesh(prefix) || containsMesh(last.tool) ? 2 : 0;
-    return kind(prefix);
+    return last.t === "keeppiece" && fullMeshAssets(prefix).size ? 2 : kind(prefix);
   }
   if (node.t === "mesh") return 1;
   if (node.t === "group") {
@@ -70,7 +73,10 @@ function kind(node) {
     // a group of one body is how Combine / Group build their "before" baseline (the solids without the holes): it must not cost an OpenCascade import of the mesh
     return kids.length === 1 && kind(kids[0].node) >= 1 ? 2 : 0;
   }
-  if (node.t === "placed") return kind(node.src) === 2 ? 2 : 0;
+  if (node.t === "placed" || node.t === "mirror" && fullMeshAssets(node).size) {
+    const source = node.src && kind(node.src);
+    return fullMeshAssets(node).size ? source || 0 : source === 2 ? 2 : 0;
+  }
   return 0;
 }
 export const isMeshy = (node) => !!node && kind(node) === 2;
@@ -82,7 +88,7 @@ function dependsOnQuality(node) {
   const mods = node.mods || [];
   for (let i = 0; i <= mods.length; i++) if (kind({ ...node, mods: mods.slice(0, i) }) === 2) return true;
   if (node.t === "group") return (node.children || []).some((c) => dependsOnQuality(c.node));
-  if (node.t === "placed") return dependsOnQuality(node.src);
+  if (node.t === "placed" || node.t === "mirror" && fullMeshAssets(node).size) return node.src && dependsOnQuality(node.src);
   return mods.some((m) => m.t === "bool" && dependsOnQuality(m.tool));
 }
 export const qualityKey = (node) => (dependsOnQuality(node) ? "#q" + lastQuality : "");
@@ -93,10 +99,26 @@ const isBareMesh = (node) => node.t === "mesh" && !(node.mods || []).length;
 // ---------------------------------------------------------------- cache of Manifold results
 // entry: { mf, meta? } or { fail: true } (a node Manifold refused: not asked again until the cache is cleared)
 const cache = new Map();
-const CACHE_MAX = 40;
+const CACHE_MAX = 40, CACHE_BYTES = 256 * 1024 ** 2;
+// At the cache's 128 bytes per triangle, this leaves room for the source, copies and
+// union scratch space on phones as well as desktops.
+// A join may hold about twice what one full-detail import may (an import plus what it is joined to), on this device: 3M triangles on a desktop, 600k on a phone or a low-memory machine. Huge joined patterns are refused before any copy is built.
+const JOIN_TRIANGLE_LIMIT = 2 * (IS_IOS || IS_ANDROID || LOW_MEMORY ? 300_000 : 1_500_000);
+function checkJoinSize(triangles, operation) {
+  if (triangles > JOIN_TRIANGLE_LIMIT) {
+    throw new Error(`The ${operation} could produce ${triangles.toLocaleString("en-US")} triangles. The limit is ${JOIN_TRIANGLE_LIMIT.toLocaleString("en-US")}. Join fewer bodies or leave them separate.`);
+  }
+}
+let cacheBytes = 0;
 let depth = 0, scope = [], lastQuality = 1;
 const tmp = (mf) => { scope.push(mf); return mf; }; // temporary Manifolds: freed when the outermost call ends
-function put(key, entry) { cache.set(key, entry); return entry; }
+function put(key, entry) {
+  // Budget for positions, halfedges, triangle properties and the spatial index in WASM.
+  if (cache.has(key)) { const old = cache.get(key); cacheBytes -= old.bytes; freeEntry(old); }
+  entry.bytes = entry.mf ? entry.mf.numTri() * 128 : 0;
+  cacheBytes += entry.bytes;
+  cache.set(key, entry);
+}
 function get(key) {
   const e = cache.get(key);
   if (e) { cache.delete(key); cache.set(key, e); }
@@ -106,7 +128,11 @@ function freeEntry(e) { if (e && e.mf) try { e.mf.delete(); } catch (x) {} }
 export function clearMeshCache() {
   for (const e of cache.values()) freeEntry(e);
   cache.clear();
+  cacheBytes = 0;
   served.clear(); // the engine tag follows the cache: a B-rep rebuilt after this was not necessarily made by Manifold
+}
+export function retryMissingMeshOperands() {
+  for (const [key, entry] of cache) if (entry.fail?.includes(MISSING_IMPORTED_ASSET)) cache.delete(key);
 }
 // every public entry point runs inside this: temporaries are freed and the LRU trimmed when the outermost one ends (never in the middle
 // of a build, which still holds entries it got from the cache)
@@ -116,9 +142,10 @@ function guarded(fn) {
   finally {
     if (--depth === 0) {
       for (const x of scope.splice(0)) try { x.delete(); } catch (e) {}
-      while (cache.size > CACHE_MAX) {
+      while (cache.size > CACHE_MAX || cacheBytes > CACHE_BYTES) {
         const [k, e] = cache.entries().next().value;
         cache.delete(k);
+        cacheBytes -= e.bytes;
         freeEntry(e);
       }
     }
@@ -168,10 +195,10 @@ function newManifold(V, I) {
   }
   return mf;
 }
-function place(P, m, count) { // positions through the matrix m, stored as float32 (float32 input goes through decimalOf first when it is moved)
+function place(P, m, count, recoverDecimal = true) { // positions through the matrix m, stored as float32 (float32 input goes through decimalOf first when it is moved)
   const out = new Float32Array(count * 3);
   if (isIdentity(m)) { for (let i = 0; i < out.length; i++) out[i] = P[i]; return out; }
-  const clean = P instanceof Float32Array ? decimalOf : (x) => x;
+  const clean = recoverDecimal && P instanceof Float32Array ? decimalOf : (x) => x;
   for (let i = 0; i < out.length; i += 3) {
     const x = clean(P[i]), y = clean(P[i + 1]), z = clean(P[i + 2]);
     out[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
@@ -182,10 +209,8 @@ function place(P, m, count) { // positions through the matrix m, stored as float
 }
 // an imported mesh asset, scaled by its k, centred on X/Y and resting on Z 0 (placeImported), then placed by m
 function fromAsset(node, m) {
-  const u8 = D.assetBytes(node);
-  const buf = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
-  const head = new Uint32Array(buf, 0, 2), nv = head[0], nt = head[1];
-  const V = new Float32Array(buf, 8, nv * 3), I = new Uint32Array(buf, 8 + nv * 12, nt * 3);
+  const { vertices: V, triangles: I } = unpackIndexed(D.assetBytes(node), isFullMesh(node));
+  const nv = V.length / 3;
   const k = node.k || 1, P = new Float64Array(nv * 3);
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < nv * 3; i++) { const c = i % 3; P[i] = decimalOf(V[i]) * k; if (P[i] < lo[c]) lo[c] = P[i]; if (P[i] > hi[c]) hi[c] = P[i]; }
@@ -193,8 +218,62 @@ function fromAsset(node, m) {
     const d = bottomCentreOffset({ min: lo, max: hi }, node.bottom);
     for (let i = 0; i < nv * 3; i++) P[i] += d[i % 3];
   }
-  return newManifold(place(P, m, nv), Uint32Array.from(I));
+  const triangles = I.slice();
+  if (isFullMesh(node) && m && determinant(m) < 0) reverseWinding(triangles);
+  return newManifold(place(P, m, nv), triangles);
 }
+// Compose the node's local transforms before visiting any vertices.
+function assetPlacement(node, matrix = IDENTITY) {
+  const mods = node.mods || [];
+  if (mods.length) {
+    const last = mods.at(-1);
+    if (last.t !== "scale") return null;
+    return assetPlacement({ ...node, mods: mods.slice(0, -1) }, D.m4Mul(matrix, scaleMatrix(last.k, last.o)));
+  }
+  if (isFullMesh(node)) return { node, matrix };
+  if (node.t === "mirror" && node.src) matrix = D.m4Mul(matrix, mirrorMatrix(node.plane));
+  if ((node.t === "placed" || node.t === "mirror") && node.src) return assetPlacement(node.src, D.m4Mul(matrix, node.srcM || IDENTITY));
+  return null;
+}
+
+export function directMeshBody(node) {
+  if (!isDirectMeshNode(node)) return null;
+  const placement = assetPlacement(node);
+  const asset = indexedAsset(D.assetBytes(placement.node));
+  const k = placement.node.k || 1, { min, max } = asset.bbox;
+  const offset = placement.node.keepPos ? [0, 0, 0] : bottomCentreOffset({
+    min: (k < 0 ? max : min).map(v => v * k),
+    max: (k < 0 ? min : max).map(v => v * k),
+  }, placement.node.bottom);
+  const matrix = D.m4Mul(placement.matrix, scaleMatrix([k, k, k], offset));
+  const det = determinant(matrix);
+  // Keep the large translation outside the Float32 vertex buffer when it would eat
+  // significant bits of the mesh's local extent. Subtract in double precision first.
+  const origin = [0, 1, 2].map(c => {
+    let center = matrix[12 + c], extent = 0;
+    for (let j = 0; j < 3; j++) {
+      const m = matrix[c + 4 * j];
+      center += m * (min[j] + max[j]) / 2;
+      extent += Math.abs(m) * (max[j] - min[j]);
+    }
+    return extent > 0 && Math.abs(center) * 2 ** -23 > extent / 1024 ? center : 0;
+  });
+  for (let c = 0; c < 3; c++) matrix[12 + c] -= origin[c];
+  const vertices = place(asset.vertices, matrix, asset.vertices.length / 3, false);
+  const triangles = asset.triangles.slice();
+  if (asset.reversed !== (det < 0)) reverseWinding(triangles);
+  const mesh = indexedDisplay(vertices, triangles, boundsOf(vertices), asset.volume * Math.abs(det), det ? asset.solidCount : 0);
+  if (origin.some(Boolean)) {
+    mesh.origin = origin;
+    mesh.kbbox = {
+      min: mesh.bbox.min.map((v, c) => v + origin[c]),
+      max: mesh.bbox.max.map((v, c) => v + origin[c]),
+    };
+  }
+  mesh.meshEngine = "indexed";
+  return mesh;
+}
+
 // a B-rep shape (an app box, cylinder, extrude ...) as a mesh at the display detail, then placed by m
 function fromShape(node, m, q) {
   const shape = D.evalNode(node);
@@ -215,21 +294,28 @@ const keyOf = (node, q, m) => D.stableKey(node) + (isBareMesh(node) ? "" : "#q" 
 // the node placed by m, as a cache entry, or null when Manifold cannot take it
 function operand(node, m, q) {
   const kd = kind(node);
-  if (kd && !isBareMesh(node) && isIdentity(m)) return repr(node, q); // Manifold's own result, already cached
+  const full = fullMeshAssets(node).size !== 0;
+  const original = full && assetPlacement(node, m || IDENTITY);
+  if (!original && kd && !isBareMesh(node) && isIdentity(m)) return repr(node, q); // Manifold's own result, already cached
   const key = keyOf(node, q, m);
   const hit = get(key);
-  if (hit) return hit.fail ? null : hit;
+  if (hit) { if (hit.fail) lastReason = hit.fail; return hit.fail ? null : hit; }
   let mf = null;
   try {
-    if (kd === 0) mf = fromShape(node, m, q);
+    if (original) mf = fromAsset(original.node, original.matrix);
+    else if (kd === 0) mf = fromShape(node, m, q);
     else if (isBareMesh(node)) mf = fromAsset(node, m);
     else { // a Manifold result moved by m: rebuilt from its corners through the same placement as every other operand
       const e = repr(node, q);
-      if (e) { const g = e.mf.getMesh(), np = g.numProp, P = new Float32Array((g.vertProperties.length / np) * 3); for (let i = 0; i < P.length / 3; i++) for (let c = 0; c < 3; c++) P[i * 3 + c] = g.vertProperties[i * np + c]; mf = newManifold(place(P, m, P.length / 3), Uint32Array.from(g.triVerts)); }
+      if (e) {
+        const g = e.mf.getMesh(), P = corners(g), T = g.triVerts.slice();
+        if (full && m && determinant(m) < 0) reverseWinding(T);
+        mf = newManifold(place(P, m, P.length / 3), T);
+      }
     }
   } catch (e) { lastReason = String((e && e.message) || e); mf = null; }
   const entry = mf ? { mf } : null;
-  put(key, entry || { fail: true });
+  put(key, entry || { fail: lastReason || "the input could not be made into a closed solid" });
   return entry;
 }
 
@@ -237,46 +323,96 @@ function operand(node, m, q) {
 function repr(node, q) {
   const key = keyOf(node, q, null) + "#repr";
   const hit = get(key);
-  if (hit) return hit.fail ? null : hit;
+  if (hit) { if (hit.fail) lastReason = hit.fail; return hit.fail ? null : hit; }
   let entry = null;
   try { entry = compute(node, q); } catch (e) { lastReason = String((e && e.message) || e); entry = null; }
-  put(key, entry || { fail: true });
+  put(key, entry || { fail: lastReason || "the input could not be made into a closed solid" });
   return entry;
 }
 
 function compute(node, q) {
+  const full = fullMeshAssets(node).size !== 0;
   const mods = node.mods || [];
   if (mods.length) {
     const last = mods[mods.length - 1], prefix = { ...node, mods: mods.slice(0, -1) };
+    const transforms = last.t === "pattern" ? D.patternTransforms(last) : null;
+    const join = full && last.t === "bool" && last.op !== "cut" && last.op !== "intersect";
+    if (transforms) checkJoinSize(directJoinTriangles(prefix) * (transforms.length + 1), "joined pattern");
+    if (join) checkJoinSize(directJoinTriangles(prefix) + directJoinTriangles(last.tool), "Combine");
     const P = operand(prefix, null, q);
     if (!P) return null;
     if (last.t === "bool") {
       const tool = operand(last.tool, last.m, q);
       if (!tool) return null;
+      if (join) checkJoinSize(P.mf.numTri() + tool.mf.numTri(), "Combine");
       const r = last.op === "cut" ? P.mf.subtract(tool.mf) : last.op === "intersect" ? P.mf.intersect(tool.mf) : P.mf.add(tool.mf);
-      return finish(tmp(r));
+      return finish(tmp(r), full);
     }
     if (last.t === "scale") { // x' = k * x + o in the body's own frame
       const k = last.k, o = last.o, s = tmp(P.mf.scale({ x: k[0], y: k[1], z: k[2] }));
       return { mf: s.translate({ x: o[0], y: o[1], z: o[2] }) };
     }
+    if (transforms) {
+      checkJoinSize(P.mf.numTri() * (transforms.length + 1), "joined pattern");
+      let result = P.mf;
+      for (const matrix of transforms) {
+        const copy = P.mf.transform(matrix);
+        let next;
+        try { next = result.add(copy); } finally { copy.delete(); }
+        if (result !== P.mf) { scope.splice(scope.indexOf(result), 1); result.delete(); }
+        result = tmp(next);
+      }
+      return finish(result, full);
+    }
     return keepPiece(P.mf, last);
   }
-  if (node.t === "placed") { // another body, where it sits
-    const e = operand(node.src, node.srcM, q);
+  if (node.t === "placed" || node.t === "mirror") {
+    const matrix = node.t === "placed" ? node.srcM : D.m4Mul(mirrorMatrix(node.plane), node.srcM || IDENTITY);
+    if (full) {
+      const e = operand(node.src, null, q);
+      return e ? { mf: e.mf.transform(matrix || IDENTITY) } : null;
+    }
+    const e = operand(node.src, matrix, q);
     return e ? { mf: e.mf.translate({ x: 0, y: 0, z: 0 }) } : null;
   }
   return groupOp(node, q);
+}
+
+// A direct mesh keeps its index count under placement. Read that count before
+// building or transforming any Manifold operands.
+function directJoinTriangles(node) {
+  if (node.t === "group" && !node.mods?.length && node.children?.length === 1) {
+    return directJoinTriangles(node.children[0].node);
+  }
+  if (!isDirectMeshNode(node)) return 0;
+  while (!isFullMesh(node)) node = node.src;
+  return unpackIndexed(D.assetBytes(node)).triangles.length / 3;
 }
 
 // buildGroup's rules: solids fused one by one, then the holes cut (an intersect group needs two solids)
 function groupOp(node, q) {
   const kids = node.children || [];
   if (node.t !== "group" || !kids.length) return null;
+  const full = fullMeshAssets(node).size !== 0;
+  const solidKids = kids.filter(k => !k.hole);
+  const joined = solidKids.length ? solidKids : kids;
+  const limitJoin = full && node.op !== "intersect" && joined.length > 1;
+  const operation = node.joinedPattern ? "joined pattern" : "Group";
+  if (limitJoin) checkJoinSize(joined.reduce((sum, k) => sum + directJoinTriangles(k.node), 0), operation);
+  if (limitJoin && node.joinedPattern && !directJoinTriangles(kids[0].node)) {
+    const source = operand(kids[0].node, null, q);
+    if (!source) return null;
+    checkJoinSize(source.mf.numTri() * kids.length, operation);
+  }
   const solids = [], holes = [];
+  let triangles = 0;
   for (const k of kids) {
     const e = operand(k.node, k.m, q);
     if (!e) return null;
+    if (limitJoin && (!k.hole || !solidKids.length)) {
+      triangles += e.mf.numTri();
+      checkJoinSize(triangles, operation);
+    }
     (k.hole ? holes : solids).push(e.mf);
   }
   let base;
@@ -290,7 +426,7 @@ function groupOp(node, q) {
     for (let i = 1; i < list.length; i++) base = tmp(base.add(list[i]));
   }
   for (const h of holes) base = tmp(base.subtract(h));
-  return finish(base);
+  return finish(base, full);
 }
 
 // ---------------------------------------------------------------- pieces
@@ -408,20 +544,24 @@ function closedByPosition(g) {
   return true;
 }
 // simplify (merges the pinches), then: status, closed by position, and the near-empty films a cut leaves dropped (the pieces.js rule)
-function finish(raw) {
-  const mf = raw.simplify(PINCH_TOLERANCE);
-  if (mf.status() !== "NoError") { lastReason = "result status " + mf.status(); mf.delete(); return null; }
-  if (mf.isEmpty()) return { mf };
-  if (!closedByPosition(mf.getMesh())) { lastReason = "result open or non-manifold by position"; mf.delete(); return null; }
-  const pieces = sortedPieces(mf);
+function finish(raw, full) {
+  // The legacy pinch simplification can also erase valid detail from dense surfaces.
+  const mf = full ? raw.translate({ x: 0, y: 0, z: 0 }) : raw.simplify(PINCH_TOLERANCE);
+  let pieces = [], result;
   try {
-    if (pieces.length === 1) return { mf, meta: { count: 1 } };
+    const status = mf.status();
+    if (status !== "NoError") { lastReason = "result status " + status; return null; }
+    if (mf.isEmpty()) return (result = { mf });
+    if (!closedByPosition(mf.getMesh())) { lastReason = "result open or non-manifold by position"; return null; }
+    pieces = sortedPieces(mf);
+    if (pieces.length === 1) return (result = { mf, meta: { count: 1 } });
     const sizes = pieces.map(measure), keepIdx = pieces.map((p, i) => i).filter((i) => !D.isNearEmpty(sizes[i].vol, sizes[i].area));
-    if (keepIdx.length === pieces.length || !keepIdx.length) return { mf, meta: pieceMeta(pieces.length, sizes) };
-    const r = joinSolids(keepIdx.map((i) => pieces[i]));
-    mf.delete();
-    return { mf: r, meta: pieceMeta(keepIdx.length, keepIdx.map((i) => sizes[i])) };
-  } finally { pieces.forEach((p) => p.delete()); }
+    if (keepIdx.length === pieces.length || !keepIdx.length) return (result = { mf, meta: pieceMeta(pieces.length, sizes) });
+    return { mf: joinSolids(keepIdx.map((i) => pieces[i])), meta: pieceMeta(keepIdx.length, keepIdx.map((i) => sizes[i])) };
+  } finally {
+    pieces.forEach(p => p.delete());
+    if (!result) mf.delete();
+  }
 }
 
 // ---------------------------------------------------------------- the entry points kernel.js uses
@@ -445,18 +585,26 @@ export function engineOf(node) {
 // buildBodies: the display mesh of a meshy body, or null (today's OpenCascade path runs). Throws "Nothing is left" for an empty result.
 // An engine call that aborts (anything but the empty result) is a refusal too.
 export function meshBody(node, q = 1) {
-  if (!usable() || !isMeshy(node)) return null;
-  return guarded(() => {
+  const full = fullMeshAssets(node).size !== 0;
+  const refuse = () => {
+    if (full) throw new Error("Full-detail mesh: Manifold could not complete the operation (" + (lastReason || "the input could not be made into a closed solid") + ").");
+    return null;
+  };
+  if (!isMeshy(node)) return null;
+  lastReason = "";
+  if (!usable()) { lastReason = loadError?.message || "the engine is unavailable"; return refuse(); }
+  const mesh = guarded(() => {
     let mesh = null, empty = false;
     try {
       const e = resultFor(node, q);
       if (!e) return null;
       if (e.mf.isEmpty()) empty = true;
-      else { mesh = displayFromManifold(e.mf, metaOf(e)); mesh.meshEngine = "manifold"; }
+      else { mesh = displayFromManifold(e.mf, metaOf(e), full); mesh.meshEngine = "manifold"; }
     } catch (x) { lastReason = String((x && x.message) || x); return null; }
     if (empty) throw new Error(D.nothingLeft);
     return mesh;
   });
+  return mesh || refuse();
 }
 
 // the first three columns of a MeshGL's vertex properties, as a Float32Array
@@ -497,7 +645,13 @@ export function meshBrep(node) {
 // Faces are Manifold's coplanar face groups, flat shaded (one set of corners per triangle); an edge is drawn between two faces whose
 // normals differ by more than 25 degrees (the dense-body rule of meshShape). The order of triangles and faces is made canonical (by
 // position), because the order Manifold returns them in depends on the engine's history: building the same body twice must give the same bytes.
-function displayFromManifold(mf, meta) {
+function displayFromManifold(mf, meta, full) {
+  if (full) {
+    const g = mf.getMesh(), bb = mf.boundingBox();
+    const mesh = indexedDisplay(corners(g), g.triVerts, { min: [...bb.min], max: [...bb.max] }, mf.volume(), meta.count);
+    if (meta.volumes) { mesh.solidVolumes = meta.volumes; mesh.solidAreas = meta.areas; }
+    return mesh;
+  }
   const g = mf.getMesh(), P = g.vertProperties, np = g.numProp, T = g.triVerts, nt = T.length / 3;
   const runIndex = g.runIndex && g.runIndex.length ? g.runIndex : [0, T.length];
   const run = new Uint32Array(nt);

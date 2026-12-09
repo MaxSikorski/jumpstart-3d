@@ -1,0 +1,106 @@
+# Firefox and WebKit: the whole Playwright suite on the site and the single file, 6 parts each (24 jobs, at most 6 at a time).
+# Moved out of nightly.yml on 2026-12-05 (.claude/plans/ci-signal-spec.md step 1): these browsers still fail known tests every night, which painted every
+# nightly red and made ship.mjs wait for them. Here continue-on-error leaves the result to the summary, which checks shard coverage and the known-failures ledger.
+# Run it by hand: gh workflow run cross-browser.yml --ref <branch>
+name: cross-browser
+
+on:
+  schedule:
+    - cron: '30 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # per event too: a manual run never replaces a queued scheduled one
+  group: cross-browser-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  # The golden exports and the chat judge stay Chromium only (the export files and the mock clock do not depend on the browser).
+  # 6 parts per browser and build: with 3, most of the twelve jobs hit the 20-minute step limit every night since late October (the suite had grown to 1212 tests;
+  # one Firefox build needs about 90 minutes of tests), so a third of the suite never ran (run 43450984696).
+  cross:
+    name: ${{ matrix.browser }} ${{ matrix.build }} (${{ matrix.shard }}/${{ matrix.total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      max-parallel: 6 # leaves runners for pull request checks (GitHub's free cap is about 20 jobs)
+      matrix:
+        browser: [firefox, webkit]
+        build: [site, single]
+        shard: [1, 2, 3, 4, 5, 6]
+        total: [6]
+    env:
+      JS3D_CROSS: '1'
+      JS3D_SKIP_CHATJUDGE: '1'
+      JS3D_SKIP_GOLDEN: '1'
+      PLAYWRIGHT_JSON_OUTPUT_NAME: pw-report.json
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      # these two browsers need the system libraries, unlike Chromium on the runner image
+      # the runner's apt mirror now and then stalls this step for the whole 14 minutes (4 of 12 jobs on 2026-10-23: the default mirror served the 117 MB at ~50 KB/s).
+      # Tried three times, 4 minutes each; after a stall the retries use archive.ubuntu.com, as tools/install-judge-tools.sh does, with leftover apt processes and locks cleared first
+      - run: |
+          for try in 1 2 3; do
+            timeout 240 npx playwright install --with-deps ${{ matrix.browser }} && exit 0
+            echo "install attempt $try did not finish"
+            sudo pkill -9 -f '[a]pt-get|/usr/lib/apt/method[s]' || true
+            sudo rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock
+            sudo dpkg --configure -a || true
+            sudo sed -i 's#mirror+file:/etc/apt/apt-mirrors.txt#http://archive.ubuntu.com/ubuntu/#' /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
+          done
+          exit 1
+        timeout-minutes: 14
+      # Headless Firefox on the runner finds no GL driver at all; under a virtual screen (Xvfb) it gets WebGL from Mesa's software renderer (probed 2026-10-23)
+      - if: ${{ matrix.browser == 'firefox' }}
+        run: sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl1
+        timeout-minutes: 5
+      - run: node build.mjs
+      # a step limit ends the step as a failure (not a cancel), so the uploads below still run; the job limit leaves room for install + Xvfb + this step (raised 2026-11-29: Firefox shard 2 holds the slow specs and hit 25 minutes every night)
+      - timeout-minutes: 40
+        run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a -s "-screen 0 1400x900x24" ' || '' }}npx playwright test --project=${{ matrix.build }}-${{ matrix.browser }} --shard=${{ matrix.shard }}/${{ matrix.total }}
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-cross-${{ matrix.browser }}-${{ matrix.build }}-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: pw-report.json
+          retention-days: 3
+          overwrite: true
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cross-report-${{ matrix.browser }}-${{ matrix.build }}-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          overwrite: true
+
+
+  summary:
+    name: cross-browser summary
+    needs: [cross]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: results-cross-*
+          path: reports
+      - name: Check cross-browser reports against the known-failures ledger
+        run: node tools/nightly-issue.mjs --cross-summary reports test/known-failures.json ${{ github.run_attempt }} >> "$GITHUB_STEP_SUMMARY"
