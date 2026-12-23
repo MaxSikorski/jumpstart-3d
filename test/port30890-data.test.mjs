@@ -148,7 +148,8 @@ function projects(t, step) {
   app.projects = initProjects(app);
   return { app, toasts, said: () => toasts.map(([m]) => m).join("\n"), el: (id) => ids.get(id) };
 }
-const settle = () => new Promise((r) => setTimeout(r, 30));
+const realTimeout = setTimeout; // the page stand-in below unrefs its timers, and Node 22 cancels a test that waits on nothing else
+const settle = () => new Promise((r) => realTimeout(r, 30));
 
 test("a project file whose bodies are not well formed is refused before anything loads", async (t) => {
   const { said, el } = projects(t);
