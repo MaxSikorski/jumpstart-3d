@@ -133,7 +133,7 @@ export async function loadDoc(page, doc) {
 export async function waitIdle(page, timeout = 90_000) {
   await page.waitForFunction(() => {
     const a = window.__app, k = a.kernel, s = a.scene;
-    if (!k.ready || k.inflight || k.queue.size || s.busy()) return false;
+    if (!k.ready || k.building() || k.queue.size || s.busy()) return false;
     for (const b of window.__store.view.bodies) {
       if (b.hidden) continue;
       const v = s.views.get(b.id);

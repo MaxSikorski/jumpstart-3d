@@ -1,6 +1,8 @@
 // jumpstart-3d: helper pages load on demand. The pages of Chisel, FlexiGen and Mesh to STEP (and the shared three.js they run on) are
 // big, so the site does not put them in app.js: build.mjs writes them to helpers/ and this module fetches one the first time it is
 // needed (the service worker has already saved them for offline). The single file keeps them inline, so nothing is fetched there.
+// The extra fonts (fonts_more.js) are split on the site: build.mjs writes helpers/fonts_more.js with 42 of them and one helpers/fonts/<key>.txt
+// for each of the others (tools/helper-files.mjs splitFonts); src/morefonts.js knows which file has which font.
 // To add a page or a data file: list it in tools/helper-files.mjs (mode "precache" or "on-use"), import it below and add it to INLINE.
 import CHISEL from "./chisel.html";
 import FLEXIGEN from "./flexigen.html";
@@ -10,6 +12,7 @@ import FONTS_MORE from "./fonts_more.js"; // text, not a module: tools/helper-fi
 import FLOORPLAN from "./floorplan.html";
 import NEON from "./neon.html";
 import LAYERSCAPE from "./layerscape.html";
+import DOWELFORGE from "./dowelforge.html";
 import POSE_MODEL from "./pose_model.txt";
 import TFJS from "./tfjs_esm.txt";
 import GAME_PLAYER from "./gameplayer.bundle.txt";
@@ -17,7 +20,7 @@ import { embedActive } from "./embedmode.js";
 import { withFonts } from "./helperfonts.js";
 
 // "" in the site build (build.mjs empties these imports), the whole text in the single file
-const INLINE = { "chisel.html": CHISEL, "flexigen.html": FLEXIGEN, "meshstep.html": MESHSTEP, "helper-three.html": THREE, "fonts_more.js": FONTS_MORE, "floorplan.html": FLOORPLAN, "neon.html": NEON, "layerscape.html": LAYERSCAPE, "pose_model.txt": POSE_MODEL, "tfjs_esm.txt": TFJS, "gameplayer.bundle.txt": GAME_PLAYER };
+const INLINE = { "chisel.html": CHISEL, "flexigen.html": FLEXIGEN, "meshstep.html": MESHSTEP, "helper-three.html": THREE, "fonts_more.js": FONTS_MORE, "floorplan.html": FLOORPLAN, "neon.html": NEON, "layerscape.html": LAYERSCAPE, "dowelforge.html": DOWELFORGE, "pose_model.txt": POSE_MODEL, "tfjs_esm.txt": TFJS, "gameplayer.bundle.txt": GAME_PLAYER };
 const STAMP = /^js3d-build:([0-9a-f]+)\n/; // the first line of every file in helpers/ (build.mjs): which build wrote it
 const loaded = new Map();
 
@@ -68,7 +71,7 @@ async function fetchAsset(file) {
 
 // The text of helpers/<file>: inline in the single file, else fetched from the same origin once and kept in memory (a failed load is forgotten, so a retry starts fresh).
 export function helperAsset(file) {
-  if (embedActive() && /\.html$/i.test(file)) return Promise.reject(unavailable(({"floorplan.html": "Floor Planner", "chisel.html": "Chisel", "flexigen.html": "FlexiGen", "meshstep.html": "Mesh to STEP", "neon.html": "Neon", "layerscape.html": "Layerscape"})[file] || file));
+  if (embedActive() && /\.html$/i.test(file)) return Promise.reject(unavailable(({"floorplan.html": "Floor Planner", "chisel.html": "Chisel", "flexigen.html": "FlexiGen", "meshstep.html": "Mesh to STEP", "neon.html": "Neon", "layerscape.html": "Layerscape", "dowelforge.html": "Dowel Connector Forge"})[file] || file));
   if (INLINE[file]) return Promise.resolve(INLINE[file]);
   if (!loaded.has(file)) {
     const p = fetchAsset(file);

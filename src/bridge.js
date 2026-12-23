@@ -164,7 +164,8 @@ export function initBridge(app) {
       const v = s.views.get(b.id);
       if (!v || v.pending || (!b.hidden && !v.data && !s.errors.has(b.id))) names.push(b.name);
     }
-    return !k.ready || k.inflight || k.queue.size || s.holdBusy > 0 || names.length ? names : null; // jumpstart-3d: holdBusy = Combine/Group still staging
+    const building = k.building ? k.building() : k.inflight; // jumpstart-3d: any engine (3.0.8.90 runs several); a stand-in kernel in a test may have only inflight
+    return !k.ready || building || k.queue.size || s.holdBusy > 0 || names.length ? names : null; // jumpstart-3d: holdBusy = Combine/Group still staging
   }
   async function ready(timeoutMs = 90000) {
     const t0 = Date.now();
@@ -438,6 +439,8 @@ export function initBridge(app) {
       const items = bodies.length && (kind === "stl" || kind === "3mf") ? await app.projects.exportItems(bodies) : bodies;
       const bytes = bodies.length ? await app.projects[FILES[kind]](items) : null;
       if (!bytes) throw new Error("nothing to export: holes and hidden shapes are left out. Show a solid body and retry.");
+      // jumpstart-3d: STEP is built again from the recipes, so a body can fail there although the view has its mesh: never a file that silently lacks it
+      if (bytes.failed?.length) throw new Error(`${bodies.filter((b) => bytes.failed.includes(b.id)).map((b) => show(b.name)).join(", ")} could not be built for the STEP file. Change it, or leave it out with opts.ids, and export again.`);
       return bytes;
     },
     async load(json, opts = {}) {

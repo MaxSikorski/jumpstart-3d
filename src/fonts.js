@@ -14,20 +14,63 @@ export function registerFont(name, data, label, group) {
   let bytes = data;
   if (typeof data === "string") { const bin = atob(data); bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); }
   EXTRA.set(name, bytes);
-  if (label) { FONT_NAMES[name] = label; let g = FONT_GROUPS.find((x) => x[0] === group); if (!g) FONT_GROUPS.push((g = [group, []])); if (!g[1].includes(name)) g[1].push(name); }
+  epoch++; // jumpstart-3d: a page cache of text outlines made before this font arrived is out of date
+  if (label) listFont(name, label, group);
 }
+// jumpstart-3d: puts a font in every picker; its data may come later, when a text first uses it (morefonts.js)
+export function listFont(name, label, group) {
+  FONT_NAMES[name] = label; let g = FONT_GROUPS.find((x) => x[0] === group); if (!g) FONT_GROUPS.push((g = [group, []])); if (!g[1].includes(name)) g[1].push(name);
+}
+// jumpstart-3d: takes a font of your own out again (another design was opened, or loading it was undone), so no picker offers a font this design does not carry
+export function dropFont(name) {
+  EXTRA.delete(name); delete FONT_NAMES[name]; epoch++;
+  const g = FONT_GROUPS.find((x) => x[1].includes(name)); if (!g) return;
+  g[1].splice(g[1].indexOf(name), 1);
+  if (!g[1].length) FONT_GROUPS.splice(FONT_GROUPS.indexOf(g), 1);
+}
+let epoch = 0; // jumpstart-3d: counts the changes to the fonts
+export const fontEpoch = () => epoch; // jumpstart-3d: part of the cache keys of text outlines (textgeo.js, store.js regionsFor)
 export const extraFonts = () => [...EXTRA.entries()];
-export const hasFont = (name) => name in FONT_DATA || EXTRA.has(name);
+export const hasFont = (name) => Object.hasOwn(FONT_DATA, name) || EXTRA.has(name); // jumpstart-3d: hasOwn, so "toString" from a file is no font
+// "Load your own font…" in every font picker: the app sets fontHooks.load (pick a file, add it
+// to the design, give back its key)
+// jumpstart-3d: fontHooks.want (morefonts.js): the page is about to draw text in a listed font whose data is not here yet
+export const fontHooks = { load: null, want: null };
 // a font picker grouped by style, each name drawn in its own font when the browser can
 export function fontSelect(id, value) {
   const s = document.createElement("select");
   s.className = "num"; s.id = id; s.setAttribute("aria-label", "Font");
-  for (const [g, keys] of FONT_GROUPS) {
+  // your own fonts first, then the rest by style
+  const groups = [...FONT_GROUPS].sort((a, b) => (b[0] === "Your fonts") - (a[0] === "Your fonts"));
+  for (const [g, keys] of groups) {
     const og = document.createElement("optgroup"); og.label = g;
     for (const k of keys) { const o = document.createElement("option"); o.value = k; o.textContent = FONT_NAMES[k] || k; if (k === value) o.selected = true; og.append(o); }
     s.append(og);
   }
-  if (fontSelect.onBuild) fontSelect.onBuild(s, value); // jumpstart-3d: the extra fonts load on first use (morefonts.js)
+  if (fontHooks.load) {
+    const o = document.createElement("option"); o.value = "__load"; o.textContent = "+ Load your own font (.ttf, .otf, .woff)…"; s.append(o);
+    let prev = s.value;
+    s.addEventListener("focus", () => { prev = s.value; });
+    // runs before the tool's own change handler: picking "Load…" opens the file chooser, and
+    // the tool only hears about the font once it's loaded
+    s.addEventListener("change", (ev) => {
+      if (s.value !== "__load") { prev = s.value; return; }
+      ev.stopImmediatePropagation();
+      s.value = prev;
+      fontHooks.load().then((key) => {
+        if (!key) return;
+        if (![...s.options].some((o) => o.value === key)) {
+          let og = [...s.querySelectorAll("optgroup")].find((x) => x.label === "Your fonts");
+          if (!og) { og = document.createElement("optgroup"); og.label = "Your fonts"; s.prepend(og); }
+          const o = document.createElement("option"); o.value = key; o.textContent = FONT_NAMES[key] || key; og.append(o);
+        }
+        s.value = key; prev = key;
+        s.dispatchEvent(new Event("change"));
+      });
+    });
+  }
+  // jumpstart-3d: the extra fonts load on first use (morefonts.js). After his listener, which keeps "Load your own font" from it and from the tool
+  if (fontSelect.onBuild) fontSelect.onBuild(s, value);
   return s;
 }
 export function fontBytes(name) {

@@ -960,7 +960,7 @@ export function buildingBodies(A, opt) {
   const body = (name, color, children, extra = {}, fin = null) => {
     if (!children.length) return;
     const b = { name: fin && fin.tex ? name + " · " + finName(fin) : name, color: (fin && fin.color) || color, node: { t: "group", children, mods: [], ...extra } };
-    if (fin && fin.tex && opt.textures !== false) b.textures = [{ ...TEXTURE_DEFAULTS, id: uid("t"), faces: "all", tex: fin.tex, size: fin.size || 4, depth: fin.depth ?? 0.4 }];
+    if (fin && fin.tex && opt.textures !== false) b.textures = [{ ...TEXTURE_DEFAULTS, id: uid("t"), faces: "all", g: 90, tex: fin.tex, size: fin.size || 4, depth: fin.depth ?? 0.4 }];
     out.push(b);
   };
   const multi = A.levels.length > 1;
@@ -1008,7 +1008,7 @@ export function buildingBodies(A, opt) {
         }
         const logs = ws.some((w) => w.log);
         const name = (logs ? "Log walls" : "Walls") + (fin && fin.tex ? " · " + finName(fin) : "") + tag;
-        const textures = fin && fin.tex ? [{ ...TEXTURE_DEFAULTS, id: uid("t"), faces: "all", tex: fin.tex, size: fin.size || 4, depth: fin.depth ?? 0.4 }] : null;
+        const textures = fin && fin.tex ? [{ ...TEXTURE_DEFAULTS, id: uid("t"), faces: "all", g: 90, tex: fin.tex, size: fin.size || 4, depth: fin.depth ?? 0.4 }] : null;
         if (kids.length) out.push({ name, color: (fin && fin.color) || (logs ? LOG_COL : COL.wall), node: { t: "group", children: [...kids, ...holes], mods, ...(logs ? { logs: true } : {}) }, ...(textures && opt.textures !== false ? { textures } : {}) });
       }
     }

@@ -1,9 +1,11 @@
 // jumpstart-3d: the shape library's tile pictures, loaded on first use.
 // kitthumbs.js (the JumpStart original 3.0.8.5) is one WebP sheet as a data URI, about 195 KB
 // gzipped, so it is not part of startup: the first time the strip shows a tile that has a picture,
-// loadThumbs() imports it once (one shared promise; a failure is not retried, the drawn fallback
-// pictures stay). The sheet is turned into one blob: URL, so each tile's style carries a short
+// loadThumbs() imports it once (one shared promise; after a failure the drawn fallback pictures
+// stay until the strip shows again). The sheet is turned into one blob: URL, so each tile's style carries a short
 // address instead of its own 250 KB copy of the data URI.
+import { lazyModule } from "./lazyload.js";
+const loadSheet = lazyModule(() => import("./kitthumbs.js"));
 let sheet = null; // { index, cols, rows, url } once loaded
 let pending = null;
 
@@ -36,12 +38,12 @@ function sheetUrl(dataUri) {
 export function loadThumbs() {
   if (sheet) return Promise.resolve(true);
   if (!pending) {
-    pending = import("./kitthumbs.js").then((mod) => {
+    pending = loadSheet().then((mod) => {
       const T = mod && mod.THUMBS;
       if (!T || !T.sheet || !T.index || !(T.cols > 0) || !(T.rows > 0)) return false;
       sheet = { index: T.index, cols: T.cols, rows: T.rows, url: sheetUrl(T.sheet) };
       return true;
-    }, (e) => { console.warn("Shape library pictures did not load; the drawn pictures stay.", e); return false; });
+    }, (e) => { console.warn("Shape library pictures did not load; the drawn pictures stay.", e); pending = null; return false; }); // the next time the strip shows, it tries again
   }
   return pending;
 }

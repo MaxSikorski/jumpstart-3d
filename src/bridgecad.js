@@ -211,7 +211,7 @@ export function initBridgeCad(app, { edit, need, ready }) {
         bodyId = b.id;
         feature = uid("f");
         b.node.mods = b.node.mods || [];
-        b.node.mods.push({ id: feature, seq: nextSeq(doc), t: "bool", op: s.op, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert()) });
+        b.node.mods.push({ id: feature, seq: nextSeq(doc), t: "bool", g: 90, op: s.op, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert()) });
       }
     }, s.op === "new" ? label : `${label} ${s.op}`);
     return { body: bodyId, feature };
@@ -267,7 +267,7 @@ export function initBridgeCad(app, { edit, need, ready }) {
       stored = axis;
     }
     const angle = o.angle === undefined ? { v: 360 } : quantity(o.angle, "angle", ["more than 0 and at most 360 (degrees)", (v) => v > 0 && v <= 360], true);
-    const node = { t: "revolve", sketch: s.sk.id, profiles: s.refs, axis: stored, angle: angle.v };
+    const node = { t: "revolve", g: 90, sketch: s.sk.id, profiles: s.refs, axis: stored, angle: angle.v };
     withExpr(node, "angle", angle);
     return place(s, node, "Revolve");
   }
@@ -291,7 +291,7 @@ export function initBridgeCad(app, { edit, need, ready }) {
     const th = quantity(o.th, "th", ["a number of mm more than 0, or an expression", (v) => v > 0]), dir = o.dir ?? "in";
     if (!["in", "out", "both"].includes(dir)) throw new Error(`dir must be "in", "out" or "both", got ${show(dir)}. Choose one of those values.`);
     const open = o.open === undefined || o.open === null || (Array.isArray(o.open) && !o.open.length) ? [] : pick(topo, "face", o.open);
-    const feature = uid("f"), m = { id: feature, seq: 0, t: "shell", th: th.v, faces: open.map((f) => ({ c: structuredClone(base.data.faceInfo[f].c) })), ...(dir === "in" ? {} : { dir }) };
+    const feature = uid("f"), m = { id: feature, seq: 0, t: "shell", g: 90, th: th.v, faces: open.map((f) => ({ c: structuredClone(base.data.faceInfo[f].c) })), ...(dir === "in" ? {} : { dir }) };
     withExpr(m, "th", th);
     store.update((doc) => { m.seq = nextSeq(doc); mod(id, doc, m); }, open.length ? "Shell" : "Hollow");
     return { body: id, feature, open: open.length };

@@ -98,7 +98,7 @@ async function previewShown(id) {
   await page.waitForFunction((id) => !!window.__t.preview(id) && !!window.__t.label(id), id);
 }
 async function nothingLeft() { // no preview, no tag, no body, no queued work
-  await page.waitForFunction(() => window.__t.labels() === 0 && ![...window.__app.scene.views.values()].some((v) => v.preview) && !window.__app.kernel.queue.size && !window.__app.kernel.inflight);
+  await page.waitForFunction(() => window.__t.labels() === 0 && ![...window.__app.scene.views.values()].some((v) => v.preview) && !window.__app.kernel.queue.size && !window.__app.kernel.building());
 }
 const sizeOf = (b) => [0, 1, 2].map((a) => b.max[a] - b.min[a]);
 function sameBox(a, b, tol, what = "box") {
@@ -189,7 +189,7 @@ for (const [title, undo] of [["Undo", true], ["delete", false]]) {
     await release();
     await waitIdle(page);
     expect(await page.evaluate(() => window.__store.doc.bodies.length), "still no body after the release").toBe(0);
-    expect(await page.evaluate(() => window.__app.kernel.queue.size + (window.__app.kernel.inflight ? 1 : 0))).toBe(0);
+    expect(await page.evaluate(() => window.__app.kernel.queue.size + (window.__app.kernel.building() ? 1 : 0))).toBe(0);
     expect(await page.evaluate(() => window.__app.scene.errors.size)).toBe(0);
     expect(await page.evaluate(() => window.__t.labels())).toBe(0);
   });
@@ -253,7 +253,7 @@ test("Group while preparing waits for the solid and gives one body, bigger than 
   await page.keyboard.press("Control+g");
   await page.waitForFunction(() => window.__app.scene.holdBusy > 0); // staging the group; it needs the solids
   await release();
-  await page.waitForFunction(() => !window.__app.scene.holdBusy && !window.__app.kernel.inflight && !window.__app.kernel.queue.size, null, { timeout: 200_000 });
+  await page.waitForFunction(() => !window.__app.scene.holdBusy && !window.__app.kernel.building() && !window.__app.kernel.queue.size, null, { timeout: 200_000 });
   await waitIdle(page);
   const list = await page.evaluate(() => window.__store.doc.bodies.map((b) => ({ node: b.node.t, vol: window.__app.scene.views.get(b.id).data.volume, err: window.__app.scene.errors.get(b.id) || null })));
   expect(list, "one body, a group").toHaveLength(1);
@@ -374,11 +374,11 @@ test("Undo while the solid is already being built: nothing is left, and the late
   await fresh();
   const id = await openTorus(6, "Late.stl", true);
   await previewShown(id);
-  await page.waitForFunction(() => !!window.__app.kernel.inflight, null, { timeout: 5000 }); // the worker has the job
+  await page.waitForFunction(() => !!window.__app.kernel.building(), null, { timeout: 5000 }); // the worker has the job
   await page.evaluate(() => window.JS3D.undo());
   await page.waitForFunction(() => window.__t.labels() === 0 && ![...window.__app.scene.views.values()].some((v) => v.preview) && window.__store.doc.bodies.length === 0);
   expect(await page.evaluate((id) => window.__app.scene.views.has(id), id), "the view is gone at once").toBe(false);
-  expect(await page.evaluate(() => !!window.__app.kernel.inflight), "the worker is still busy with the undone body").toBe(true);
+  expect(await page.evaluate(() => !!window.__app.kernel.building()), "the worker is still busy with the undone body").toBe(true);
   await nothingLeft(); // waits for the late reply
   expect(await page.evaluate(() => window.__store.doc.bodies.length + window.__app.scene.views.size + window.__app.scene.errors.size)).toBe(0);
   // and the app builds normally afterwards

@@ -32,7 +32,7 @@ async function importFile(page, name, bytes) {
 async function settled(page, n = 1, hidden = false) {
   await page.waitForFunction(n => {
     const a = window.__app, bs = window.__store.doc.bodies;
-    return bs.length === n && !a.kernel.inflight && !a.kernel.queue.size && bs.every(b => {
+    return bs.length === n && !a.kernel.building() && !a.kernel.queue.size && bs.every(b => {
       const v = a.scene.views.get(b.id);
       return v?.data && !v.pending && v.key === b._key && !a.scene.errors.has(b.id);
     });

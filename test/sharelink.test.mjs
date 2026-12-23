@@ -845,6 +845,29 @@ test('tiny normals and conflicting part roles are refused', () => {
   }
 });
 
+// jumpstart-3d: steps made since 3.0.8.90 carry g: 90 (the newer geometry); without it the shape is built as before, so it must travel, and nothing else may
+test("the mark on new steps travels in a link: only the number 90", () => {
+  const plane = { o: [0, 0, 0], x: [1, 0, 0], n: [0, 0, 1] }, base = fixture("beginner-box");
+  const make = (g) => ({ ...structuredClone(base), sketches: [{ id: "s1", name: "Sketch 1", seq: 1, plane, pts: [{ id: "p1", x: 9, y: 9 }], ents: [{ id: "c1", t: "circle", c: "p1", r: 2 }] }],
+    bodies: [{ ...structuredClone(base.bodies[0]), node: { t: "revolve", sketch: "s1", profiles: [], axis: "X", axisAt: "origin", angle: 360, g, mods: [
+      { id: "m1", seq: 3, t: "shell", g, th: 2, faces: [] }, { id: "m2", seq: 4, t: "thread", g, face: { c: [0, 0, 0], t: "CYLINDRE" }, pitch: 1, length: 0, flip: false, left: false, clear: 0 },
+      { id: "m3", seq: 5, t: "bool", op: "cut", tool: { t: "revolve", sketch: "s1", profiles: [], axis: "X", axisAt: "origin", angle: 90, g, mods: [] } }] } }] });
+  const { node } = validateEnvelope(env(make(90))).bodies[0];
+  assert.deepEqual([node.g, node.mods[0].g, node.mods[1].g, node.mods[2].tool.g], [90, 90, 90, 90]);
+  validateEnvelope(env(JSON.parse(JSON.stringify(make(undefined)))));
+  for (const g of [91, 0, -90, 90.5, "90", true, null, [90], { valueOf: 90 }]) {
+    const places = [(d) => d.bodies[0].node, (d) => d.bodies[0].node.mods[0], (d) => d.bodies[0].node.mods[1], (d) => d.bodies[0].node.mods[2].tool];
+    for (const place of places) { const d = make(90); place(d).g = g; throwsShare(() => validateEnvelope(env(d)), "damaged", undefined); }
+  }
+});
+test("how a separated piece looked travels as a few letters", () => {
+  const make = (look) => { const d = structuredClone(fixture("beginner-box")); d.bodies[0].node.mods = [{ id: "m1", seq: 3, t: "piece", c: [0, 0, 0], v: 5, look }]; return d; };
+  assert.equal(validateEnvelope(env(make("1x2y3z4"))).bodies[0].node.mods[0].look, "1x2y3z4");
+  for (const look of ["", "A", "a b", "a".repeat(17), 5, null, {}]) throwsShare(() => validateEnvelope(env(make(look))), "damaged");
+  const other = make("abc"); other.bodies[0].node.mods[0] = { id: "m1", t: "shell", th: 1, faces: [], look: "abc" };
+  throwsShare(() => validateEnvelope(env(other)), "unsupported");
+});
+
 // ---------------------------------------------------------------- the JumpStart original 2.9.3 parts (#293): gear sets, their joints, Browser folders
 // A gear set as the Gears dialog's apply() in advanced.js writes it: placed at (10, 20), each gear its own body; the first holds the set.
 // fullIds: false is what the dialog really saves on a new set (only the first gear in ids; the others point back with gearPart).
@@ -1099,7 +1122,7 @@ test("Box Maker outlines of every style pass the new outline checks", async () =
   }
 });
 
-test("2.9.3 Browser folders: flat, named, with real members; names stay text", async () => {
+test("Browser folders: named, with real members; names stay text", async () => {
   const d = fixture('beginner-box'); d.folders = [{ id: 'fd1', name: '<img src=x onerror=alert(1)>', open: true }, { id: 'fd2', name: 'Folder 2', open: false }]; d.bodies[0].folder = 'fd1';
   const link = await makeLink(d, BASE); assert.equal(link.ok, true, link.message);
   assert.deepEqual(await readFragment(link.url.split('#')[1]), snapshot(d));
@@ -1108,7 +1131,14 @@ test("2.9.3 Browser folders: flat, named, with real members; names stay text", a
   bad((x) => { x.folders[1].id = 'fd1'; }, 'damaged'); bad((x) => { x.folders[0].id = 'a b'; }, 'damaged');
   bad((x) => { x.folders[0].name = '   '; }, 'damaged'); bad((x) => { x.folders[0].name = 'x'.repeat(61); }, 'damaged'); bad((x) => { x.folders[0].name = 7; }, 'damaged');
   bad((x) => { x.folders[0].open = 'yes'; }, 'damaged'); bad((x) => { delete x.folders[0].open; }, 'damaged');
-  bad((x) => { x.folders[0].parent = 'fd2'; }, 'unsupported'); bad((x) => { x.folders[0].children = ['fd2']; }, 'unsupported');
+  // 3.0.8.90: folders inside folders, and groups; never in a loop, in a missing folder or more than 16 deep
+  const nested = structuredClone(d); nested.folders[0].parent = 'fd2'; nested.folders[1].group = true; assert.doesNotThrow(() => validateEnvelope(env(nested)));
+  bad((x) => { x.folders[0].parent = 'fd1'; }, 'damaged'); bad((x) => { x.folders[0].parent = 'fd2'; x.folders[1].parent = 'fd1'; }, 'damaged'); bad((x) => { x.folders[0].parent = 'fd9'; }, 'damaged');
+  for (const parent of [null, 5, ['fd2'], {}]) bad((x) => { x.folders[0].parent = parent; }, 'damaged');
+  bad((x) => { x.folders[0].group = 1; }, 'damaged');
+  const deep = (n) => { const x = structuredClone(d); x.folders = Array.from({ length: n }, (_, i) => ({ id: 'f' + i, name: 'F', open: true, ...(i && { parent: 'f' + (i - 1) }) })); delete x.bodies[0].folder; return () => validateEnvelope(env(x)); };
+  assert.doesNotThrow(deep(LIMITS.FOLDER_DEPTH)); throwsShare(deep(LIMITS.FOLDER_DEPTH + 1), 'damaged');
+  bad((x) => { x.folders[0].children = ['fd2']; }, 'unsupported');
   bad((x) => { x.folders = { fd1: {} }; }, 'damaged');
   const ok = structuredClone(d); ok.folders[0].name = 'x'.repeat(60); assert.doesNotThrow(() => validateEnvelope(env(ok)));
   const many = (n) => { const x = structuredClone(d); x.folders = Array.from({ length: n }, (_, i) => ({ id: 'f' + i, name: 'F' + i, open: true })); delete x.bodies[0].folder; return () => validateEnvelope(env(x)); };
@@ -1190,7 +1220,8 @@ test("bend steps and multicolor kit groups open from a link; damaged ones do not
   const bend = (extra) => (d) => { d.bodies[0].node.mods = [{ id: "m1", t: "bend", seq: 1, kind: "fold", u: 0, n: 2, sgn: 1, angle: 90, r: 1, f: 0.5, side: 1, dirName: "up", ...extra }]; const m = d.bodies[0].node.mods[0]; for (const k of Object.keys(m)) if (m[k] === undefined) delete m[k]; };
   validateEnvelope(valid(bend({}), "beginner-box"));
   validateEnvelope(valid(bend({ kind: "curve", angle: 360, r: undefined, f: undefined, side: undefined }), "beginner-box"));
-  for (const extra of [{ u: -1e12 }, { u: 2, n: 2 }, { angle: 1e9 }, { q: "constructor" }, { sgn: 5 }, { kind: "twist" }]) bad(bend(extra), undefined, undefined, "beginner-box"); // each a ShareError: the size check or the bend check
+  for (const extra of [{ u: -1e12 }, { u: 2, n: 2 }, { angle: 1e9 }, { q: "constructor" }, { sgn: 5 }, { kind: "spiral" }, { kind: "twist", taper: 101 }, { kind: "twist", taper: -1 }, { kind: "twist", angle: 3601 }]) bad(bend(extra), undefined, undefined, "beginner-box"); // each a ShareError: the size check or the bend check
+  validateEnvelope(valid(bend({ kind: "twist", u: 2, n: 2, angle: 720, taper: 40, dirName: "ccw", r: undefined, f: undefined, side: undefined }), "beginner-box")); // the JumpStart original 3.0.8.73
   bad(bend({ dirName: "x".repeat(40) }), "damaged", /bend direction/, "beginner-box");
   bad((d) => { d.bodies[0].node.mods = [{ id: "m1", t: "pattern", seq: 1, kind: "linear", what: "all", n1: 1, n2: 1, u: 0 }]; }, "damaged", /modifier setting/, "beginner-box");
   const kit = (node, extra) => (d) => { const b = d.bodies[0]; d.bodies[0] = { ...b, kit: "race-car", ...extra, node: { t: "group", multi: true, mods: [], children: [{ node: b.node, m: b.m, color: b.color, hole: false }], ...node } }; };

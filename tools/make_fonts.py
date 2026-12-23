@@ -52,7 +52,7 @@ js = ["// More fonts for the Text tool (made by tools/make_fonts.py): subsets of
       "export const MORE_FONTS = " + json.dumps([{k: v for k, v in o.items() if k != "data"} for o in out]) + ";",
       "const DATA = {"]
 for o in out: js.append(f'  {o["key"]}: "{o["data"]}",')
-js += ["};", "for (const [k, b64] of Object.entries(DATA)) registerFont(k, b64);", ""]
+js += ["};", "for (const f of MORE_FONTS) registerFont(f.key, DATA[f.key], f.name, f.group);", ""]
 open(os.path.join(ROOT, "src", "fonts_more.js"), "w").write("\n".join(js))
 json.dump(credits, open(os.path.join(ROOT, "fontsub", "more", "credits.json"), "w"), indent=1)
 print(len(out), "fonts,", sum(c["bytes"] for c in credits), "bytes")

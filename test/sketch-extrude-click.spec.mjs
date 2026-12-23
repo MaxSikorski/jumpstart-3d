@@ -180,7 +180,7 @@ for (const mode of ["beginner", "advanced"]) {
   test(`${mode}: Esc after a drag cancels it and leaves the design as it was`, async () => {
     await open(DOCS.beside(mode));
     const depth = await undoDepth();
-    await dragFrom(await clientOf([30, 0, 0]), -100);
+    await dragFrom(await clientOf([30, 0, 0]), -160); // past 10 mm, where it snaps level with the box's top (the JumpStart original 3.0.8.66)
     await expect.poll(command).toBe("Extrude");
     expect(await distNow(), "it was a drag, not a click").not.toBe(mode === "beginner" ? 10 : 0);
     await page.keyboard.press("Escape");
@@ -334,7 +334,7 @@ for (const mode of ["beginner", "advanced"]) {
       await boot(p, info);
       await open(DOCS.beside(mode), p);
       // the lower part of a tablet's view is under panels: lift the picture
-      await p.evaluate(() => { const { vp, scene } = window.__app, c = scene.allBox().getCenter(vp.view.target.clone()), y = vp.project(c)[1]; vp.panBy(0, 0.25 * vp.h - y); });
+      await p.evaluate(() => { const { vp, scene } = window.__app, c = scene.allBox().getCenter(vp.view.target.clone()), y = vp.project(c)[1]; vp.panBy(0, 0.15 * vp.h - y); });
       await settle(p);
       const on = await clientOf([30, 0, 0], p);
       await p.touchscreen.tap(on.x, on.y);

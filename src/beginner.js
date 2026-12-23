@@ -1,6 +1,7 @@
 // Beginner mode: Tinkercad-style shapes, drag on the workplane, handles, groups.
 import * as THREE from "three";
 import { store, findBody, IDENTITY, primName, nextSeq } from "./store.js";
+import { clipAssets, pasteAssets } from "./meshstore.js"; // jumpstart-3d
 import { el, fmt, round, PALETTE, clone, parseLength, uid } from "./util.js";
 import { showLen, parseLen, getUnit, isInch } from "./units.js"; // jumpstart-3d: move step. getUnit. isInch: the Ruler's scale
 import { IS_MAC } from "./util.js"; // jumpstart-3d: move step. the status line says ⌥ on a Mac
@@ -18,7 +19,7 @@ import { faceBox, faceDrag } from "./facedrag.js"; // jumpstart-3d: face snap
 import { besideSpot } from "./placebeside.js"; // jumpstart-3d: grok move. place clicked shapes beside existing ones
 import { plateDims, getPlatePref } from "./printerpresets.js"; // jumpstart-3d: grok move. keep clicked shapes on the plate
 import {
-  M4, arr, makePrimBody, frameOnFace, deleteBodies, duplicateBodies, groupBodiesInDoc, ungroupBody, transformBodies, setBodyProps, PRIM_DEFAULTS, nextName,
+  M4, arr, makePrimBody, frameOnFace, deleteBodies, duplicateBodies, groupBodiesInDoc, ungroupBody, transformBodies, setBodyProps, PRIM_DEFAULTS, nextName, copyMakerSets,
 } from "./ops.js";
 import { MORE_SHAPES, MORE_HOLES, MORE, KIT_CATS, KITS, makeKitBody } from "./kits.js";
 import { thumbHtml, thumbReady, loadThumbs } from "./kitthumbsload.js"; // jumpstart-3d: the tile pictures (kitthumbs.js, ~195 KB gzipped) load the first time the library shows them, not at startup
@@ -213,18 +214,27 @@ export function initBeginner(app) {
     const x0 = e.clientX, y0 = e.clientY, s0 = track.scrollLeft;
     let mode = null, lastX = x0, lastT = performance.now(), vel = 0;
     const off = () => { t.removeEventListener("pointermove", mv); t.removeEventListener("pointerup", up); t.removeEventListener("pointercancel", up); };
+    // dragging the shape out: grab it from the strip and drop it on the workplane
+    const dragOut = (ev) => {
+      off();
+      if (mode === "slide") { track.classList.remove("sliding"); track.scrollLeft = s0; }
+      mode = "drag";
+      startPaletteDrag({ preventDefault() {}, currentTarget: t, pointerId: e.pointerId, clientX: ev ? ev.clientX : x0, clientY: ev ? ev.clientY : y0 }, kind, color, hole);
+    };
     const mv = (ev) => {
       const dx = ev.clientX - x0, dy = ev.clientY - y0;
       if (!mode) {
         if (Math.hypot(dx, dy) < 6) return;
-        mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? "slide" : "drag";
-        if (mode === "drag") {
-          off();
-          startPaletteDrag({ preventDefault() {}, currentTarget: t, pointerId: e.pointerId, clientX: x0, clientY: y0 }, kind, color, hole);
-          return;
-        }
+        // sideways slides the strip only when there's more of it to see; otherwise (and in any
+        // direction but sideways) the shape comes with the pointer
+        const scrolls = track.scrollWidth > track.clientWidth + 4;
+        mode = scrolls && Math.abs(dx) > Math.abs(dy) * 1.2 ? "slide" : "drag";
+        if (mode === "drag") { mode = null; dragOut(null); return; }
         track.classList.add("sliding");
       }
+      // sliding, then pulled off the strip (up onto the workplane): the shape comes along
+      const tr = track.getBoundingClientRect();
+      if (ev.clientY < tr.top - 12 || ev.clientY > tr.bottom + 12) { dragOut(ev); return; }
       track.scrollLeft = s0 - dx;
       const now = performance.now();
       vel = 0.7 * vel + 0.3 * ((ev.clientX - lastX) / Math.max(1, now - lastT));
@@ -281,10 +291,12 @@ export function initBeginner(app) {
       t.append(el("span", { class: "lbl" }, label), el("span", { class: "bb-caret", "aria-hidden": "true" }, "▾"));
       const menu = el("div", { class: "bb-menu", role: "menu", "aria-label": label, id: id + "-menu" });
       menu.hidden = true;
-      t.onclick = (e) => { e.stopPropagation(); const open = menu.hidden; closeMenus(); if (open) { menu.hidden = false; t.setAttribute("aria-expanded", "true"); const r = t.getBoundingClientRect(); menu.style.left = Math.max(4, Math.min(innerWidth - 300, r.left)) + "px"; menu.style.top = r.bottom + 4 + "px"; } };
+      t.onclick = (e) => { e.stopPropagation(); const open = menu.hidden; closeMenus(); if (open) { menu.hidden = false; t.setAttribute("aria-expanded", "true"); const r = t.getBoundingClientRect(); const w = menu.offsetWidth || 300; menu.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.left)) + "px"; menu.style.top = r.bottom + 4 + "px"; menu.style.maxHeight = Math.max(200, innerHeight - r.bottom - 12) + "px"; menu.style.overflowY = "auto"; } };
       wrap.append(t);
       document.body.append(menu);
       into = menu; build(); into = bar;
+      // a menu with headings (Makers) lies in two columns when there's room
+      if (menu.querySelector(".rm-head")) menu.classList.add("grouped");
       bar.append(wrap);
       return t;
     };
@@ -294,8 +306,12 @@ export function initBeginner(app) {
     btn("duplicate", "Duplicate", "Duplicate (Ctrl+D)", () => dup(), "bb-dup");
     btn("del", "Delete", "Delete (Del)", () => del(), "bb-del");
     bar.append(el("span", { class: "sep" }));
-    dd("sketch", "Draw", "bb-dd-draw", "Sketch, 3D Sketch, Extrude and Views to 3D", () => {
-      btn("sketch", "Sketch", "Draw a 2D sketch on the workplane or a flat face", () => app.advanced.createSketch(), "bb-sketch", true);
+    // Sketch: start drawing on the workplane at once (or on the flat face picked first)
+    btn("freehand", "Sketch", "Sketch: draw your own shape on the workplane (or on a flat face you clicked first) with lines, curves, freehand or ready-made shapes, then press Extrude (E) to make it 3D", () => app.advanced.createSketch({ plane: "XY", tool: "line" }), "bb-sketchnow", true);
+    dd("sketch", "Draw", "bb-dd-draw", "Sketch, freehand drawing, shapes, 3D Sketch, Extrude and Views to 3D", () => {
+      btn("freehand", "Freehand drawing", "Draw with your finger, pen or mouse: a rough box, circle or line becomes a clean one; anything else a smooth curve. Then Extrude (E)", () => app.advanced.createSketch({ plane: "XY", tool: "freehand" }), "bb-freehand", true);
+      btn("shapes", "Sketch shapes", "Over 200 ready-made outlines (hearts, stars, animals, planes, cars, holidays…) to place and extrude", () => app.advanced.createSketch({ plane: "XY", tool: "shape" }), "bb-shapes", true);
+      btn("sketch", "Sketch on…", "Draw a 2D sketch: pick the workplane, a flat face or a plane", () => app.advanced.createSketch(), "bb-sketch", true);
       btn("spline", "3D Sketch", "Draw lines in 3D on a shape, a virtual sphere or cube, or in the air", () => app.sketch3d.open(), "bb-sketch3d", true);
       btn("extrude", "Extrude", "Extrude a sketch into a shape (E)", () => app.quickExtrude(), "bb-extrude", true);
       btn("rect", "Box on face", "Draw a box right on a flat face: click a face, drag a rectangle, then set the height", () => app.advanced.faceBox(), "bb-facebox", true); // jumpstart-3d: box on face
@@ -316,13 +332,14 @@ export function initBeginner(app) {
       btn("drop", "Drop", "Drop to workplane (D)", () => drop(), "bb-drop", true);
       btn("pattern", "Pattern", "Make rows or circles of copies", () => app.advanced.pattern(), "bb-pattern", true);
     });
-    dd("fillet", "Shape it", "bb-dd-shape", "Fillet, Router, Shell, Texture, Face pattern, Hinge", () => {
+    dd("fillet", "Shape it", "bb-dd-shape", "Fillet, Router, Shell, Texture, Face pattern, Hinge, Paper honeycomb", () => {
       btn("fillet", "Fillet", "Round the edges of a shape: click edges or a face, or round all of its edges", () => app.advanced.fillet(), "bb-fillet", true);
       btn("router", "Router", "Freehand Router: draw on a shape with your finger, pen or mouse to carve a groove (ball, flat or V bit, any depth; SMART tidies your lines)", () => app.advanced.router(), "bb-router", true);
       btn("shell", "Shell", "Make a shape hollow inside with a wall you choose, or open it up like a cup or box", () => app.advanced.shell(), "bb-shell", true);
       btn("texture", "Texture", "Add a surface texture (T)", () => app.advanced.texture(), "bb-texture", true);
       btn("facePattern", "Face pattern", "Raise or cut a hexagon, diamond plate or screen mesh pattern on a face, flat or curved", () => app.advanced.facePattern(), "bb-facepat", true);
       btn("hinge", "Hinge", "Quick hinges: print-in-place, pin or living hinges, ready to put on your parts", () => app.advanced.hinge(), "bb-hinge", true);
+      btn("honeycomb", "Paper honeycomb", "Paper honeycomb: make a shape look like folded tissue-paper honeycomb (a honeycomb ball, a lantern), with the cell size, paper thickness and stretch you choose", () => app.advanced.honeycomb(), "bb-honeycomb", true);
       btn("facePattern", "Lattice", "Lattice: turn a shape into honeycomb, triangles, circles or screen mesh right through it, inside a solid frame (flat or curved faces)", () => app.advanced.lattice(), "bb-lattice", true);
       btn("fillOpen", "Fill openings", "Make the openings in a flat face solid: vents, slots, holes, logos", () => app.advanced.fillOpenings(), "bb-fillopen", true); // jumpstart-3d: fill openings
       btn("shell", "Expandable", "Expandable: make a shape into rings that slide, twist or spin out, like a fidget toy, printed in one piece", () => app.openExpandable && app.openExpandable(), "bb-expand", true);
@@ -334,20 +351,31 @@ export function initBeginner(app) {
     const mb = btn("select", "Multi-select", "Multi-select: tap shapes to add them to the selection (same as Shift+click)", () => { multi = !multi; mb.setAttribute("aria-pressed", multi); }, "bb-multi");
     mb.setAttribute("aria-pressed", multi);
     bar.append(el("span", { class: "sep" }));
+    btn("emboss", "Emboss Text", "Emboss Text: raise words on a shape, or cut them in, on a flat or curved face (pick the face, type the words, choose the font and size)", () => app.advanced.emboss(), "bb-emboss", true);
     btn("bender", "Bender", "Bender: fold a shape like sheet metal, curve it into an arc or a ring, or vacuum form a sheet over shapes (Autoform)", () => app.advanced.bender(), "bb-bender", true);
     const rb = btn("ruler", "Ruler", "Ruler: lay a ruler on the workplane; the selected shape shows how far it is from it and its sizes, and you can type new ones (click again to move the ruler)", () => rulerTool(), "bb-ruler", true);
     rb.setAttribute("aria-pressed", String(!!(ruler && ruler.on)));
     btn("measure", "Measure", "Measure sizes, distances and angles (I)", () => app.advanced.measure(), "bb-measure", true);
     // the 3D Print Sim right on the toolbar: see how it prints before printing it
     btn("printsim", "3D Print Sim", "3D Print Sim: simulate printing your design: supports, layers, strength, print time, and G-code for your printer", () => app.advanced.openPrintSim(), "bb-printsim", true);
-    dd("cosforge", "Makers", "bb-dd-makers", "Apps that make whole projects: flowers, miniature trees, costumes, dioramas, signs, bins, puzzles", () => {
-      btn("flower", "Flower Studio", "Flower Studio: build flowers, arrangements, wreaths and miniature trees for tabletop scenery, lifelike or robotic, whole or as snap-together kits (opens in its own window)", () => app.flowers && app.flowers.open(), "bb-flowers", true);
-      btn("cosforge", "CosForge", "Design a cosplay costume on a body built from your measurements, then cut it into printable pieces (opens in its own window)", () => app.cosforge.open(), "bb-cosforge", true);
-      btn("layerscape", "Layerscape", "Layerscape: turn a photo into a layered, slot-together diorama or a puzzle to laser cut or 3D print (opens in its own window)", () => app.layerscape.open(), "bb-layerscape", true);
-      btn("neon", "Neon Sign", "Neon Sign Builder: glowing words, shapes and traced pictures as 3D-printed shells for LED strips, with a backing they snap into (opens in its own window)", () => app.neon.open(), "bb-neon", true);
+    dd("cosforge", "Makers", "bb-dd-makers", "Apps that make whole projects, in groups: storage and cases, home and lights, toys and games, costumes, photos", () => {
+      into.append(el("div", { class: "rm-head", role: "presentation" }, "Storage & cases"));
       btn("box", "Box Maker", "Bin & Box Maker: open bins with compartments, cases with drawers, tilt-out bins or doors, carousels, round drawer stacks, swivel trays and honeycomb, stacked and interlocking", () => app.advanced.openBins(), "bb-bins", true);
-      btn("puzzle", "Puzzlefier", "Puzzlefier: turn the selected object into a 3D puzzle with locking pieces, then export it as 3MF or STL", () => app.advanced.puzzle(), "bb-puzzle", true);
+      btn("box", "Fitted Case", "Fitted Case Maker: a case with snug pockets shaped like the things that go in it, compartments, finger holes and a lid", () => app.advanced.fitCase(), "bb-fitcase", true);
       btn("box", "Shape Storage", "Storage from Shape: turn the selected shape into stacked bins that lock together, or a case with drawers", () => app.advanced.openStorage(), "bb-storage", true);
+      into.append(el("div", { class: "rm-head", role: "presentation" }, "Home & lights"));
+      btn("bulb", "Lamp Maker", "Lamp Maker: desk, table, night, floor, hanging, ceiling and clamp lamps made of parts that screw together, with shades and a Light it up view", () => app.advanced.lamp(), "bb-lamp", true);
+      btn("neon", "Neon Sign", "Neon Sign Builder: glowing words, shapes and traced pictures as 3D-printed shells for LED strips, with a backing they snap into (opens in its own window)", () => app.neon.open(), "bb-neon", true);
+      btn("flower", "Flower Studio", "Flower Studio: build flowers, arrangements, wreaths and miniature trees for tabletop scenery, lifelike or robotic, whole or as snap-together kits (opens in its own window)", () => app.flowers && app.flowers.open(), "bb-flowers", true);
+      into.append(el("div", { class: "rm-head", role: "presentation" }, "Toys & games"));
+      btn("gameboard", "Gameboard Maker", "Gameboard Maker: board games to print, with coloured tiles, words, levels, folding panels and pieces (pawns, chess, dice, a spinner, cards, pegs…)", () => app.advanced.gameboard(), "bb-gameboard", true);
+      btn("puzzle", "Puzzlefier", "Puzzlefier: turn the selected object into a 3D puzzle with locking pieces, then export it as 3MF or STL", () => app.advanced.puzzle(), "bb-puzzle", true);
+      btn("trophy", "Trophy Maker", "Trophy Maker: pick a topper (sports, school, science, music, stars and more), a base and a riser, write the words, add a light or a spinning topper, then add it to your design", () => app.advanced.trophy(), "bb-trophy", true);
+      btn("dowel", "Dowel Forge", "Dowel Connector Forge: print connectors for dowels, rods and pipes, and build whole frames (domes, cubbies, dollhouses, towers) with a cut list, then bring the design in to edit it (opens in its own window)", () => app.dowelForge && app.dowelForge.open(), "bb-dowel", true);
+      into.append(el("div", { class: "rm-head", role: "presentation" }, "Costumes"));
+      btn("cosforge", "CosForge", "Design a cosplay costume on a body built from your measurements, then cut it into printable pieces (opens in its own window)", () => app.cosforge.open(), "bb-cosforge", true);
+      into.append(el("div", { class: "rm-head", role: "presentation" }, "Photos")); // jumpstart-3d: Marble Run and Scan Studio stay behind More, below
+      btn("layerscape", "Layerscape", "Layerscape: turn a photo into a layered, slot-together diorama or a puzzle to laser cut or 3D print (opens in its own window)", () => app.layerscape.open(), "bb-layerscape", true);
     });
     // jumpstart-3d: keep Marble Run Maker behind More.
     dd("marble", "More", "bb-dd-more", "More maker tools", () => {
@@ -373,12 +401,13 @@ export function initBeginner(app) {
   }
 
   // ---------------------------------------------------------------- operations
-  function copy() { const s = app.selected(); if (s.length) { app.clipboard = clone(s); app.toast(`Copied ${s.length} shape${s.length > 1 ? "s" : ""}`); updateRibbon(); } }
+  function copy() { const s = app.selected(); if (s.length) { app.clipboard = clone(s); app.clipAssets = clipAssets(s, store.doc); /* jumpstart-3d */ app.toast(`Copied ${s.length} shape${s.length > 1 ? "s" : ""}`); updateRibbon(); } }
   function paste() {
     if (!app.clipboard) return;
     const g = Math.max(app.gridStep(), 1) * 5;
-    const ids = [];
+    const ids = [], pairs = [];
     store.update((doc) => {
+      pasteAssets(doc, app.clipAssets); // jumpstart-3d
       for (const b of app.clipboard) {
         const c = clone(b);
         c.id = "b" + Math.random().toString(36).slice(2, 10);
@@ -386,7 +415,9 @@ export function initBeginner(app) {
         c.m = arr(M4(c.m).premultiply(new THREE.Matrix4().makeTranslation(g, g, 0)));
         doc.bodies.push(c);
         ids.push(c.id);
+        pairs.push([b.id, c.id]);
       }
+      copyMakerSets(doc, pairs); // jumpstart-3d
     }, "Paste");
     app.clipboard = app.clipboard.map((b) => ({ ...b, m: arr(M4(b.m).premultiply(new THREE.Matrix4().makeTranslation(g, g, 0))) }));
     app.select(ids);
@@ -519,7 +550,7 @@ export function initBeginner(app) {
       app.toast(`Mirrored ${name}.` + (ids.length === 1 && looksSymmetric(ids[0], axis) ? " This shape looks the same both ways: try “Mirror a copy”." : ""));
       return;
     }
-    const newIds = [];
+    const newIds = [], pairs = [];
     store.update((doc) => {
       for (const id of ids) {
         const b = findBody(doc, id);
@@ -531,7 +562,9 @@ export function initBeginner(app) {
         cpy.m = arr(M4(b.m).premultiply(mat));
         doc.bodies.push(cpy);
         newIds.push(cpy.id);
+        pairs.push([id, cpy.id]);
       }
+      copyMakerSets(doc, pairs); // jumpstart-3d
     }, "Mirror copy");
     app.select(newIds);
     app.toast(`Made a mirrored copy (${name}).`);

@@ -8,6 +8,8 @@ import { el } from "./util.js";
 import { store } from "./store.js";
 import { ICON } from "./icons.js";
 import { VERSION } from "./version.js";
+import { lazyModule } from "./lazyload.js"; // jumpstart-3d
+const loadCode = lazyModule(() => import("./beamcode.js")); // jumpstart-3d
 
 // the project first: it's tiny, so it sends in seconds, and Class Quest 1.2 makes the STL / 3MF
 const FORMATS = [
@@ -53,7 +55,7 @@ export function initBeamSend(app) {
     let f = fmt || (() => { try { return localStorage.getItem(FMT_KEY); } catch (e) { return null; } })() || "json";
     if (!FORMATS.some((x) => x[0] === f)) f = "json";
     // the library defines <beam-send> (loaded only when needed)
-    try { await import("./beamcode.js"); } // jumpstart-3d: offline, or a newer release replaced the file while this page was open: say so instead of doing nothing
+    try { await loadCode(); } // jumpstart-3d: offline, or a newer release replaced the file while this page was open: say so instead of doing nothing
     catch (e) { app.toast("Could not open Send to Class Quest: " + ((e && e.message) || e), "err"); return; }
     close(); // jumpstart-3d: a second click while the code library loaded must not leave two windows
     const p = app.academy && app.academy.profile ? app.academy.profile() : null;

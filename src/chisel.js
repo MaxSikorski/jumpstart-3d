@@ -243,7 +243,7 @@ export function initChisel(app) {
             const b = findBody(doc, id);
             if (!b) continue;
             b.node.mods = b.node.mods || [];
-            b.node.mods.push({ id: uid("f"), seq, t: "bool", op: mode, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert()) });
+            b.node.mods.push({ id: uid("f"), seq, t: "bool", g: 90, op: mode, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert()) });
           }
         }
       }, label);

@@ -18,6 +18,7 @@ const BUILD_LABEL = VERSION + " · community build " + BUILD;
 import { initBricks } from "./bricks.js";
 // jumpstart-3d: Marble Run Maker (marble.js) and Scan Studio (scanstudio.js) are dynamic imports below, so they load on first open, not at startup
 import { initAcademy } from "./academyprofile.js"; // jumpstart-3d: the Academy's data loads at startup; its window (academy.js with qr.js) on first open
+import { initDowelForge } from "./dowelforge.js"; // jumpstart-3d: only the opener; its page (dowelforge.html) loads on first open
 import { initBeamSend } from "./beamsend.js";
 import { initVoxel } from "./voxel.js";
 import { initArch } from "./arch.js";
@@ -25,11 +26,14 @@ import { initCam } from "./cam.js";
 import { initTutorials } from "./tutorials.js";
 import * as THREE from "three";
 import { Viewport, ViewCube } from "./viewport.js";
-import { KernelClient } from "./kernelClient.js";
+import { lazyModule } from "./lazyload.js"; // jumpstart-3d
+import { KernelClient, planEngines } from "./kernelClient.js";
 // jumpstart-3d: the extra fonts (fonts_more.js) load on first use: morefonts.js, not an import here
 import { initMoreFonts } from "./morefonts.js";
 import { helperAsset, helperFailText } from "./helperpages.js";
-import { extraFonts, FONT_GROUPS, FONT_NAMES } from "./fonts.js";
+import { extraFonts, FONT_GROUPS, FONT_NAMES, registerFont, dropFont, fontHooks } from "./fonts.js";
+import { readFontFile } from "./textgeo.js";
+import { checkUserFont, cleanFontAssets, fontAssetKey, toBase64, FONT_LIMITS } from "./fontguard.js"; // jumpstart-3d: fonts from files and opened designs are outside data
 import { SceneSync } from "./scene.js";
 import { Sketcher } from "./sketcher.js";
 import { store, findBody } from "./store.js";
@@ -174,18 +178,22 @@ function boot() {
     onReady: () => { load.ready(); app.status(); }, // jumpstart-3d: load. no hold: the splash is already gone
     onResults: () => {
       app.scene.refresh(); app.stepProgress.reconcile(); app.status(); app.onBuilt && app.onBuilt();
+      app.command && app.command.onBuilt && app.command.onBuilt(); // jumpstart-3d: a tool that waits for a body
       app.advanced && app.advanced.showBuildErrors();
+      app.advanced && app.advanced.afterBuild && app.advanced.afterBuild();
       // frame the design once its first meshes arrive
       if (app.needFit && !app.scene.busy()) { app.needFit = false; const b = app.scene.allBox(); if (!b.isEmpty()) app.vp.fit(b); }
     },
     onFail: (msg) => { app.stepProgress.clear(); load.fail(msg); }, // jumpstart-3d: load
   }));
   kernel.onBusy = () => app.status();
+  setTimeout(() => app.setEngines(null, true), 0);
   kernel.onSlowFallback = () => app.toast("This device ran short of memory for a second geometry engine, so slow bodies now build one after another in the main engine. Other changes wait until they finish.");
   for (const [k, b] of extraFonts()) kernel.addAsset("font:" + k, "font", b);
   app.moreFonts = initMoreFonts(app, { helperAsset, helperFailText }); // jumpstart-3d: extra fonts on first use
   kernel.start();
   const scene = (app.scene = new SceneSync(vp, kernel));
+  scene.isPreview = () => !!store.preview;
   scene.onNotes = (b, notes) => { notes = notes.filter((n) => !n.startsWith("ℹ")); if (notes.length) app.toast(`${b.name}: ${notes.join(" ")}`, "err"); };
   vp.zoomTargets = () => scene.meshes();
   app.sketcher = new Sketcher(app);
@@ -223,30 +231,33 @@ app.colorLitho = initColorLitho(app);
 { const sv = document.getElementById("sp-ver"); if (sv) sv.textContent = "Version " + BUILD_LABEL; }
 app.bricks = initBricks(app);
 // jumpstart-3d: load the studio on its first open, sharing one import across clicks.
+// lazyload.js: a load that failed (offline) works again on the next click, without a reload
+const loadMarble = lazyModule(() => import("./marble.js")), loadScan = lazyModule(() => import("./scanstudio.js"));
 let marbleLoading;
 app.openMarble = async () => {
   try {
-    marbleLoading ??= import("./marble.js").then(({ initMarble }) => (app.marble = initMarble(app)));
+    marbleLoading ??= loadMarble().then(({ initMarble }) => (app.marble = initMarble(app)));
     (await marbleLoading).open();
   } catch (error) {
     marbleLoading = undefined;
-    app.toast("Could not open Marble Run Maker: " + error.message, "err");
+    app.toast("Could not open Marble Run Maker: " + error.message + ".", "err");
   }
 };
 // jumpstart-3d: Scan Studio (the JumpStart original 3.0.8.6, ~67 KB gzipped) loads on its first open, the same way. app.scanStudio stays
 // an object with open() so the original's call sites work; load() hands tests the studio itself (null until then: app.scanStudio.studio).
 let scanLoading, scanStudio = null;
 app.scanStudio = {
-  load: () => (scanLoading ??= import("./scanstudio.js").then(({ initScanStudio }) => (scanStudio = initScanStudio(app)))),
+  load: () => (scanLoading ??= loadScan().then(({ initScanStudio }) => (scanStudio = initScanStudio(app)))),
   async open() {
     try { (await app.scanStudio.load()).open(); }
-    catch (error) { scanLoading = undefined; app.toast("Could not open Scan Studio: " + error.message, "err"); }
+    catch (error) { scanLoading = undefined; app.toast("Could not open Scan Studio: " + error.message + ".", "err"); }
   },
   close: () => scanStudio && scanStudio.close(),
   get isOpen() { return !!scanStudio && scanStudio.isOpen; },
   get studio() { return scanStudio; },
 };
-app.academy = initAcademy(app, { docName: () => store.doc.name }); // jumpstart-3d: open(), home() and report() load the window the first time (one shared import, a toast on failure)
+app.dowelForge = initDowelForge(app);
+app.academy = initAcademy(app, { docName: () => store.doc.name, loadUI: lazyModule(() => import("./academy.js")) }); // jumpstart-3d: open(), home() and report() load the window the first time (one shared import, a toast on failure)
 app.beamSend = initBeamSend(app);
 app.voxel = initVoxel(app);
   // Save makes a new version (v1, v2...); the number shows next to the name
@@ -276,6 +287,7 @@ app.voxel = initVoxel(app);
     const doc = store.view;
     // jumpstart-3d: explain pictures discarded by the shared load guard.
     if (kind === "load" && store.droppedUnsafeMedia) app.toast("Left out a picture that could not be used safely.");
+    syncDocFonts(doc);
     // keep the selection valid
     app.sel = app.sel.filter((id) => findBody(doc, id));
     if (app.sketcher.active && !doc.sketches.some((s) => s.id === app.sketcher.active)) app.exitSketch();
@@ -336,7 +348,7 @@ app.voxel = initVoxel(app);
   new ResizeObserver(() => document.documentElement.style.setProperty("--topbar-h", document.querySelector(".topbar").offsetHeight + "px")).observe(document.querySelector(".topbar"));
   onUnit(() => {
     fillSnapSizes();
-    $("unit-toggle").textContent = unitName();
+    showUnitName();
     app.sketcher.unitChanged && app.sketcher.unitChanged();
     if (app.command && app.command.render) app.command.render();
     if (app.mode === "beginner" && app.beginner) app.beginner.refresh("units");
@@ -347,11 +359,13 @@ app.voxel = initVoxel(app);
     app.toast(getUnit() === "in" ? "Units: inches. The design itself doesn't change." : "Units: millimetres. The design itself doesn't change.");
   });
   $("snap-toggle").onclick = () => app.setSnap(!app.snapOn);
+  $("grid-toggle").onclick = () => app.setGridShown(!!app.gridOff);
+  $("pen-toggle").onclick = () => app.setPenMode(!app.penOn);
   $("snap-toggle").title = "Grid snapping on or off (Shift+S). Snap to ▴ chooses grid and / or objects.";
   $("snap-obj").onclick = () => app.setObjectSnap(!app.objectSnap);
   // the Snap to menu: grid and / or objects & bodies
   const smenu = $("snap-menu"), smore = $("snap-more");
-  const syncSnapMenu = () => { $("snap-grid-chk").checked = app.snapOn; $("snap-obj-chk").checked = app.objectSnap; $("snap-face-chk").checked = app.faceSnap; /* jumpstart-3d: face snap */ };
+  const syncSnapMenu = () => { $("snap-grid-chk").checked = app.snapOn; $("snap-obj-chk").checked = app.objectSnap; $("snap-face-chk").checked = app.faceSnap; /* jumpstart-3d: face snap */ $("grid-show-chk").checked = !app.gridOff; $("pen-chk").checked = app.penOn || app.tabletOn; /* jumpstart-3d: a phone's Grid and Pen */ };
   smore.onclick = (e) => {
     e.stopPropagation(); smenu.hidden = !smenu.hidden; smore.setAttribute("aria-expanded", !smenu.hidden); syncSnapMenu();
     // it opens upward from the button (the status bar would clip it)
@@ -361,13 +375,15 @@ app.voxel = initVoxel(app);
   $("snap-grid-chk").onchange = (e) => app.setSnap(e.target.checked);
   $("snap-obj-chk").onchange = (e) => app.setObjectSnap(e.target.checked);
   $("snap-face-chk").onchange = (e) => app.setFaceSnap(e.target.checked); // jumpstart-3d: face snap
+  $("grid-show-chk").onchange = (e) => app.setGridShown(e.target.checked); // jumpstart-3d: a phone's Grid and Pen
+  $("pen-chk").onchange = (e) => { app.setPenMode(e.target.checked); syncSnapMenu(); };
   window.addEventListener("pointerdown", (e) => { if (!smenu.hidden && !smenu.contains(e.target) && !smore.contains(e.target)) { smenu.hidden = true; smore.setAttribute("aria-expanded", "false"); } });
   app.syncSnapMenu = syncSnapMenu;
   // the sketch palette's snap checkbox drives the same setting
   Object.defineProperty(app.sketcher, "snapOn", { get: () => app.snapOn, set: (v) => app.setSnap(v) });
   // theme menu
   const tmenu = $("menu-theme");
-  $("btn-theme").onclick = () => { tmenu.hidden = !tmenu.hidden; if (!tmenu.hidden) app.syncMeshDetailUI(); }; // jumpstart-3d: mesh detail
+  $("btn-theme").onclick = () => { tmenu.hidden = !tmenu.hidden; if (!tmenu.hidden) { app.syncMeshDetailUI(); app.setEngines(null, true); } }; // jumpstart-3d: mesh detail; Building speed's note follows the battery
   // Help: tool previews (a short animation after resting on a tool for three seconds)
   app.toolPreview = initToolPreview(app);
   // the Project Notebook: beside the design in every mode
@@ -381,7 +397,7 @@ app.voxel = initVoxel(app);
   const syncTp = () => tpBtn && tpBtn.setAttribute("aria-checked", app.toolPreview.on ? "true" : "false");
   syncTp();
   if (tpBtn) tpBtn.addEventListener("click", (e) => { e.stopPropagation(); app.toolPreview.set(!app.toolPreview.on); syncTp(); app.toast(app.toolPreview.on ? "Tool previews on: rest the pointer on a tool for three seconds to see what it does." : "Tool previews off."); });
-  tmenu.addEventListener("click", (e) => { const b = e.target.closest("button"); const t = b?.dataset.theme, pf = b?.dataset.perf, md = b?.dataset.detail, ly = b?.dataset.layout, dv = b?.dataset.device; if (t) { app.setTheme(t); tmenu.hidden = true; } else if (md) { app.setMeshDetail(md); tmenu.hidden = true; } else if (pf) { app.setPerf(pf); tmenu.hidden = true; } else if (ly) { app.setLayout(ly); tmenu.hidden = true; } else if (dv) { app.setTabletMode(!app.tabletOn); tmenu.hidden = true; } }); // jumpstart-3d: mesh detail (md)
+  tmenu.addEventListener("click", (e) => { const b = e.target.closest("button"); const t = b?.dataset.theme, pf = b?.dataset.perf, md = b?.dataset.detail, en = b?.dataset.engines, ly = b?.dataset.layout, dv = b?.dataset.device; if (t) { app.setTheme(t); tmenu.hidden = true; } else if (md) { app.setMeshDetail(md); tmenu.hidden = true; } else if (pf) { app.setPerf(pf); tmenu.hidden = true; } else if (en) { app.setEngines(en); tmenu.hidden = true; } else if (ly) { app.setLayout(ly); tmenu.hidden = true; } else if (dv) { app.setTabletMode(!app.tabletOn); tmenu.hidden = true; } }); // jumpstart-3d: mesh detail (md)
   window.addEventListener("pointerdown", (e) => { if (!tmenu.hidden && !tmenu.contains(e.target) && !e.target.closest("#btn-theme")) tmenu.hidden = true; });
   // sketch line width and colour (the menu stays open so choices can be compared)
   const hex = (n) => "#" + n.toString(16).padStart(6, "0");
@@ -434,6 +450,16 @@ app.voxel = initVoxel(app);
   app.simple = initSimpleMode(app); // jumpstart-3d: Simple | Original switch (after the prefs, before the design opens)
   vp.onContext = (e) => app.contextMenu && app.contextMenu(e);
   // Tablet & Pencil mode: a two-finger tap undoes, a three-finger tap redoes
+  // a pen used with Pen & Touch mode off: offer it once
+  let penOffered = false;
+  vp.onPenSeen = () => {
+    if (penOffered || app.penOn || app.tabletOn) return;
+    penOffered = true;
+    let asked = null; try { asked = localStorage.getItem("js3d-pen-asked"); } catch (e) {}
+    if (asked) return;
+    try { localStorage.setItem("js3d-pen-asked", "1"); } catch (e) {}
+    app.toast(el("span", {}, "Using a pen? Pen & Touch mode lets the pen draw while your fingers move the view. ", el("button", { class: "btn small", id: "pen-offer", onclick: (ev) => { app.setPenMode(true); const t = ev.currentTarget.closest(".toast"); if (t) t.remove(); } }, "Turn it on")));
+  };
   vp.onFingerTap = (n) => { if (n === 2) app.undo(); else if (n >= 3) app.redo(); };
 
   document.addEventListener("keydown", onKey);
@@ -579,6 +605,8 @@ app.exitSketch = function (keepSlice = false) {
 // ------------------------------------------------------------------ preferences (this browser)
 // the snap sizes on offer follow the units (values stay in mm)
 const snapPick = { mm: "1", in: String(25.4 / 16) };
+// jumpstart-3d: "mm · millimetres"; a phone shows the short part only (.unit-long in index.html)
+function showUnitName() { const [short, long] = unitName().split(" · "); $("unit-toggle").replaceChildren(el("span", {}, short, el("span", { class: "unit-long" }, " · " + long))); }
 function fillSnapSizes() {
   const sel = $("snap"), u = getUnit();
   sel.innerHTML = "";
@@ -596,14 +624,14 @@ function gridFromSnap() {
 }
 function readPrefs() { try { return JSON.parse(localStorage.getItem("workplane.ui.v1") || "{}"); } catch (e) { return {}; } }
 function savePrefs() {
-  try { localStorage.setItem("workplane.ui.v1", JSON.stringify({ skw: sketchStyle.width, skc: sketchStyle.color, theme: app.themePref, layout: app.layoutPref, tablet: !!app.tabletOn, tabletPrevLayout: app.tabletPrevLayout || null, snap: app.snapOn, obj: app.objectSnap, faces: app.faceSnap, grid: snapPick.mm, gridIn: snapPick.in, lightOn: app.vp.realistic, appear: app.scene.state.appearance !== false })); } catch (e) {}
+  try { localStorage.setItem("workplane.ui.v1", JSON.stringify({ skw: sketchStyle.width, skc: sketchStyle.color, theme: app.themePref, layout: app.layoutPref, tablet: !!app.tabletOn, pen: !!app.penOn, gridOff: !!app.gridOff, tabletPrevLayout: app.tabletPrevLayout || null, snap: app.snapOn, obj: app.objectSnap, faces: app.faceSnap, grid: snapPick.mm, gridIn: snapPick.in, lightOn: app.vp.realistic, appear: app.scene.state.appearance !== false })); } catch (e) {}
 }
 function loadPrefs() {
   const p = readPrefs();
   if (p.grid) snapPick.mm = p.grid;
   if (p.gridIn) snapPick.in = p.gridIn;
   fillSnapSizes();
-  $("unit-toggle").textContent = unitName();
+  showUnitName();
   app.objectSnap = p.obj !== false;
   app.faceSnap = p.faces !== false; // jumpstart-3d: face snap
   $("snap-obj").setAttribute("aria-pressed", app.objectSnap);
@@ -613,6 +641,8 @@ function loadPrefs() {
   app.setLayout(p.layout || "default", true);
   app.tabletPrevLayout = p.tabletPrevLayout || null;
   app.setTabletMode(!!p.tablet, true);
+  app.setPenMode(!!p.pen, true);
+  app.setGridShown(!p.gridOff, true);
   // an iPad (or other tablet) that hasn't chosen yet: suggest Tablet & Pencil mode once
   if (p.tablet === undefined && isTablet()) setTimeout(() => app.toast("On an iPad or tablet? Turn on Tablet & Pencil mode in the Customize menu: fingers move the view, the Apple Pencil draws and picks precisely."), 4000); // jumpstart-3d: Customize replaces the theme icon
   // realistic lighting starts off (faster); it stays on only for someone who turned it on themselves
@@ -672,6 +702,17 @@ function detectPerf() {
 // from the sharpest to the lightest (Auto steps along this when things get slow)
 const PERF_ORDER = ["ultra", "high", "normal"];
 app.perfLevel = "ultra";
+// Building speed: how many geometry engines (processor cores) build at once
+app.planEngines = planEngines;
+app.setEngines = function (speed, quiet) {
+  const k = app.kernel;
+  if (!k) return;
+  if (speed) k.setSpeed(speed);
+  document.querySelectorAll("#menu-theme button[data-engines]").forEach((b) => b.setAttribute("aria-checked", b.dataset.engines === k.speed));
+  const note = document.getElementById("engines-auto-note");
+  if (note) { const n = k.oneEngine ? 1 : planEngines({ ...k.dev, battery: k.battery, speed: "auto", learned: k.learned }); note.textContent = n > 1 ? "up to " + n + " here" : "one engine here"; } // jumpstart-3d: plain words for one
+  if (speed && !quiet) app.toast(speed === "save" ? "Building speed: one engine (least memory)." : "Building speed: " + (k.enginesWanted() > 1 ? "up to " + k.enginesWanted() + " engines" : "one engine") + " on this computer" + (speed === "auto" && k.battery ? " (fewer while it's on battery)" : "") + ".");
+};
 app.setPerf = function (pref, quiet) {
   if (!["auto", "normal", "high", "ultra"].includes(pref)) pref = "auto";
   app.perfPref = pref;
@@ -746,6 +787,71 @@ function isTablet() {
   const ua = navigator.userAgent || "";
   return /iPad|Android(?!.*Mobile)|Tablet/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 }
+// the Grid button by the units: hide or show the grid (the workplane's and a sketch's own);
+// snapping goes on working with it hidden
+app.gridOff = false;
+app.setGridShown = function (on, quiet) {
+  app.gridOff = !on;
+  if (app.vp) { app.vp.gridOff = app.gridOff; app.vp.request(); }
+  const b = document.getElementById("grid-toggle");
+  if (b) b.setAttribute("aria-pressed", String(!app.gridOff));
+  if (!quiet) { savePrefs(); app.toast(app.gridOff ? "Grid hidden. Snapping still works; the Grid button shows it again." : "Grid shown."); }
+};
+// Pen & Touch mode (the Pen button by the units), for touch-screen computers and styluses, like
+// Shapr3D: the pen draws, picks and drags handles like a mouse (and hovers where the screen can
+// tell), fingers move the view (one orbits, two pan and pinch-zoom) and tap to pick; a hand
+// resting on the screen while the pen is down is ignored; two-finger tap undo, three-finger redo,
+// long press for the menu. Tablet & Pencil mode (iPad) includes it.
+app.penOn = false;
+app.setPenMode = function (on, quiet) {
+  app.penOn = !!on;
+  if (app.vp) app.vp.penMode = app.penOn || app.tabletOn;
+  if (app.penOn) document.documentElement.dataset.pen = "on"; else delete document.documentElement.dataset.pen;
+  const b = document.getElementById("pen-toggle");
+  if (b) b.setAttribute("aria-pressed", String(app.penOn || app.tabletOn));
+  if (!quiet) {
+    savePrefs();
+    app.toast(app.penOn ? "Pen & Touch mode: draw and pick with the pen; one finger orbits, two fingers pan and zoom, a finger tap picks. Two-finger tap: undo, three-finger tap: redo, long press: menu." : "Pen & Touch mode off: a finger draws and picks again, a drag on empty space orbits.");
+  }
+};
+// Fonts you load yourself (any font picker: "+ Load your own font…"). The file goes into the
+// design (doc.assets["font:user-…"]), so the design keeps working on another computer and for
+// anyone you share it with; the geometry engine gets it like any imported file.
+// jumpstart-3d: a font inside a design is outside data. fontguard.js checks each one before the page or the engine gets it, and a bad
+// one is left out (its text shows in Rounded sans). The pickers offer the fonts this design carries, not those of one opened before.
+const docFonts = new Map(); // key -> the data registered on this page
+function syncDocFonts(doc) {
+  const { assets, dropped, changed } = cleanFontAssets(doc.assets, readFontFile);
+  if (changed) doc.assets = assets;
+  if (dropped.length) app.toast(`Left out ${dropped.length === 1 ? "a font" : dropped.length + " fonts"} that could not be used safely (${dropped.slice(0, 3).join(", ")}${dropped.length > 3 ? "…" : ""}). Text in ${dropped.length === 1 ? "it" : "them"} shows in Rounded sans.`, "err");
+  const here = new Map();
+  for (const [id, a] of Object.entries(assets || {})) { const key = a && a.kind === "font" && fontAssetKey(id); if (key) here.set(key, a); }
+  for (const [key, data] of docFonts) if (here.get(key)?.data !== data) { dropFont(key); docFonts.delete(key); }
+  for (const [key, a] of here) if (!docFonts.has(key)) { registerFont(key, a.data, a.name || "My font", "Your fonts"); docFonts.set(key, a.data); }
+}
+fontHooks.load = () => new Promise((resolve) => {
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = ".ttf,.otf,.woff,font/ttf,font/otf,font/woff";
+  inp.oncancel = () => resolve(null);
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return resolve(null);
+    try {
+      if (f.size > FONT_LIMITS.BYTES) throw new Error("That font file is very big (over 8 MB). Pick a smaller one (a single style, not a whole family).");
+      const r = checkUserFont(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.\w+$/, ""), readFontFile);
+      if (!r.ok) throw new Error(r.error);
+      const id = "font:" + r.key;
+      if (!(store.doc.assets || {})[id]) {
+        const font = { kind: "font", name: r.name, data: toBase64(r.bytes) };
+        if (cleanFontAssets({ ...store.doc.assets, [id]: font }, readFontFile).dropped.length) throw new Error(`This design already carries as many fonts as it can (${FONT_LIMITS.COUNT}, or ${FONT_LIMITS.TOTAL / 1e6} MB together).`);
+        store.update((d) => { d.assets = d.assets || {}; d.assets[id] = font; }, "Load font"); // syncDocFonts registers it
+      }
+      app.toast(`"${r.name}" is loaded and saved in this design. Find it under Your fonts in any font list.`);
+      resolve(r.key);
+    } catch (e) { app.toast(e.message || String(e), "err"); resolve(null); }
+  };
+  inp.click();
+});
 app.tabletOn = false;
 app.setTabletMode = function (on, quiet) {
   on = !!on;
@@ -753,7 +859,8 @@ app.setTabletMode = function (on, quiet) {
   app.tabletOn = on;
   if (on) document.documentElement.dataset.device = "tablet";
   else delete document.documentElement.dataset.device;
-  if (app.vp) { app.vp.penMode = on; if (!on) { app.vp.shiftDown = false; } }
+  if (app.vp) { app.vp.penMode = on || !!app.penOn; if (!on) { app.vp.shiftDown = false; } }
+  { const pb = document.getElementById("pen-toggle"); if (pb) pb.setAttribute("aria-pressed", String(on || !!app.penOn)); }
   // the Tablet layout goes with it; turning the mode off brings back the layout from before
   if (on && !was && app.layoutPref !== "tablet") { app.tabletPrevLayout = app.layoutPref; app.setLayout("tablet", true); }
   if (!on && was && app.layoutPref === "tablet" && app.tabletPrevLayout && app.tabletPrevLayout !== "tablet") { app.setLayout(app.tabletPrevLayout, true); app.tabletPrevLayout = null; }
@@ -943,6 +1050,145 @@ app.showAbout = function () {
         el("a", { class: "btn", id: "ab-support", href: "https://buy.stripe.com/28E4gydyeetR0S9aNb0gw08", target: "_blank", rel: "noopener" }, "Support"),
         el("a", { class: "btn", id: "ab-site", href: SITE_URL, target: "_blank", rel: "noopener" }, "The JumpStart original's site")),
       el("p", { class: "ab-upmsg", id: "ab-upmsg", role: "status", hidden: true }),
+      sec("New in version 3.0.8.90", [
+        ["Gameboard Maker (Makers, under Toys & games):", "board games to print. Start from a template in the style of a well-known kind of game, all our own layouts: four in a row (a frame that stands up, with discs and a release bar), a property loop (corner squares, colour bands, card spaces), a life path (a winding track over hills, with a spinner and peg cars), chess and checkers, a ship hunt (two grids with peg holes that fold up), a race home (start circles and home lanes), a face-flip board (frames that rock up and down), a haunted house escape (two floors, stairs, walls and trap squares), a chain-reaction trap (a track and a stage for ramps, stairs and a drop cage), a hex island, or a blank grid."],
+        ["Paint & edit tiles:", "click tiles right on the board to paint them (16 colours), write on them, raise or lower them a level (hills, stairs, upper floors) or give them a peg hole. Words are raised in their own colour or engraved. A title, letters and numbers round grids, a raised frame and rounded corners."],
+        ["Folds for storage:", "cut the board in two or four panels that fold up, with pockets for magnets and pins along the folds to hold it flat while you play (the pins come with it)."],
+        ["Pieces:", "pawns in each player's colour, a whole chess set, checkers, discs, pegs and peg cars, dice and a dice tray, a spinner with coloured numbered sections, card holders and card trays, houses and big buildings, coins, ships with peg holes, ramps, stairs, a drop cage, marbles and flip frames. Pieces of one kind and colour come as one part (Modify → Separate makes them single pieces). A print offset makes holes a little bigger and pegs a little smaller."],
+        ["Print, export, keep editing:", "show it on the table or laid out to print; Add & export 3MF in colour (each tile colour is its own part) or plain STL; Sketch on the board opens a sketch on its top to draw, add shapes or trace a picture. Every part is an ordinary object afterwards, and double-clicking one opens the Gameboard Maker again with your painting kept."],
+        ["Newer geometry engine:", "the modeling engine is the newer OpenCascade build (replicad-opencascadejs 1.2.1), which uses more of the processor's vector instructions (SIMD): a few percent quicker at building, with the same results."],
+      ]),
+      sec("New in version 3.0.8.89", [
+        ["Faster on computers with more cores:", "the app now builds separate parts at the same time in several geometry engines, up to four on a computer with the processor cores and memory for it. A lamp, a fitted case or a big project opening builds several times faster on a multi-core laptop or desktop. The results are exactly the same."],
+        ["Safe on Chromebooks and tablets:", "the number of engines comes from the memory as well as the cores (iPhones, iPads and computers with 4 GB of memory or less keep to one), fewer run on battery, idle ones close, and if an engine ever runs short of memory its work moves to the others and the app remembers to use fewer on that computer. The engine is compiled once and shared, so extra engines start quicker and use less memory."],
+        ["Building speed:", "in the Customize menu: Auto (the default), Save memory (one engine) or Maximum (every core the memory allows). While a big job builds, the status bar shows how many engines are working."],
+        ["Makers menu in groups:", "the maker apps are sorted under bold, highlighted headings, side by side: Storage & cases, Parts & mechanisms, Home & lights, Toys & games, Costumes, and Photos & voxels. Beginner's Makers menu is grouped the same way, in two columns, and now has Fitted Case and Lamp Maker too. Marble Run Maker and Scan Studio stay under More."],
+        ["Stronger graphics chip:", "on laptops with two graphics chips the app asks for the more powerful one."],
+        ["Touch sketching:", "a shape drawn with a finger (rectangle, circle, arc, polygon, line, spline, shape or freehand) puts its tool away when it's finished, while the sketch stays open, so your next touch turns the view. Tap the tool again, or press its key (R for Rectangle, C for Circle, L for Line…), to draw another. The mouse and the Apple Pencil keep the tool as before."],
+      ]),
+      sec("New in version 3.0.8.88", [
+        ["Lamp Maker (Makers menu):", "make your own lamps and lights out of printable parts that screw together. Seven styles to start from: desk lamp, large table lamp, small or night light, floor (standing) lamp, hanging pendant, ceiling flush mount and clamp lamp. Change anything: the base (round, square, hexagon or dome; hollow for wiring, a switch or a weight; a bottom plate held on with self-tapping screws, heat-set inserts or wood screws; felt-pad recesses; a cable groove or side hole pointing any way; a rocker or round switch hole; engraved or raised words), the stem (any height, in as many pieces as you like, round, hexagon or square), an arm with two elbows to point the light (with set-screw holes to lock them), a clamp with a knurled screw for a table edge, or a ceiling canopy with a cable grip and drop."],
+        ["Sockets and shades:", "socket holders for E26 and E27 standard bulbs, E12 and E14 small bulbs (with a threaded hole for the lamp pipe, 1/8 IPS or M10×1, or a plain hole for its nut), GU10 spots, LED pucks and an LED strip column. Shades screw onto the holder (a cap with vent holes) or sit round the bulb on spokes: drum, cone, bell, dome, globe or lantern, with dots, stars, hearts or slots cut through."],
+        ["Threads that print:", "every joint is a modeled screw thread (or a push fit), and one print offset moves every thread and fit a little into the part so they screw together straight off the printer."],
+        ["Light it up:", "see the lamp switched on in a room, on a desk, on the floor, clamped to a table or hung from the ceiling, in 3D: the light casts real shadows (patterns in the shade show on the walls), the shade glows; dim it, change the colour and the time of day, and save a picture."],
+        ["Print and export:", "show the parts put together or laid out to print; Add & export 3MF (each part in its colour) or STL. The parts are ordinary objects in your design: fillet, chamfer, emboss, decorate or sketch on them, and what you add stays when you change the lamp again."],
+        ["Sketch in Beginner mode:", "a Sketch button starts drawing on the ground straight away, and the Draw menu has Freehand drawing, Sketch shapes and Sketch on… (pick a face)."],
+      ]),
+      sec("New in version 3.0.8.87", [
+        ["227 sketch shapes in 15 kinds:", "Sketch > Shapes now has 227 ready-made outlines, picked by kind from a list or found by name: Fun, Holidays (tree, gift, snowman, candy cane, pumpkin face, bat, bunny, shamrock, cake, firework…), Animals (bird, butterfly, turtle, whale, owl, frog, dinosaur…), Nature, Weather (rainbow, rain and storm clouds, thermometer, tornado…), Food (pizza slice, cupcake, burger, ice cream, donut…), Sports (soccer ball, trophy, medal, racket…), Music (guitar, drum, headphones, microphone…), Aerospace (airplane, jet, space shuttle, satellite, flying saucer, ringed planet, hot-air balloon, helicopter…), Automotive (car, truck, bus, race car, wheel, traffic cone, bicycle, tractor…), Computer (screen, laptop, mouse, keyboard, game controller, chip, wireless…), Tools (wrench, hammer, saw, pliers, scissors, magnet, light bulb, nut…), Buildings (castle, skyscraper, barn, tent, lighthouse, bridge, igloo…), Signs (warning, no entry, information, yield, parking, recycle…) and Geometry. All are original drawings made of ordinary lines and curves."]
+      ]),
+      sec("New in version 3.0.8.86", [
+        ["Sketch shapes:", "a new Shapes button in the sketch toolbar (next to Polygon) opens 68 ready-made outlines in the sketch palette, in five kinds (Fun, Nature, Arrows & signs, Geometry, Things) or found by name: hearts, stars, sparkles, lightning bolts, a moon, cloud, raindrop, flame, ghost, crown, rocket, leaves and flowers, a sun, snowflake, pine tree, apple, fish, paw print, cat face, dog bone, arrows, check marks, a map pin, speech bubble, shield, house, gear, puzzle piece, bell, music note, umbrella, padlock, key and many more. Pick one, click its middle in the sketch, then click again (or type a size) for how big; set a turn or mirror it. Shapes are made of ordinary lines and curves, so they extrude, cut and can be edited like anything you draw."]
+      ]),
+      sec("New in version 3.0.8.85", [
+        ["No more leftover slivers, part two:", "two or more cuts in a row (a heart cut from the front, then from the back) are made together, which is quicker, but that way skipped the clean-up, so thin slivers could still be left along curved cut walls. They're cleaned away there too now, and existing designs are cleaned when they open."]
+      ]),
+      sec("New in version 3.0.8.84", [
+        ["Clean sketches on faces:", "starting a sketch on a face of a body with a curved cut in it (a traced heart, a round tunnel) could fill the face with a row of stray lines and dots. Those were edges deep inside the body, between the curve's smoothly joined pieces, wrongly brought up onto the face. Now a sketch gets only the edges that really lie on the face."]
+      ]),
+      sec("New in version 3.0.8.83", [
+        ["Cuts that go right through:", "when an Extrude cut (or a Hole) goes right through a body and leaves it in separate pieces, each piece becomes its own body, like Fusion 360 (the body keeps the biggest piece; the others are named 'Body 1 (piece 2)' and so on). Undo puts them back in one. Modify > Separate pieces does the same for a body that is already in pieces."],
+        ["No more leftover slivers:", "a cut that nearly lines up with a face or an earlier cut (a traced curve cut twice, or a cut that stops a hair short of a split line) could leave tiny thin slivers stuck in the body, mostly on curvy shapes. They are now cleaned away."]
+      ]),
+      sec("New in version 3.0.8.82", [
+        ["Fitted Case Maker, part two:", "make a case without modelling anything first: with no items it's an empty case of the size you type, split into compartments (columns and rows). Templates start you off with a whole case: Pencil case, Battery box, Card deck box, Memory card holder, Art supplies, Screwdriver tray, Game pieces box, Dice tray, Bead organiser and Round trinket box. Ready-made items (batteries, pencils, pens, markers, crayons, cards, dice, coins, SD cards, a phone, a screwdriver and more) can go in with a count, beside your own objects."],
+        ["Cradle floors:", "'Shape the floor to each item's underside' makes round things lie in a curved trough that follows them (batteries, pens, a screwdriver's handle and shaft), instead of a flat floor; other shapes get a floor in small steps."],
+        ["Hinged lid:", "the lid can swing on a pin hinge along the back, with a pin printed beside it (or use a piece of rod). Show the lid beside the case, laid out to print, or closed on it."],
+        ["Lid artwork:", "words (any font), a shape (star, heart, circle, hexagon) or a picture traced from a file, engraved into the lid or raised on it, at the size you choose."]
+      ]),
+      sec("New in version 3.0.8.81", [
+        ["Fitted Case Maker:", "a new maker (Makers menu, or search 'fitted case') that makes a case with a snug pocket shaped like each item you put in it: tools, game pieces, pens, a phone. Pick the items (click them to add or take them out), set the fit gap, how deep the pockets go (a share of each item's height, or one depth), finger holes at the ends or sides to lift things out, a solid block or light cups that use less plastic, a square, rounded or round case fitted to the items or a size you type, items where they are or lined up, and a lid that lifts off over a lip or sits flat on magnets. 'Put the items into their pockets' shows them in place. Double-click the case to change it later."],
+        ["Revolve keeps its size:", "turning round the X, Y or Z axis now goes round that axis where it crosses the sketch's plane, so a profile drawn away from the origin makes the size it shows (before, it could come out lopsided and the wrong size). The panel says how big the shape will be. The axis can also be the sketch's Across or Up, any angle in the sketch, or a straight edge of a body, and an axis direction can go through the middle, either side of the profile (so the shape is exactly twice as wide as the profile), with a gap for a hole through the middle."],
+        ["Steadier camera:", "a finger tap that slides a little no longer turns the view (it picks the face or object you tapped), and starting a sketch on a face keeps your zoom instead of jumping in close."]
+      ]),
+      sec("New in version 3.0.8.80", [
+        ["Folded paper:", "Paper Honeycomb has a new style that makes a shape look cut from paper and folded, like a paper honeycomb tree: upright sheets of paper fan out round the middle, each glued to its neighbours at places that take turns, so they bow apart into pointed openings, with a solid spine where they meet. Choose how many sheets go round, the fold length (how far apart the glue lines are), the paper thickness, how far the sheets open, turn and smoothness, plus the spine and a solid base. The Paper tree look sets it up, and 'Make a tree shape to try it' adds a three-tier tree to start from."]
+      ]),
+      sec("New in version 3.0.8.79", [
+        ["Paper Honeycomb:", "a new tool (Advanced › Decorate, Beginner › Shape it, or search 'paper honeycomb') that makes a shape look like folded tissue-paper honeycomb: thin paper walls round hexagon cells. Ball style fans the cells out from the middle, like a honeycomb party ball; Straight through runs them up, front to back or side to side, like a lantern or a paper fan. Fine-tune the cell size, paper thickness, stretch (longer or wider cells), turn of the pattern, where the middle sits, a solid middle, a spine up the middle and a solid base, or start from a look: Party ball, Lantern, Paper fan, Fine tissue, Chunky. Lines on the shape show the pattern at once as you change things; OK makes the real thing (a few seconds, longer for many cells), and it can be edited later from the timeline."]
+      ]),
+      sec("New in version 3.0.8.78", [
+        ["Chat Builder does more:", "type what you want and it is built for you, entirely offline: nothing you type leaves the computer. In this community build it is off until you turn it on in the Customize menu → Chat Builder (or find Chat Builder in Tool search); the chat button then sits at the bottom right."], // jumpstart-3d: off by default
+        ["The chat uses the program's tools:", "ask for hinges ('a print-in-place hinge 50 mm long', 'a living hinge', 'a pin hinge with an M3 screw'), fasteners ('4 M3 x 16 socket screws', 'an M5 nut', 'a 1/4-20 bolt 1 inch long', 'with threads') and gears ('a gear pair 20 and 40 teeth', 'a rack and pinion', 'a planetary set'), and they're made to those sizes by their own tools, as parts you can double-click to change. Then say 'make it longer', 'make them 20 mm long', 'more teeth', 'add threads' or 'a matching nut'."],
+        ["Any tool by name:", "'open the storage from shape tool', 'use measure', or ask 'how do I make a lattice?' and the chat says which tool does it, where it is, and opens it for you. Things it can't build from words get pointed to the tool that can."]
+      ]),
+      sec("New in version 3.0.8.77", [
+        ["Shell, clean on curvy shapes:", "shelling a straight-sided shape with a curvy outline (a moon, a cat, a traced or hand-drawn outline pushed up) now makes the wall from the outline moved in exactly, so its edges are as smooth and clean as the shape's own instead of rough and jagged, and it takes seconds instead of a minute. It works with the top or bottom open (or both), closed Hollow, the wall Outside or Both ways, and on shapes pushed out in any direction."],
+        ["Smooth sides look smooth:", "the lines drawn where the pieces of a curve meet up a smooth side are gone; only real corners and rims are drawn."]
+      ]),
+      sec("New in version 3.0.8.76", [
+        ["Every side shows:", "in Storage from Shape, the six \"Drawers out of\" choices (Front, Back, Left, Right, Top, Bottom) and the Handle choices now wrap onto two lines instead of running off the edge of the panel, so Top, Bottom and None can always be picked."]
+      ]),
+      sec("New in version 3.0.8.75", [
+        ["Drawers out of the top or the bottom:", "Storage from Shape can now make drawers that come out of the Top or the Bottom as well as the four sides (pick it, or click the top or bottom of the shape: the arrow shows which way). Out of the top, each drawer is a lift-out bin, open at the top, with a handle bar across it. Out of the bottom, each drawer is a cup open at the top whose floor is the shape's own bottom, so it slides down and out with everything still in it."]
+      ]),
+      sec("New in version 3.0.8.74", [
+        ["Twist answers at once:", "typing an angle, moving the slider, picking a Turns button or dragging the shape sideways now shows the twist straight away (from the shape as you see it), and editing a twist does too. The exact solid is made once, when you press OK, and making it is about twice as quick as before."],
+        ["Knobs in the middle:", "in Storage from Shape, knobs and finger holes now sit in the middle of each drawer's front, side to side and up and down, on any shape. On a round shape the drawer fronts face forward (they no longer wrap round the sides), so the knob is plainly in the middle."],
+        ["Typing then sliding:", "a number field you typed in no longer puts the typed number back when a slider or a button changes it afterwards."]
+      ]),
+      sec("New in version 3.0.8.73", [
+        ["Storage from any shape, exact:", "shapes that don't stand straight up (a ball, an egg, a figure) now become exact solids with clean edges too, instead of the rough grid version. Each drawer is an upright piece that fits inside the shape all the way up its level, so it slides straight out, and its front is the shape's own surface. The drawers go where the shape is wide enough (on a ball, the middle; the narrow top and bottom stay part of the case), and the case is hollowed inside so it isn't a solid lump."],
+        ["Twist: twizzlers and ice-cream swirls:", "Twist now goes up to ten turns, and Taper narrows the shape toward the far end as it twists. Two quick starts make a new shape ready twisted: a Twizzler (an 8-point star rope, 4 turns) and a Soft-serve swirl (8-point star, 2 turns, tapered). Twist turns round the shape's true length, standing or lying."]
+      ]),
+      sec("New in version 3.0.8.72", [
+        ["Storage from Shape, made exact:", "shapes that stand straight up (an extruded outline, a box, a cylinder, a traced outline…) now become real solids with clean, true faces: the walls are the outline moved in exactly, the clearances are exact, the drawers line up with their openings, and every piece is one solid. The pieces stay solids (not meshes) and export cleanly. Other shapes still use the grid method."],
+        ["Drawers out of any side:", "choose Front, Back, Left or Right, or click a side of the shape in the view: an arrow shows which way they pull out."],
+        ["Knobs:", "drawers can have a finger hole, a knob made on, or a knob that comes off (its own piece with a peg that pushes into a hole in the front, the fit clearance bigger). A lid can have a knob too."],
+        ["Trophies print in one piece:", "each part of a trophy is checked when it's built: any piece that doesn't touch the rest (or only touches at a point) gets a small round bridge, the topper has a stand that reaches into the riser, and the riser a foot into the base. All 148 toppers, bases and risers were checked. The maths-signs topper had signs missing; they're made of bars and dots now."],
+        ["Words wrap round the base:", "the words on a trophy now follow the base's own surface (round, oval, sloped or flat) instead of standing flat in front of it, raised in their own colour or cut in."],
+        ["Pictures on trophies:", "the Picture tab loads a picture (a logo, a badge, a drawing), traces it into outlines and raises it on the base (beside the words), the riser or the topper, wrapping round curved ones."],
+        ["Bender: grab anywhere, and Twist:", "grab any point of the part that should move and drag to bend it (no need to find the handle); Curve works the same way. The new Twist turns a shape round its length like wringing a towel (up to three turns), by typing an angle or by grabbing the shape and dragging sideways."]
+      ]),
+      sec("New in version 3.0.8.71", [
+        ["Text that always extrudes:", "letters are now built from the font's outlines in a sturdier way. Fonts whose letters are made of overlapping pieces (Montserrat, Nunito, Oswald, Baloo…) and script fonts whose letters join up (Pacifico, Lobster…) used to lose letters, come out too thick where pieces overlapped, or fail. All 143 fonts were checked letter by letter and as whole words against the font's own shapes."],
+        ["Fonts in sketches look right:", "a sketch showed (and measured) every font except the three classic ones as the rounded sans, so the outline you saw didn't match the solid. Sketch text now shows in its own font."],
+        ["The engine doesn't wear out:", "rebuilding detailed shapes (text above all) slowly filled the geometry engine's memory until it broke, and then fonts or features seemed not to work. That leak is fixed, and if the engine ever breaks, it now restarts by itself and builds the bodies again."],
+        ["98 more fonts:", "143 in all, each loaded the first time you use it, in the same style groups (bold sans, rounded, script and handwriting, serif and slab, fun and cartoon, tech and games, stencil, old style). All are open-licence fonts, with credits in About → Open-source credits."],
+        ["Load your own font:", "at the bottom of any font list: \"+ Load your own font (.ttf, .otf, .woff)…\". It is saved in the design, so the design keeps working on another computer and for anyone you share it with. It shows under Your fonts."]
+      ]),
+      sec("New in version 3.0.8.70", [
+        ["Sketch with your fingers:", "on a touch screen, every drawing tool takes a finger drag. Press where the shape starts (a corner, a center, a line's start), drag to size it and lift to finish. Taps still draw click by click, and the mouse works as before."],
+        ["Pinch to size:", "the shape you just drew is picked. Put two fingers on it and spread them to make it bigger or pinch to make it smaller (a circle stays on its center). Dimensions on it grow along. Tap other shapes with Select to pick them, then pinch them too."],
+        ["The view stays put while you sketch:", "in a sketch a finger never turns the view. One finger on empty space (with Select) slides it, and two fingers away from the picked shapes pan and zoom."]
+      ]),
+      sec("New in version 3.0.8.69", [
+        ["Shell and Hollow fixed:", "hollowing a body with rounded edges and joined parts could leave it bent out of shape, with only a sliver taken out. The engine's result is now checked (a wall really holds about the surface area times its thickness) and another method takes over when it's wrong."],
+        ["Grid button:", "next to the units at the bottom: hide or show the grid in one click. Snapping still works with it hidden."],
+        ["Pen & Touch mode:", "the Pen button at the bottom, for touch-screen computers and styluses, like Shapr3D: the pen draws, picks and drags like a mouse, one finger orbits, two fingers pan and zoom, a finger tap picks, a hand resting on the screen is ignored. Two-finger tap undoes, three-finger tap redoes, a long press opens the menu. Using a pen with it off offers to turn it on."],
+        ["Placing with a finger:", "Hole, Keyhole slot and Rib: tap a face to place, or press and slide to aim. The spot sits just above your finger so you can see it, and lifting puts it there. Tap a hole again to take it away (with the mouse too). A drag that starts on empty space still turns the view."]
+      ]),
+      sec("New in version 3.0.8.68", [
+        ["Sketches tidy themselves away:", "after you edit a sketch that a body already uses (a hole, an extrusion), Finish sketch updates the body and hides the sketch again instead of leaving it drawn on top. A new sketch you finish and then don't use (you fillet, move or make something else next) is hidden once that next step is done. The eye in the Browser always shows a sketch again."],
+        ["Edge card:", "the card that pops up when you click an edge in Advanced now has the body's name (type a new one and press Enter), its size, and small Edit, Lock and Delete buttons. Edit and Delete are greyed out while the body is locked."]
+      ]),
+      sec("New in version 3.0.8.67", [
+        ["Emboss Text on any curved face:", "on a cone, an oval or stretched cylinder (a cylinder made wider than deep in Beginner) or another curved surface, every letter now sits on the surface where it lands and faces straight out from it, so the words wrap round instead of floating off the sides; raised letters' tops follow the surface too. Round cylinders and spheres wrap as before."],
+      ]),
+      sec("New in version 3.0.8.66", [
+        ["Trophy Maker:", "Makers → Trophy Maker (both modes): 102 toppers (basketball, soccer, football, tennis, golf, maths, A+, books, atom, rocket, DNA, music notes, guitar, stars, cups, crowns, medals, animals and more), 33 bases and 13 risers to mix, with gold, silver, bronze or any colour. Type up to three lines of words for the front (raised in their own colour, or cut in). Add a light: a tea light under the base, an LED strip under a glowing ring, or a coin cell and LED with a switch slot and battery cover. Make the topper spin, swap or bobble on a spring. It goes into your design as parts you can edit, in a Trophy group."],
+        ["Edges:", "a click on an edge picks that edge and shows its length, anywhere along it. Before, the middle of a long edge counted as hidden behind its own face, so the face was picked instead and its whole outline lit up."],
+        ["Extrude:", "while you drag, the end snaps level with the flat faces of other bodies (the tag says which; Shift: fine 0.1 mm steps, Alt: no snapping). With a profile picked, click a flat face at another height and the extrude goes up to it (To object). A textured body shows without its texture while you drag, so the drag stays quick, and text profiles show at once too."],
+        ["Sketches on a face:", "the grid starts at the face's corner, so grid points line up with its edges, and the face's corners, edge middles, quarters and thirds snap."],
+        ["Textures:", "one surface split into several faces by modelling (a cylinder extruded on top of a cylinder, the halves of a round face) is textured as one: click any part and the whole surface gets it, with no seams. A picture shown once can be sized to the face: Picture fit → Fit face or Fill face (all the way round a cylinder). Pictures on part of a cylinder land in the middle of the face."],
+        ["Align (Advanced):", "a new Dots method works like Beginner's align: click the black dots around the shapes to line them up. Advanced remembers the method you used last."],
+        ["Pictures:", "Insert image has buttons to centre the picture on the face, line up its sides, or fit or fill the face, and while dragging it snaps to the middle and the sides of the face (Alt: no snapping)."],
+        ["Beginner:", "drag a shape off the Objects strip onto the workplane in any direction (sideways only slides the strip when there's more of it to see); Emboss Text is on the toolbar and Trophy Maker is in the Makers menu."],
+      ]),
+      sec("New in version 3.0.8.65", [
+        ["Dowel Connector Forge, fully offline:", "the Forge's optional AI helper (copy a prompt, open an AI assistant online) is gone. Describe it in words builds frames right in the app, with no internet."],
+      ]),
+      sec("New in version 3.0.8.64", [
+        ["Dowel Connector Forge:", "Makers → Dowel Connector Forge opens in its own window: 3D-printed connectors for dowels, rods and pipes (inch and metric, round, square or hex), from couplers, elbows and tees to dome hubs and any angles you type, with fit, wall, socket depth, chamfers, crush ribs and pin holes. Build whole frames from a shape library (cubes, prisms, pyramids, geodesic domes, storage cubbies, dollhouses, trees, gazebos, trusses, Platonic solids), a traced sketch or a few words, and get the dowel cut list and fabric panel templates."],
+        ["Send to JumpStart:", "the Forge's Send to JumpStart button brings the whole design (or just the connector) into your design as real shapes you can edit: every connector is a group of solids and holes (hub ball, arms, sockets, chamfers, ribs and pin holes) you can ungroup and change, and every dowel is a rod cut to its length. In Advanced they arrive in a group folder with Connectors and Dowels folders inside it."],
+      ]),
+      sec("New in version 3.0.8.63", [
+        ["Quicker Extrude:", "Dragging the arrow (or a face) shows the new shape at once, see-through (blue to add, red to cut), like Fusion 360. The real result, joined or cut with every feature after it, is worked out as soon as you pause or let go, so the drag never lags behind on big bodies."],
+        ["Join that joins:", "An extrude set to Join (or Automatic) now fuses every body it runs into or stands right against into one body, not just the first one it finds. Bridging two bodies joins all three; a Combine step in the timeline brings the other body back if you delete it."],
+        ["Mirror, then Combine:", "Combining a body with its own mirrors (or a mirror whose original is combined away, grouped or deleted) works: each mirror becomes a fixed copy of the body as it is now, so nothing goes missing. A mirror of a mirror follows its original too."],
+        ["Groups in Advanced:", "Pick bodies and press Ctrl+G (or Transform > Group, the right-click menu, or Group in the Browser panel): they go in a group folder in the Browser and are picked together in the view, so they move together. Click a body of a picked group again to pick just that body. Groups can hold groups. Ctrl+Shift+G (or the group's Ungroup button in the Browser) takes it apart one level; Duplicate and Paste copy a whole group as a new group."],
+        ["Folders in folders:", "Drag a folder onto another folder to put it inside; removing a folder moves what's in it up a level."],
+      ]),
       sec("New in version 3.0.8.62", [
         ["Up to 100 pictures:", "Scan Studio builds a model from up to 100 photos or camera pictures (choose more photos later to add to them). More pictures from more angles give a closer shape. The pictures are read one at a time, so even 100 don't use much memory."],
         ["Scan projects:", "💾 Save project keeps every picture and every scan (with colors), the level and the settings in one .jsscan file; 📂 Open project carries on where you left off, on this computer or another."],
@@ -1396,7 +1642,7 @@ app.showAbout = function () {
       sec("New in version 2.8.2.4", [
         ["Gears:", "Advanced → Insert → Gears (also in Workshop and Simulate): accurate involute spur gears, gear pairs, ring gears with a pinion, rack and pinion, and planetary sets (sun, planets and ring), in module sizes 0.8-3 with any number of teeth, 14.5°, 20° or 25° pressure angle, round, D-shaft, hex or keyway bores, hubs and lightening holes. Backlash for printing is built in."],
         ["Gears move:", "each gear gets a joint linked to its neighbour by the tooth ratio, so Simulate → Motion study turns the whole train (and slides the rack) from any one gear, and checks the teeth for collisions."],
-        ["Folders in the Browser:", "+ Folder puts the selected bodies in a folder. Drag bodies onto a folder (or out of it), open and close it, double-click to rename, hide or show it all at once, and click it to select everything in it."],
+        ["Folders in the Browser:", "+ Folder puts the selected bodies in a folder. Drag bodies onto a folder (or out of it), drag a folder into another folder, open and close it, double-click to rename, hide or show it all at once, and click it to select everything in it. Ctrl+G groups the picked bodies in a group folder (picked together in the view); Ctrl+Shift+G ungroups."],
         ["Copy and place sketches:", "select a sketch in the Browser, Ctrl+C then Ctrl+V (or Copy & place…), and click any flat face, plane or the ground to put a copy there, turned by Spin. Place as many as you like."],
       ]),
       sec("New in version 2.8.2.3", [
@@ -1670,7 +1916,7 @@ app.showShortcuts = function () {
       rows("Architect", [["W", "Wall (click each corner)"], ["R", "Room (drag corner to corner)"], ["E", "Raise walls"], ["D", "Door"], ["N", "Window"], ["O", "Roof"], ["G", "Floor"], ["T", "Finishes (textures, colours, patterns)"], ["L", "Landscape (ground, water, plants)"], ["S", "Simulate (weather, flood test)"], ["Arrows", "Nudge the selected roof, door or window"], ["V", "Select"], ["0-9 Enter", "While drawing a wall: type its exact length (12' 6\" or 3600)"], ["Enter", "Finish the walls you are drawing"], ["Shift", "Draw at any angle"], ["Alt", "Turn snapping off for a moment"], ["P", "Plan view / 3D"], ["X", "See-through on or off"], ["Delete", "Delete the selection"], ["Esc", "Stop drawing, back to Select"]]),
       rows("Chisel (Pro)", [["D", "Standard brush"], ["C", "Clay"], ["S", "Smooth"], ["T", "Flatten"], ["G", "Move brush"], ["N", "Snakehook"], ["Q", "Mask"], ["J", "Paint"], ["M", "Select & move"], ["[ ]", "Brush size"], ["Shift drag", "Smooth"], ["Alt drag", "Invert brush"], ["Ctrl drag", "Mask"], ["X", "Mirror X"], ["F", "Frame"], ["Drag right / left", "Window / crossing select (Select & move)"], ["Tab", "Type sizes (Select & move)"], ["R C P", "Rectangle, circle, polygon (Sketch)"], ["E", "Extrude the sketch"], ["Esc", "Cancel the shape / sketch"]]),
       ...(IS_MAC ? [rows("Mac trackpad", [["Option drag", "Orbit"], ["Option Shift drag", "Pan"], ["Pinch", "Zoom"], ["Two-finger scroll", "Zoom"], ["Control click", "Right-click menu (drag to orbit)"]])] : []),
-      rows("Everywhere", [[", .", "After using a rotation arc or ring: turn 1° (Shift: 15°)"], ["Shift drag", "On a rotation arc or ring: turn by any angle (otherwise 15° steps)"], ["Turn − +", "In the status bar: turn the selected shape by the chosen step (15, 5, 1, 0.5 or 0.1°); the , and . keys use that step too"], ["Ctrl C", "Copy"], ["Ctrl V", "Paste"], ["Ctrl A", "Select all"], ["Right-click", "Copy, paste, duplicate, delete"], ["Ctrl Z", "Undo"], ["Ctrl Shift Z", "Redo"], ["Ctrl L", "Lock / unlock"], ["Ctrl S", "Save"], ["Shift S", "Snapping on / off"], ["Del", "Delete"], ["Home", "Home view"], ["?", "This list"]])));
+      rows("Everywhere", [["G", "Show or hide the grid (not in Architect or Chisel)"], [", .", "After using a rotation arc or ring: turn 1° (Shift: 15°)"], ["Shift drag", "On a rotation arc or ring: turn by any angle (otherwise 15° steps)"], ["Turn − +", "In the status bar: turn the selected shape by the chosen step (15, 5, 1, 0.5 or 0.1°); the , and . keys use that step too"], ["Ctrl C", "Copy"], ["Ctrl V", "Paste"], ["Ctrl A", "Select all"], ["Right-click", "Copy, paste, duplicate, delete"], ["Ctrl Z", "Undo"], ["Ctrl Shift Z", "Redo"], ["Ctrl L", "Lock / unlock"], ["Ctrl S", "Save"], ["Shift S", "Snapping on / off"], ["Del", "Delete"], ["Home", "Home view"], ["?", "This list"]])));
   back.append(modal);
   document.body.append(back);
   back.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); back.remove(); } }); // jumpstart-3d: closing the dialog must not change the selection or sketch tool
@@ -1769,9 +2015,11 @@ function busyText() {
   const nameOf = (list) => list.map((it) => (store.doc.bodies.find((x) => x.id === it.id) || {}).name).filter(Boolean);
   const tm = (at) => { const s = Math.round((Date.now() - at) / 1000); return s >= 60 ? Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s" : s + " s"; };
   const parts = [];
-  if (k && k.inflight && k.inflightAt && Date.now() - k.inflightAt > 4000) {
-    const names = nameOf(k.inflight);
-    parts.push("Building " + (names.length ? names.slice(0, 2).join(", ") + (names.length > 2 ? "…" : "") + " · " : "") + tm(k.inflightAt) + (k.queue.size ? ` · ${k.queue.size} more` : ""));
+  const since = Math.min(k && k.inflight && k.inflightAt ? k.inflightAt : Infinity, ...((k && k.helpers) || []).filter((h) => h.inflight).map((h) => h.at));
+  if (k && k.building() && Date.now() - since > 4000) {
+    const names = nameOf(k.buildingNames());
+    const engines = k.helpers.filter((h) => h.inflight).length + (k.inflight ? 1 : 0);
+    parts.push("Building " + (names.length ? names.slice(0, 2).join(", ") + (names.length > 2 ? "…" : "") + " · " : "") + tm(since) + (k.queue.size ? ` · ${k.queue.size} more` : "") + (engines > 1 ? ` · ${engines} engines` : ""));
   }
   // a very slow body building in the background engine (the rest of the design is usable)
   if (k && k.slow && k.slow.inflight) {
@@ -1779,7 +2027,8 @@ function busyText() {
     parts.push((names.length ? names[0] : "A slow body") + " is building in the background · " + tm(k.slow.at) + (k.slow.queue.size ? ` · ${k.slow.queue.size} more` : ""));
   }
   // jumpstart-3d: a hollow on a curved shape can take a minute; say so after 3 s instead of only "Rebuilding"
-  if (k && k.inflight && Date.now() - (k.inflightAt || 0) >= 2900 && k.inflight.some((it) => JSON.stringify(it.node).includes('"t":"shell"'))) parts.unshift("Hollowing: on a curved shape this can take a minute");
+  const hollowing = (its, at) => !!its && Date.now() - (at || 0) >= 2900 && its.some((it) => JSON.stringify(it.node).includes('"t":"shell"')); // (in any engine)
+  if (k && (hollowing(k.inflight, k.inflightAt) || (k.helpers || []).some((h) => hollowing(h.inflight, h.at)))) parts.unshift("Hollowing: on a curved shape this can take a minute");
   b.textContent = parts.length ? parts.join(" | ") : "Rebuilding";
   const slowNow = !!(k && k.slowNow && k.slowNow()) && !b.hidden;
   const st = $("busy-stop"), hp = $("busy-help");
@@ -1787,7 +2036,7 @@ function busyText() {
   if (hp) hp.hidden = !slowNow;
   b.title = k && k.slow && k.slow.inflight ? "This body has many curved cuts or offset curved faces, so it takes several minutes the first time. It is remembered afterwards, and saved project files carry it, so it opens quickly next time." : "";
 }
-setInterval(() => { if (app.kernel && (app.kernel.inflight || (app.kernel.slow && app.kernel.slow.inflight))) busyText(); }, 1000);
+setInterval(() => { if (app.kernel && (app.kernel.building() || (app.kernel.slow && app.kernel.slow.inflight))) busyText(); }, 1000);
 // a very slow body: Stop, and tips for making it quicker
 setTimeout(() => {
   const st = $("busy-stop"), hp = $("busy-help");
@@ -1814,7 +2063,7 @@ app.showSlowHelp = () => {
 };
 
 app.status = function () {
-  const busy = app.scene && (app.scene.busy() || app.kernel.inflight || app.kernel.queue.size || (app.kernel.slowBusy && app.kernel.slowBusy()));
+  const busy = app.scene && (app.scene.busy() || app.kernel.building() || app.kernel.queue.size || (app.kernel.slowBusy && app.kernel.slowBusy()));
   // jumpstart-3d: a STEP row already describes this active build.
   $("busy").hidden = !busy || !app.kernel.ready || app.stepProgress.represented();
   busyText();
@@ -1855,6 +2104,7 @@ app.sketchHint = function () {
     arc3: st ? (st.step === 1 ? "Click the end point." : "Click a point on the arc.") : "Click the start point.",
     arcc: st ? (st.step === 1 ? "Click the start point (sets the radius)." : "Click the end point, counter-clockwise.") : "Click the center.",
     polygon: st ? "Click to set the radius." + typing : "Click the center.",
+    shape: st ? "Click to set the size." + typing : "Pick a shape in the palette, then click where its middle goes.", // jumpstart-3d: the Shapes tool had no hint
     point: "Click to place a point (holes can use sketch points).",
     trim: "Click a segment to cut it back to the nearest intersections.",
     dim: "Sketch dimension: click a line, circle or arc (or two points or lines for a distance or angle), click again to place it, then type the value. Double-click a dimension to change it.",
@@ -1872,7 +2122,9 @@ app.toast = function (msg, kind = "", action) { // jumpstart-3d: save failures c
   const t = el("div", { class: "toast " + kind }, msg);
   if (action) t.append(el("button", { class: "btn", type: "button", style: { pointerEvents: "auto", marginLeft: "8px" }, onclick: action.run }, action.label)); // jumpstart-3d: actionable toast
   $("toasts").append(t);
-  setTimeout(() => t.remove(), kind === "err" ? 5200 : 2600);
+  // a toast with a button in it stays long enough to press it
+  const act = !!t.querySelector("button"); // jumpstart-3d: also our own action button
+  setTimeout(() => t.remove(), act ? 9000 : kind === "err" ? 5200 : 2600);
 };
 
 // numeric field with expression parsing, arrows to step
@@ -1921,13 +2173,16 @@ app.numField = function ({ value, onCommit, step = 1, min = -Infinity, max = Inf
   };
   // phone number pads in "decimal" mode have no minus key, so only use them where negatives aren't allowed
   const inp = el("input", { class: "num" + (bound ? " fx" : ""), type: "text", inputmode: min >= 0 ? "decimal" : null, value: bound || show(value), id, spellcheck: "false", autocomplete: "off" }); // jumpstart-3d: parameters
-  let last = value;
+  let last = value, own = false;
+  // (a value set from elsewhere while the field still has focus, like a slider or a drag after
+  // typing, replaces the typed text, so leaving the field doesn't put the old typed value back)
+  const give = (v, text) => { own = true; try { onCommit(v, text); } finally { own = false; } };
   const commit = () => {
     const { v, text } = read(inp.value);
     if (!isFinite(v) || v < min || v > max) { inp.classList.add("bad"); return; }
     inp.classList.remove("bad");
     delete inp.dataset.dirty; // jumpstart-3d: fix. committed text is not half-typed; the inspector would put it back after its redraw and commit it again on blur
-    if (Math.abs(v - last) > 1e-12 || text !== bound) { last = v; bound = text; onCommit(v, text); } // jumpstart-3d: parameters
+    if (Math.abs(v - last) > 1e-12 || text !== bound) { last = v; bound = text; give(v, text); } // jumpstart-3d: parameters
     inp.value = bound || show(v); // jumpstart-3d: parameters
     inp.classList.toggle("fx", !!bound); // jumpstart-3d: parameters
   };
@@ -1947,10 +2202,14 @@ app.numField = function ({ value, onCommit, step = 1, min = -Infinity, max = Inf
       commit();
     }
   });
-  if (live) inp.addEventListener("input", () => { const { v, text } = read(inp.value); if (isFinite(v) && v >= min && v <= max) { inp.classList.remove("bad"); inp.classList.toggle("fx", !!text); last = v; bound = text; onCommit(v, text); } }); // jumpstart-3d: parameters
+  if (live) inp.addEventListener("input", () => { const { v, text } = read(inp.value); if (isFinite(v) && v >= min && v <= max) { inp.classList.remove("bad"); inp.classList.toggle("fx", !!text); last = v; bound = text; give(v, text); } }); // jumpstart-3d: parameters
   inp.addEventListener("change", commit);
   inp.addEventListener("focus", () => inp.select());
-  inp.setValue = (v) => { last = v; bound = null; inp.classList.remove("fx"); if (document.activeElement !== inp) inp.value = show(v); }; // jumpstart-3d: parameters
+  inp.setValue = (v) => { // jumpstart-3d: parameters; and typed text that already says this value ("12.", "w/2") stays as typed
+    const typing = document.activeElement === inp && (own || Math.abs(read(inp.value).v - v) < 1e-9);
+    last = v; bound = null; inp.classList.remove("fx");
+    if (!typing) inp.value = show(v);
+  };
   void unit; void angle;
   return inp;
 };
@@ -2012,6 +2271,7 @@ function onKey(e) {
     if (!mod && (k === "e" || k === "q")) { e.preventDefault(); app.quickExtrude(); return; }
     if (!mod && e.shiftKey && k === "t") { app.sketcher.setTool("text"); return; }
     if (!mod && map[k]) { app.sketcher.setTool(map[k]); return; }
+    if (!mod && !e.altKey && !e.shiftKey && k === "g") { app.setGridShown(app.gridOff); return; } // jumpstart-3d: the Grid button's tooltip names this key
     if (!mod && k === "x") { app.sketcher.toggleConstruction(); return; }
     if (!mod && !e.shiftKey && k === "m") { app.sketcher.setTool("mirror"); return; } // jumpstart-3d: sketch mirror
     if (k === "f" && e.shiftKey) { app.fit(); return; }
@@ -2031,6 +2291,7 @@ function onKey(e) {
   }
   if (e.key === "Home") { app.vp.setView("home", app.scene.allBox()); return; }
   if (!mod && k === "e" && !e.shiftKey && !e.altKey) { e.preventDefault(); app.quickExtrude(); return; }
+  if (!mod && !e.altKey && !e.shiftKey && k === "g") { e.preventDefault(); app.setGridShown(app.gridOff); return; } // jumpstart-3d: the Grid button's tooltip names this key
   // the open tool can use the arrow keys (Move / Copy moves with them, and turns with , and .)
   if (app.command && app.command.arrowKey && /^Arrow/.test(e.key) && app.command.arrowKey(e)) { e.preventDefault(); return; }
   if (app.command && app.command.turnKey && (e.code === "Comma" || e.code === "Period") && app.command.turnKey(e)) { e.preventDefault(); return; }

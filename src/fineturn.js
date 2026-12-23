@@ -35,7 +35,8 @@ function alignDelta(m) { // the turn that takes the body's orientation to the ne
 export function initFineTurn(app) {
   const touchUI = () => document.documentElement.classList.add("touch-ui"); // bigger status bar for a finger
   if (matchMedia("(pointer: coarse)").matches) touchUI();
-  document.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") touchUI(); }, true);
+  // when the finger lifts, not when it lands: the taller bar makes the 3D view smaller, and a shape being drawn would land away from the finger
+  for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, (e) => { if (e.pointerType === "touch") touchUI(); });
 
   const axisSel = el("select", { id: "turn-axis", "aria-label": "Turn around", title: "The axis the − and + buttons turn around" }, ...["z", "x", "y"].map((a) => el("option", { value: a }, a.toUpperCase())));
   const stepSel = el("select", { id: "turn-step", "aria-label": "Turn step", title: "How far − and + turn, and the , and . keys" }, ...TURN_STEPS.map((s) => el("option", { value: s, selected: s === fine.step }, s + "°")));

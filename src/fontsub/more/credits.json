@@ -376,5 +376,887 @@
   "copy": "Copyright 2018 The Staatliches Project Authors (https://github.com/googlefonts/staatliches)",
   "src": "https://github.com/google/fonts/tree/main/ofl/staatliches",
   "bytes": 23740
+ },
+ {
+  "key": "poppins",
+  "orig": "Poppins",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/poppins",
+  "bytes": 15240
+ },
+ {
+  "key": "roboto",
+  "orig": "Roboto",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/roboto",
+  "bytes": 22820
+ },
+ {
+  "key": "opensans",
+  "orig": "Open Sans",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/opensans",
+  "bytes": 18472
+ },
+ {
+  "key": "raleway",
+  "orig": "Raleway",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2010 The Raleway Project Authors (impallari@gmail.com), with Reserved Font Name \"Raleway\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/raleway",
+  "bytes": 32516
+ },
+ {
+  "key": "worksans",
+  "orig": "Work Sans",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2019 The Work Sans Project Authors (https://github.com/weiweihuanghuang/Work-Sans)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/worksans",
+  "bytes": 32868
+ },
+ {
+  "key": "rubik",
+  "orig": "Rubik",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/rubik",
+  "bytes": 38004
+ },
+ {
+  "key": "exo2",
+  "orig": "Exo 2",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2013 The Exo 2 Project Authors (https://github.com/googlefonts/Exo-2.0)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/exo2",
+  "bytes": 33888
+ },
+ {
+  "key": "kanit",
+  "orig": "Kanit",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The Kanit Project Authors (https://github.com/cadsondemak/kanit)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/kanit",
+  "bytes": 23440
+ },
+ {
+  "key": "barlow",
+  "orig": "Barlow",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/barlow",
+  "bytes": 27988
+ },
+ {
+  "key": "inter",
+  "orig": "Inter",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/inter",
+  "bytes": 31864
+ },
+ {
+  "key": "firasans",
+  "orig": "Fira Sans",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Digitized data copyright 2012-2016, The Mozilla Foundation and Telefonica S.A.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/firasans",
+  "bytes": 33172
+ },
+ {
+  "key": "josefinsans",
+  "orig": "Josefin Sans",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2010 The Josefin Sans Project Authors (https://github.com/ThomasJockin/JosefinSansFont-master), with Reserved Font Name \"Josefin Sans\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/josefinsans",
+  "bytes": 23612
+ },
+ {
+  "key": "passionone",
+  "orig": "Passion One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 Fontstage (info@fontstage.com), with Reserved Font Name \"Passion\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/passionone",
+  "bytes": 16856
+ },
+ {
+  "key": "paytoneone",
+  "orig": "Paytone One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Paytone Project Authors (https://github.com/googlefonts/paytoneFont)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/paytoneone",
+  "bytes": 28520
+ },
+ {
+  "key": "bowlbyone",
+  "orig": "Bowlby One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by vernon adams (vern@newtypography.co.uk), with Reserved Font Names \"Bowlby\" \"Bowlby One\" and \"Bowlby One SC\". This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: http://scripts.sil.org/OFL",
+  "src": "https://github.com/google/fonts/tree/main/ofl/bowlbyone",
+  "bytes": 37208
+ },
+ {
+  "key": "teko",
+  "orig": "Teko",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2023 The Teko Project Authors (https://www.github.com/googlefonts/teko)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/teko",
+  "bytes": 16500
+ },
+ {
+  "key": "rajdhani",
+  "orig": "Rajdhani",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2014 Indian Type Foundry (info@indiantypefoundry.com)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/rajdhani",
+  "bytes": 23580
+ },
+ {
+  "key": "saira",
+  "orig": "Saira",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The Saira Project Authors (https://github.com/Omnibus-Type/Saira)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/saira",
+  "bytes": 22560
+ },
+ {
+  "key": "chakrapetch",
+  "orig": "Chakra Petch",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/chakrapetch",
+  "bytes": 19684
+ },
+ {
+  "key": "racingsans",
+  "orig": "Racing Sans One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2012, Pablo Impallari (www.impallari.com|impallari@gmail.com) and Rodrigo Fuenzalida (www.rfuenzalida.com), with Reserved Font Name Racing Sans.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/racingsansone",
+  "bytes": 39752
+ },
+ {
+  "key": "fugaz",
+  "orig": "Fugaz One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by LatinoType Limitada (info@latinotype.com),  with Reserved Font Names \"Fugaz\" and \"Fugaz One\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/fugazone",
+  "bytes": 22888
+ },
+ {
+  "key": "changa",
+  "orig": "Changa One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Eduardo Tunni (http://www.tipo.net.ar), with Reserved Font Name \"Changa\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/changaone",
+  "bytes": 17608
+ },
+ {
+  "key": "quicksand",
+  "orig": "Quicksand",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2019 The Quicksand Project Authors (https://github.com/andrew-paglinawan/QuicksandFamily.git), with Reserved Font Name \"Quicksand\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/quicksand",
+  "bytes": 27480
+ },
+ {
+  "key": "comfortaa",
+  "orig": "Comfortaa",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Comfortaa Project Authors (https://github.com/alexeiva/comfortaa), with Reserved Font Name \"Comfortaa\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/comfortaa",
+  "bytes": 28428
+ },
+ {
+  "key": "mplusround",
+  "orig": "M PLUS Rounded 1c",
+  "rfn": false,
+  "lic": "Apache License 2.0",
+  "copy": "Copyright 2016 The Rounded M+ Project Authors.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/mplusrounded1c",
+  "bytes": 42952
+ },
+ {
+  "key": "sniglet",
+  "orig": "Sniglet",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2008, Haley Fiege (haley@kingdomofawesome.com), \rCopyright (c) 2012, Brenda Gallo (gbrenda1987@gmail.com)\rCopyright (c) 2013, Pablo Impallari (www.impallari.com|impallari@gmail.com), \rwith no Reserved Font Name.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/sniglet",
+  "bytes": 45112
+ },
+ {
+  "key": "dynapuff",
+  "orig": "DynaPuff",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2021 The DynaPuff Project Authors (https://github.com/googlefonts/dynapuff)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/dynapuff",
+  "bytes": 27976
+ },
+ {
+  "key": "grandstander",
+  "orig": "Grandstander",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The Grandstander Project Authors (https://github.com/Etcetera-Type-Co/Grandstander)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/grandstander",
+  "bytes": 34212
+ },
+ {
+  "key": "gluten",
+  "orig": "Gluten",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The Gluten Project Authors (https://github.com/Etcetera-Type-Co/Gluten)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/gluten",
+  "bytes": 37092
+ },
+ {
+  "key": "coiny",
+  "orig": "Coiny",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2015, Marcelo Magalhaes",
+  "src": "https://github.com/google/fonts/tree/main/ofl/coiny",
+  "bytes": 39808
+ },
+ {
+  "key": "mochiy",
+  "orig": "Mochiy Pop One",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The MochiyPop Project Authors (https://github.com/fontdasu/Mochiypop)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/mochiypopone",
+  "bytes": 23404
+ },
+ {
+  "key": "concert",
+  "orig": "Concert One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, 2011 Johan Kallas (johankallas@gmail.com), Copyright (c) 2011, 2011 Mihkel Virkus (mihkelvirkus@gmail.com), with Reserved Font Name Concert.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/concertone",
+  "bytes": 38108
+ },
+ {
+  "key": "gorditas",
+  "orig": "Gorditas",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Gustavo Dipre (gbrenda1987@gmail.com), with Reserved Font Name \"Gorditas\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/gorditas",
+  "bytes": 53524
+ },
+ {
+  "key": "bubblegum",
+  "orig": "Bubblegum Sans",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 Angel Koziupa (sudtipos@sudtipos.com),\rCopyright (c) 2011 Alejandro Paul (sudtipos@sudtipos.com),\rwith Reserved Font Name \"Bubblegum Sans\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/bubblegumsans",
+  "bytes": 32200
+ },
+ {
+  "key": "satisfy",
+  "orig": "Satisfy",
+  "rfn": false,
+  "lic": "Apache License 2.0",
+  "copy": "Copyright (c) 2011 by Font Diner, Inc. All rights reserved.",
+  "src": "https://github.com/google/fonts/tree/main/apache/satisfy",
+  "bytes": 41704
+ },
+ {
+  "key": "greatvibes",
+  "orig": "Great Vibes",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2010 The Great Vibes Pro Project Authors (https://github.com/googlefonts/great-vibes)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/greatvibes",
+  "bytes": 39812
+ },
+ {
+  "key": "kaushan",
+  "orig": "Kaushan Script",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Pablo Impallari (www.impallari.com|impallari@gmail.com),\rCopyright (c) 2011, Igino Marini. (www.ikern.com|mail@iginomarini.com),\rwith Reserved Font Name Kaushan Script.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/kaushanscript",
+  "bytes": 62060
+ },
+ {
+  "key": "yellowtail",
+  "orig": "Yellowtail",
+  "rfn": false,
+  "lic": "Apache License 2.0",
+  "copy": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.\nhttp://www.apache.org/licenses/LICENSE-2.0.html",
+  "src": "https://github.com/google/fonts/tree/main/apache/yellowtail",
+  "bytes": 32648
+ },
+ {
+  "key": "cookie",
+  "orig": "Cookie",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by Ania Kruk (hello@aniakruk.com), with Reserved Font Name Cookie.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/cookie",
+  "bytes": 32368
+ },
+ {
+  "key": "courgette",
+  "orig": "Courgette",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2012, Sorkin Type Co (www.sorkintype.com) with Reserved Font Name \"Courgette\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/courgette",
+  "bytes": 42216
+ },
+ {
+  "key": "indieflower",
+  "orig": "Indie Flower",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2010 The Indie Flower Authors (kimberlygeswein.com)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/indieflower",
+  "bytes": 28436
+ },
+ {
+  "key": "gochihand",
+  "orig": "Gochi Hand",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Huerta Tipografica (www.huertatipografica.com.ar),  with Reserved Font Names \"Gochi\" and \"Gochi Hand\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/gochihand",
+  "bytes": 32228
+ },
+ {
+  "key": "patrickhand",
+  "orig": "Patrick Hand",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2012 Patrick Wagesreiter (mail@patrickwagesreiter.at)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/patrickhand",
+  "bytes": 28104
+ },
+ {
+  "key": "comicneue",
+  "orig": "Comic Neue",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/comicneue",
+  "bytes": 24424
+ },
+ {
+  "key": "gloria",
+  "orig": "Gloria Hallelujah",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/gloriahallelujah",
+  "bytes": 36540
+ },
+ {
+  "key": "amatic",
+  "orig": "Amatic SC",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2015 The Amatic SC Project Authors (https://github.com/googlefonts/AmaticSC)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/amaticsc",
+  "bytes": 28952
+ },
+ {
+  "key": "architect",
+  "orig": "Architects Daughter",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/architectsdaughter",
+  "bytes": 29584
+ },
+ {
+  "key": "schoolbell",
+  "orig": "Schoolbell",
+  "rfn": false,
+  "lic": "Apache License 2.0",
+  "copy": "Copyright (c) 2010 by Font Diner, Inc. All rights reserved.",
+  "src": "https://github.com/google/fonts/tree/main/apache/schoolbell",
+  "bytes": 42512
+ },
+ {
+  "key": "justhand",
+  "orig": "Just Another Hand",
+  "rfn": false,
+  "lic": "Apache License 2.0",
+  "copy": "Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.\rhttp://www.apache.org/licenses/LICENSE-2.0.html",
+  "src": "https://github.com/google/fonts/tree/main/apache/justanotherhand",
+  "bytes": 51576
+ },
+ {
+  "key": "rocksalt",
+  "orig": "Rock Salt",
+  "rfn": false,
+  "lic": "Apache License 2.0",
+  "copy": "Copyright (c) 2010 by Font Diner, Inc DBA Sideshow. All rights reserved.",
+  "src": "https://github.com/google/fonts/tree/main/apache/rocksalt",
+  "bytes": 94672
+ },
+ {
+  "key": "chicle",
+  "orig": "Chicle",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2007 Angel Koziupa (sudtipos@sudtipos.com),\rCopyright (c) 2007 Alejandro Paul (sudtipos@sudtipos.com),\rwith Reserved Font Name \"Chicle\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/chicle",
+  "bytes": 33796
+ },
+ {
+  "key": "freckle",
+  "orig": "Freckle Face",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved\rFont Name \"Freckle Face\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/freckleface",
+  "bytes": 77808
+ },
+ {
+  "key": "merriweather",
+  "orig": "Merriweather",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2024 The Merriweather Project Authors (https://github.com/EbenSorkin/Merriweather4) with Reserved Font Name \"Merriweather\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/merriweather",
+  "bytes": 103260
+ },
+ {
+  "key": "playfair",
+  "orig": "Playfair Display",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name \"Playfair Display\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/playfairdisplay",
+  "bytes": 39708
+ },
+ {
+  "key": "lora",
+  "orig": "Lora",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name \"Lora\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/lora",
+  "bytes": 39180
+ },
+ {
+  "key": "bitter",
+  "orig": "Bitter",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Bitter Project Authors (https://github.com/solmatas/BitterPro)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/bitter",
+  "bytes": 32700
+ },
+ {
+  "key": "zillaslab",
+  "orig": "Zilla Slab",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2017, The Mozilla Foundation",
+  "src": "https://github.com/google/fonts/tree/main/ofl/zillaslab",
+  "bytes": 36708
+ },
+ {
+  "key": "arvo",
+  "orig": "Arvo",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2010 by Anton Koovit.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/arvo",
+  "bytes": 19300
+ },
+ {
+  "key": "garamond",
+  "orig": "EB Garamond",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/ebgaramond",
+  "bytes": 41216
+ },
+ {
+  "key": "oldstandard",
+  "orig": "Old Standard TT",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Old Standard Project Authors (amkryukov@gmail.com)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/oldstandardtt",
+  "bytes": 30652
+ },
+ {
+  "key": "bevan",
+  "orig": "Bevan",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2016 The Bevan Project Authors (https://github.com/googlefonts/BevanFont)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/bevan",
+  "bytes": 27276
+ },
+ {
+  "key": "yeseva",
+  "orig": "Yeseva One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2012 The Yeseva One Project Authors (lemonad@jovanny.ru), with Reserved Font Name \"Yeseva\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/yesevaone",
+  "bytes": 23100
+ },
+ {
+  "key": "diplomata",
+  "orig": "Diplomata",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Diplomata Project Authors (https://github.com/etunni/diplomata), with Reserved Font Name \"Diplomata\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/diplomata",
+  "bytes": 30520
+ },
+ {
+  "key": "holtwood",
+  "orig": "Holtwood One SC",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Holtwood Project Authors (https://github.com/googlefonts/HoltwoodFont)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/holtwoodonesc",
+  "bytes": 23876
+ },
+ {
+  "key": "patua",
+  "orig": "Patua One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by LatinoType Limitada (info@latinotype.com),  with Reserved Font Names \"Patua\" and \"Patua One\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/patuaone",
+  "bytes": 29424
+ },
+ {
+  "key": "spacemono",
+  "orig": "Space Mono",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/spacemono",
+  "bytes": 17128
+ },
+ {
+  "key": "robotomono",
+  "orig": "Roboto Mono",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2015 The Roboto Mono Project Authors (https://github.com/googlefonts/robotomono)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/robotomono",
+  "bytes": 21352
+ },
+ {
+  "key": "sharetech",
+  "orig": "Share Tech Mono",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2012, Carrois Type Design, Ralph du Carrois (post@carrois.com www.carrois.com), with Reserved Font Name 'Share'",
+  "src": "https://github.com/google/fonts/tree/main/ofl/sharetechmono",
+  "bytes": 18268
+ },
+ {
+  "key": "vt323",
+  "orig": "VT323",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/vt323",
+  "bytes": 45800
+ },
+ {
+  "key": "silkscreen",
+  "orig": "Silkscreen",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2001 The Silkscreen Project Authors (https://github.com/googlefonts/silkscreen)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/silkscreen",
+  "bytes": 12004
+ },
+ {
+  "key": "majormono",
+  "orig": "Major Mono Display",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2018 The Major Mono Project Authors (https://github.com/googlefonts/majormono)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/majormonodisplay",
+  "bytes": 20024
+ },
+ {
+  "key": "wallpoet",
+  "orig": "Wallpoet",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by Lars Berggren. All rights reserved.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/wallpoet",
+  "bytes": 18344
+ },
+ {
+  "key": "iceland",
+  "orig": "Iceland",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Cyreal (www.cyreal.org)\rwith Reserved Font Name \"Iceland\".\r\rThis Font Software is licensed under the SIL Open Font License,\rVersion 1.1. This license is available with a FAQ at:\rhttp://scripts.sil.org/OFL",
+  "src": "https://github.com/google/fonts/tree/main/ofl/iceland",
+  "bytes": 13328
+ },
+ {
+  "key": "gugi",
+  "orig": "Gugi",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2017 by TAE System & Typefaces Co.. All rights reserved.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/gugi",
+  "bytes": 12816
+ },
+ {
+  "key": "shrikhand",
+  "orig": "Shrikhand",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2015 Jonny Pinhorn (jonpinhorn.typedesign@gmail.com)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/shrikhand",
+  "bytes": 35228
+ },
+ {
+  "key": "righteous",
+  "orig": "Righteous",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved\rFont Name \"Righteous\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/righteous",
+  "bytes": 27020
+ },
+ {
+  "key": "fascinate",
+  "orig": "Fascinate",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved\rFont Name \"Fascinate\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/fascinate",
+  "bytes": 32480
+ },
+ {
+  "key": "faster",
+  "orig": "Faster One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2012 The Faster Project Authors (https://github.com/etunni/faster), with Reserved Font Name 'Faster'",
+  "src": "https://github.com/google/fonts/tree/main/ofl/fasterone",
+  "bytes": 29284
+ },
+ {
+  "key": "knewave",
+  "orig": "Knewave",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by Tyler Finck. All rights reserved.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/knewave",
+  "bytes": 27564
+ },
+ {
+  "key": "sigmar",
+  "orig": "Sigmar",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Sigmar One Project Authors (https://github.com/googlefonts/sigmarone)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/sigmar",
+  "bytes": 57608
+ },
+ {
+  "key": "bagelfat",
+  "orig": "Bagel Fat One",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2022 The Bagel Fat Project Authors (https://github.com/JAMO-TYPEFACE/BagelFat)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/bagelfatone",
+  "bytes": 30872
+ },
+ {
+  "key": "rubikbubbles",
+  "orig": "Rubik Bubbles",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The Rubik Filtered Project Authors (https://github.com/NaN-xyz/Rubik-Filtered)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/rubikbubbles",
+  "bytes": 72156
+ },
+ {
+  "key": "rubikmono",
+  "orig": "Rubik Mono One",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2015 The Rubik Project Authors (mail@hubertfischer.com)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/rubikmonoone",
+  "bytes": 28500
+ },
+ {
+  "key": "nosifer",
+  "orig": "Nosifer",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Typomondo, with Reserved Font Name \"Nosifer\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/nosifer",
+  "bytes": 31636
+ },
+ {
+  "key": "eater",
+  "orig": "Eater",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Typomondo, with Reserved Font Name \"Eater\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/eater",
+  "bytes": 67196
+ },
+ {
+  "key": "butcherman",
+  "orig": "Butcherman",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Typomondo, with Reserved Font Name  \"Butcherman\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/butcherman",
+  "bytes": 47476
+ },
+ {
+  "key": "bigshot",
+  "orig": "Bigshot One",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011 by Gesine Todt. All rights reserved.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/bigshotone",
+  "bytes": 32888
+ },
+ {
+  "key": "lemon",
+  "orig": "Lemon",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Lemon Project Authors (https://github.com/etunni/lemon) with Reserved Font Name \"Lemon\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/lemon",
+  "bytes": 26432
+ },
+ {
+  "key": "boogaloo",
+  "orig": "Boogaloo",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, John Vargas Beltran (www.johnvargasbeltran.com|john.vargasbeltran@gmail.com), with Reserved Font Name \"Boogaloo\".",
+  "src": "https://github.com/google/fonts/tree/main/ofl/boogaloo",
+  "bytes": 22348
+ },
+ {
+  "key": "londrina",
+  "orig": "Londrina Solid",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Londrina Solid Authors (https://github.com/marcelommp/Londrina-Typeface), with Reserved Font Name \"Londrina Solid\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/londrinasolid",
+  "bytes": 50488
+ },
+ {
+  "key": "mysteryquest",
+  "orig": "Mystery Quest",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2012 by Font Diner, Inc DBA Sideshow (diner@fontdiner.com) with Reseved Font Name \"Mystery Quest\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/mysteryquest",
+  "bytes": 36268
+ },
+ {
+  "key": "jollylodger",
+  "orig": "Jolly Lodger",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2012 by Font Diner, Inc (diner@fontdiner.com) with Reseved Font Name \"Jolly Lodger\"",
+  "src": "https://github.com/google/fonts/tree/main/ofl/jollylodger",
+  "bytes": 33300
+ },
+ {
+  "key": "swanky",
+  "orig": "Fontdiner Swanky",
+  "rfn": false,
+  "lic": "Apache License 2.0",
+  "copy": "Copyright (c) 2010 by Font Diner, Inc. All rights reserved.",
+  "src": "https://github.com/google/fonts/tree/main/apache/fontdinerswanky",
+  "bytes": 39736
+ },
+ {
+  "key": "sancreek",
+  "orig": "Sancreek",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2011 The Sancreek Project Authors (https://github.com/googlefonts/sancreek)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/sancreek",
+  "bytes": 41212
+ },
+ {
+  "key": "ewert",
+  "orig": "Ewert",
+  "rfn": true,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright (c) 2011, Johan Kallas (johankallas@gmail.com), Copyright (c) 2011 Mihkel Virkus (mihkelvirkus@gmail.com) with Reserved Font Name Ewert.",
+  "src": "https://github.com/google/fonts/tree/main/ofl/ewert",
+  "bytes": 64608
+ },
+ {
+  "key": "smokum",
+  "orig": "Smokum",
+  "rfn": false,
+  "lic": "Apache License 2.0",
+  "copy": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.\nhttp://www.apache.org/licenses/LICENSE-2.0.html",
+  "src": "https://github.com/google/fonts/tree/main/apache/smokum",
+  "bytes": 29996
+ },
+ {
+  "key": "protestguer",
+  "orig": "Protest Guerrilla",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2020 The Protest Project Authors (https://github.com/octaviopardo/Protest)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/protestguerrilla",
+  "bytes": 23548
+ },
+ {
+  "key": "grenze",
+  "orig": "Grenze",
+  "rfn": false,
+  "lic": "SIL Open Font License 1.1",
+  "copy": "Copyright 2019, The Grenze Project Authors (https://github.com/Omnibus-Type/Grenze)",
+  "src": "https://github.com/google/fonts/tree/main/ofl/grenze",
+  "bytes": 22704
  }
 ]
