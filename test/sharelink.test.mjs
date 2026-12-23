@@ -845,6 +845,29 @@ test('tiny normals and conflicting part roles are refused', () => {
   }
 });
 
+// jumpstart-3d: steps made since 3.0.8.90 carry g: 90 (the newer geometry); without it the shape is built as before, so it must travel, and nothing else may
+test("the mark on new steps travels in a link: only the number 90", () => {
+  const plane = { o: [0, 0, 0], x: [1, 0, 0], n: [0, 0, 1] }, base = fixture("beginner-box");
+  const make = (g) => ({ ...structuredClone(base), sketches: [{ id: "s1", name: "Sketch 1", seq: 1, plane, pts: [{ id: "p1", x: 9, y: 9 }], ents: [{ id: "c1", t: "circle", c: "p1", r: 2 }] }],
+    bodies: [{ ...structuredClone(base.bodies[0]), node: { t: "revolve", sketch: "s1", profiles: [], axis: "X", axisAt: "origin", angle: 360, g, mods: [
+      { id: "m1", seq: 3, t: "shell", g, th: 2, faces: [] }, { id: "m2", seq: 4, t: "thread", g, face: { c: [0, 0, 0], t: "CYLINDRE" }, pitch: 1, length: 0, flip: false, left: false, clear: 0 },
+      { id: "m3", seq: 5, t: "bool", op: "cut", tool: { t: "revolve", sketch: "s1", profiles: [], axis: "X", axisAt: "origin", angle: 90, g, mods: [] } }] } }] });
+  const { node } = validateEnvelope(env(make(90))).bodies[0];
+  assert.deepEqual([node.g, node.mods[0].g, node.mods[1].g, node.mods[2].tool.g], [90, 90, 90, 90]);
+  validateEnvelope(env(JSON.parse(JSON.stringify(make(undefined)))));
+  for (const g of [91, 0, -90, 90.5, "90", true, null, [90], { valueOf: 90 }]) {
+    const places = [(d) => d.bodies[0].node, (d) => d.bodies[0].node.mods[0], (d) => d.bodies[0].node.mods[1], (d) => d.bodies[0].node.mods[2].tool];
+    for (const place of places) { const d = make(90); place(d).g = g; throwsShare(() => validateEnvelope(env(d)), "damaged", undefined); }
+  }
+});
+test("how a separated piece looked travels as a few letters", () => {
+  const make = (look) => { const d = structuredClone(fixture("beginner-box")); d.bodies[0].node.mods = [{ id: "m1", seq: 3, t: "piece", c: [0, 0, 0], v: 5, look }]; return d; };
+  assert.equal(validateEnvelope(env(make("1x2y3z4"))).bodies[0].node.mods[0].look, "1x2y3z4");
+  for (const look of ["", "A", "a b", "a".repeat(17), 5, null, {}]) throwsShare(() => validateEnvelope(env(make(look))), "damaged");
+  const other = make("abc"); other.bodies[0].node.mods[0] = { id: "m1", t: "shell", th: 1, faces: [], look: "abc" };
+  throwsShare(() => validateEnvelope(env(other)), "unsupported");
+});
+
 // ---------------------------------------------------------------- the JumpStart original 2.9.3 parts (#293): gear sets, their joints, Browser folders
 // A gear set as the Gears dialog's apply() in advanced.js writes it: placed at (10, 20), each gear its own body; the first holds the set.
 // fullIds: false is what the dialog really saves on a new set (only the first gear in ids; the others point back with gearPart).

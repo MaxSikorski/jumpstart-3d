@@ -2,6 +2,7 @@
 import { CAD_TRIANGLE_TARGET, contentId, readMeshFile, repairMesh, simplify } from "./meshimport.js";
 import { readLayerscape } from "./lsimport.js";
 import { objParts } from "./partsimport.js";
+import { MAKER_OF_PART as ownerOfPart } from "./ops.js"; // jumpstart-3d
 
 export const REPLACE_MODELS = ".stl,.obj,.3mf,.step,.stp,model/stl,model/obj,model/3mf,application/sla";
 
@@ -40,7 +41,6 @@ export async function replacementAsset(bytes, data, assets, cachedAssets) {
   return { asset, probeKey: `inspect:replace:${asset}:${digest}` };
 }
 
-const ownerOfPart = { gearPart: "gear", jigPart: "jig", binPart: "bin", binLid: "bin", hingePart: "hinge", fitPart: "fitcase", lampPart: "lamp", gameboardPart: "gameboard" }; // jumpstart-3d: the last three, makers of the JumpStart original 3.0.8.90
 const origins = ["gear", "jig", "fastener", "bin", "hinge", "sculpt", "codeCad", "turned", "fitcase", "lamp", "gameboard", "storageOf", "lampGen", "gbGen", ...Object.keys(ownerOfPart)];
 export function replaceBodyNode(doc, body, node) {
   const removedJoints = new Set();

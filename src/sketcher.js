@@ -125,15 +125,20 @@ export class Sketcher {
       cancel: () => {
         if (this.free) { this.free = null; this.redraw(); }
         if (this.fdraw) this.fingerLift(null, true);
-        // jumpstart-3d: the first finger of a pinch landed on a line: that is not a drag of the line (it stopped the pinch from sizing the shape)
-        if (this.drag) { if (this.drag.moved) store.setPreview(null); this.drag = null; this.cursor = null; this.redraw(); }
+        // jumpstart-3d: the first finger of a pinch landed on a line: that is not a drag of the line (it stopped the pinch from sizing the shape), and not a pick
+        // either, so what was picked before stays picked: a pinch sizes that, or zooms the view
+        if (this.drag) {
+          if (this.drag.moved) store.setPreview(null);
+          this.sel = this.drag.selBefore; this.drag = null; this.cursor = null; this.redraw();
+          this.app.onSketchSelection && this.app.onSketchSelection();
+        }
       },
       // while a drawing tool is in hand a finger never turns the view (the sketch lies flat facing
       // you): one finger on empty space slides the view, two fingers pan and zoom, or pinch shapes
       // picked to size them. With no tool in hand (Select) a finger turns the view as usual.
       flatNav: () => !!this.sketch && this.tool !== "select",
       tapPicks: () => !!this.sketch && this.tool === "select", // jumpstart-3d: a quick short finger slide counts as a tap only here (viewport.js)
-      dblTap: true,
+      dblTap: () => this.tool === "spline" && !!this.state, // jumpstart-3d: only here do two quick taps mean "finished" (viewport.js); they add no point
       pinchStart: (c, pts) => this.pinchStart(c, pts),
       pinch: (k) => this.pinchMove(k),
       pinchEnd: () => this.pinchEnd(),
@@ -229,7 +234,7 @@ export class Sketcher {
     if (this.shapesWait) return;
     this.shapesWait = loadShapes().then(
       () => { this.shapesWait = null; if (this.active && this.tool === "shape") { this.app.onSketchTool && this.app.onSketchTool("shape"); this.redraw(); } },
-      (err) => { this.shapesWait = null; console.warn("Sketch shapes did not load", err); if (this.active && this.tool === "shape") this.app.toast && this.app.toast("The shapes could not be loaded. Check the connection, then click in the sketch to try again.", "err"); },
+      (err) => { this.shapesWait = null; console.warn("Sketch shapes did not load", err); if (this.active && this.tool === "shape") this.app.toast && this.app.toast("The shapes could not be loaded: " + ((err && err.message) || "check the connection") + ". Then click in the sketch to try again.", "err"); },
     );
   }
 
@@ -671,6 +676,7 @@ export class Sketcher {
     for (const x of ents) {
       if (x.t === "circle") { const q = P.get(x.c); if (q) corners.push([q.x - x.r, q.y - x.r], [q.x + x.r, q.y + x.r]); }
       else for (const id of entPts(x)) { const q = P.get(id); if (q) corners.push([q.x, q.y]); }
+      if (x.t === "text") { const q = P.get(x.p), b = q && textBounds({ str: x.str, size: x.size || 10, x: q.x, y: q.y, angle: x.angle || 0, font: x.font || "sans" }); if (b) corners.push([b.minX, b.minY], [b.maxX, b.maxY]); } // jumpstart-3d: a text is as big as its letters, not as its one point
       if (x.t === "arc") { const cc = P.get(x.c), a = P.get(x.a); if (cc && a) { const r = Math.hypot(a.x - cc.x, a.y - cc.y); corners.push([cc.x - r, cc.y - r], [cc.x + r, cc.y + r]); } }
     }
     if (!corners.length) return false;
@@ -680,6 +686,7 @@ export class Sketcher {
       const q = this.vp.project(new THREE.Vector3(x, y, 0).applyMatrix4(this.mat));
       x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]);
     }
+    if (!(Math.max(mx1 - mx0, my1 - my0) > 1e-6)) return false; // jumpstart-3d: only a point is picked: it has no size, so the pinch zooms the view
     const pad = 60;
     const inside = (p) => { const [lx, ly] = this.vp.local(p); return lx > x0 - pad && lx < x1 + pad && ly > y0 - pad && ly < y1 + pad; };
     if (!inside(c) && !(pts || []).some(inside)) return false;
@@ -709,7 +716,7 @@ export class Sketcher {
     if (!ps) return;
     // never so small it vanishes; steps of 1% so the sizes come out tidy
     k = Math.max(0.05, Math.round(k * 100) / 100);
-    if (ps.size0 * k < 0.5) k = 0.5 / ps.size0;
+    k = Math.max(k, Math.min(1, 0.5 / ps.size0)); // jumpstart-3d: a shape already under 0.5 mm does not jump up to it
     ps.k = k;
     store.setPreview((doc) => {
       const sk = findSketch(doc, ps.id);
@@ -1191,7 +1198,7 @@ export class Sketcher {
 
   // ------------------------------------------------------------ select & drag
   selectDown(e, raw) {
-    const hit = this.pickEnt(raw);
+    const hit = this.pickEnt(raw), selBefore = new Set(this.sel); // jumpstart-3d: selBefore: put back when a second finger makes it a pinch
     if (!hit) {
       if (!e.shiftKey) this.sel.clear();
       this.redraw();
@@ -1214,7 +1221,7 @@ export class Sketcher {
     // jumpstart-3d: fixed constraint. A pinned point (on the origin, or Fixed) stays and the solver moves the rest about it: a drag is refused only when the grabbed point is pinned, or when every point of the shape is
     else if (hit.startsWith("pt:") ? isPinned(sk, pids[0]) : pids.length && pids.every((pid) => isPinned(sk, pid))) pids = [];
     const textEnt = !hit.startsWith("pt:") && sk.ents.find((x) => x.id === hit && x.t === "text");
-    this.drag = { start: raw, pids, orig: new Map(sk.pts.filter((p) => pids.includes(p.id)).map((p) => [p.id, [p.x, p.y]])), moved: false, hit, add: e.shiftKey, text: textEnt ? textEnt.id : null };
+    this.drag = { start: raw, pids, orig: new Map(sk.pts.filter((p) => pids.includes(p.id)).map((p) => [p.id, [p.x, p.y]])), moved: false, hit, add: e.shiftKey, text: textEnt ? textEnt.id : null, selBefore };
     this.redraw();
     return true;
   }

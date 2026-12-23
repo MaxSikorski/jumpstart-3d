@@ -26,6 +26,7 @@ import { initCam } from "./cam.js";
 import { initTutorials } from "./tutorials.js";
 import * as THREE from "three";
 import { Viewport, ViewCube } from "./viewport.js";
+import { lazyModule } from "./lazyload.js"; // jumpstart-3d
 import { KernelClient, planEngines } from "./kernelClient.js";
 // jumpstart-3d: the extra fonts (fonts_more.js) load on first use: morefonts.js, not an import here
 import { initMoreFonts } from "./morefonts.js";
@@ -177,6 +178,7 @@ function boot() {
     onReady: () => { load.ready(); app.status(); }, // jumpstart-3d: load. no hold: the splash is already gone
     onResults: () => {
       app.scene.refresh(); app.stepProgress.reconcile(); app.status(); app.onBuilt && app.onBuilt();
+      app.command && app.command.onBuilt && app.command.onBuilt(); // jumpstart-3d: a tool that waits for a body
       app.advanced && app.advanced.showBuildErrors();
       app.advanced && app.advanced.afterBuild && app.advanced.afterBuild();
       // frame the design once its first meshes arrive
@@ -229,31 +231,33 @@ app.colorLitho = initColorLitho(app);
 { const sv = document.getElementById("sp-ver"); if (sv) sv.textContent = "Version " + BUILD_LABEL; }
 app.bricks = initBricks(app);
 // jumpstart-3d: load the studio on its first open, sharing one import across clicks.
+// lazyload.js: a load that failed (offline) works again on the next click, without a reload
+const loadMarble = lazyModule(() => import("./marble.js")), loadScan = lazyModule(() => import("./scanstudio.js"));
 let marbleLoading;
 app.openMarble = async () => {
   try {
-    marbleLoading ??= import("./marble.js").then(({ initMarble }) => (app.marble = initMarble(app)));
+    marbleLoading ??= loadMarble().then(({ initMarble }) => (app.marble = initMarble(app)));
     (await marbleLoading).open();
   } catch (error) {
     marbleLoading = undefined;
-    app.toast("Could not open Marble Run Maker: " + error.message, "err");
+    app.toast("Could not open Marble Run Maker: " + error.message + ".", "err");
   }
 };
 // jumpstart-3d: Scan Studio (the JumpStart original 3.0.8.6, ~67 KB gzipped) loads on its first open, the same way. app.scanStudio stays
 // an object with open() so the original's call sites work; load() hands tests the studio itself (null until then: app.scanStudio.studio).
 let scanLoading, scanStudio = null;
 app.scanStudio = {
-  load: () => (scanLoading ??= import("./scanstudio.js").then(({ initScanStudio }) => (scanStudio = initScanStudio(app)))),
+  load: () => (scanLoading ??= loadScan().then(({ initScanStudio }) => (scanStudio = initScanStudio(app)))),
   async open() {
     try { (await app.scanStudio.load()).open(); }
-    catch (error) { scanLoading = undefined; app.toast("Could not open Scan Studio: " + error.message, "err"); }
+    catch (error) { scanLoading = undefined; app.toast("Could not open Scan Studio: " + error.message + ".", "err"); }
   },
   close: () => scanStudio && scanStudio.close(),
   get isOpen() { return !!scanStudio && scanStudio.isOpen; },
   get studio() { return scanStudio; },
 };
 app.dowelForge = initDowelForge(app);
-app.academy = initAcademy(app, { docName: () => store.doc.name }); // jumpstart-3d: open(), home() and report() load the window the first time (one shared import, a toast on failure)
+app.academy = initAcademy(app, { docName: () => store.doc.name, loadUI: lazyModule(() => import("./academy.js")) }); // jumpstart-3d: open(), home() and report() load the window the first time (one shared import, a toast on failure)
 app.beamSend = initBeamSend(app);
 app.voxel = initVoxel(app);
   // Save makes a new version (v1, v2...); the number shows next to the name
@@ -344,7 +348,7 @@ app.voxel = initVoxel(app);
   new ResizeObserver(() => document.documentElement.style.setProperty("--topbar-h", document.querySelector(".topbar").offsetHeight + "px")).observe(document.querySelector(".topbar"));
   onUnit(() => {
     fillSnapSizes();
-    $("unit-toggle").textContent = unitName();
+    showUnitName();
     app.sketcher.unitChanged && app.sketcher.unitChanged();
     if (app.command && app.command.render) app.command.render();
     if (app.mode === "beginner" && app.beginner) app.beginner.refresh("units");
@@ -361,7 +365,7 @@ app.voxel = initVoxel(app);
   $("snap-obj").onclick = () => app.setObjectSnap(!app.objectSnap);
   // the Snap to menu: grid and / or objects & bodies
   const smenu = $("snap-menu"), smore = $("snap-more");
-  const syncSnapMenu = () => { $("snap-grid-chk").checked = app.snapOn; $("snap-obj-chk").checked = app.objectSnap; $("snap-face-chk").checked = app.faceSnap; /* jumpstart-3d: face snap */ };
+  const syncSnapMenu = () => { $("snap-grid-chk").checked = app.snapOn; $("snap-obj-chk").checked = app.objectSnap; $("snap-face-chk").checked = app.faceSnap; /* jumpstart-3d: face snap */ $("grid-show-chk").checked = !app.gridOff; $("pen-chk").checked = app.penOn || app.tabletOn; /* jumpstart-3d: a phone's Grid and Pen */ };
   smore.onclick = (e) => {
     e.stopPropagation(); smenu.hidden = !smenu.hidden; smore.setAttribute("aria-expanded", !smenu.hidden); syncSnapMenu();
     // it opens upward from the button (the status bar would clip it)
@@ -371,6 +375,8 @@ app.voxel = initVoxel(app);
   $("snap-grid-chk").onchange = (e) => app.setSnap(e.target.checked);
   $("snap-obj-chk").onchange = (e) => app.setObjectSnap(e.target.checked);
   $("snap-face-chk").onchange = (e) => app.setFaceSnap(e.target.checked); // jumpstart-3d: face snap
+  $("grid-show-chk").onchange = (e) => app.setGridShown(e.target.checked); // jumpstart-3d: a phone's Grid and Pen
+  $("pen-chk").onchange = (e) => { app.setPenMode(e.target.checked); syncSnapMenu(); };
   window.addEventListener("pointerdown", (e) => { if (!smenu.hidden && !smenu.contains(e.target) && !smore.contains(e.target)) { smenu.hidden = true; smore.setAttribute("aria-expanded", "false"); } });
   app.syncSnapMenu = syncSnapMenu;
   // the sketch palette's snap checkbox drives the same setting
@@ -599,6 +605,8 @@ app.exitSketch = function (keepSlice = false) {
 // ------------------------------------------------------------------ preferences (this browser)
 // the snap sizes on offer follow the units (values stay in mm)
 const snapPick = { mm: "1", in: String(25.4 / 16) };
+// jumpstart-3d: "mm · millimetres"; a phone shows the short part only (.unit-long in index.html)
+function showUnitName() { const [short, long] = unitName().split(" · "); $("unit-toggle").replaceChildren(el("span", {}, short, el("span", { class: "unit-long" }, " · " + long))); }
 function fillSnapSizes() {
   const sel = $("snap"), u = getUnit();
   sel.innerHTML = "";
@@ -623,7 +631,7 @@ function loadPrefs() {
   if (p.grid) snapPick.mm = p.grid;
   if (p.gridIn) snapPick.in = p.gridIn;
   fillSnapSizes();
-  $("unit-toggle").textContent = unitName();
+  showUnitName();
   app.objectSnap = p.obj !== false;
   app.faceSnap = p.faces !== false; // jumpstart-3d: face snap
   $("snap-obj").setAttribute("aria-pressed", app.objectSnap);

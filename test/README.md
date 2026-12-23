@@ -63,6 +63,10 @@ suite runs on GitHub Actions: the smoke and golden specs gate every pull request
 | `port30890-client.test.mjs` | The same port, the page's side: the chat in a design file (text only, no buttons), a quick finger slide is a tap only where a tap just picks, `JS3D.ready` and the Import card see every engine, `JS3D.export("step")` names a body that is missing from the file, the Neon Sign Builder loads only its fonts |
 | `makers.test.mjs` | The new makers' dialogs and `advanced.js` with stand-ins for the page: make, edit, move and copy a set, wrong or huge settings from a file, separated pieces, Automatic extrude, Finish sketch, an old Revolve's axis |
 | `makerguard.test.mjs` | Saved maker settings (case, lamp, gameboard, trophy) with hostile numbers, lists and names: always cleaned, never thrown |
+| `port30890-same-shape.test.mjs` | 68 saved recipes (shells, revolves, threads, cuts, text, splits) give the same volume, solids, faces and box as before the 3.0.8.90 port, built cold and from the cache |
+| `port30890-advanced.test.mjs` | Copied maker sets, separated pieces, one Undo per cut, the marker on new steps, Edit opening the right dialog |
+| `port30890-touch.test.mjs` | Pinching in a sketch, taps, the Chat Builder's part words, Fitted Case outlines and kept features |
+| `showwhole.test.mjs` | Where a maker's new object is shown beside its dialog |
 | `port30890-data.test.mjs` | Data rules of the 3.0.8.90 port: your own fonts survive a save, doubling mirrors are stopped, copied makers name their own parts, share links and project files with the new steps |
 | `dowelforge.test.mjs` | Dowel Connector Forge: what its sandboxed page may send into the design, and the project files that page opens |
 | `upstream3082.spec.mjs` | Both builds: parameter-bound angled extrusion, smart fillet, hexagon pipe, and Marble Run Maker from More through Send to design |

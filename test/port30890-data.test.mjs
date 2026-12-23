@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bridge } from "./bridgenode.mjs"; // stand-ins for the page, and where "three" is
 
-const { pruneAssets, splitMeshDoc, tooManyCopies } = await import("../src/meshstore.js");
+const { clipAssets, pasteAssets, pruneAssets, splitMeshDoc, tooManyCopies } = await import("../src/meshstore.js");
 const { store, newDoc, resolveNode, bodyKey, freezeNode, regionsFor, findBody } = await import("../src/store.js");
 const { SceneSync } = await import("../src/scene.js");
 const { registerFont, FONT_DATA } = await import("../src/fonts.js");
@@ -301,4 +301,26 @@ test("a link that doubles its bodies is refused at once", () => {
   refused(design(doubling(40)), "toolarge", /repeats its bodies/);
   assert.ok(performance.now() - start < 2000);
   check(design(doubling(8)));
+});
+
+test("copied text brings its own font into another design", () => {
+  const font = { kind: "font", name: "Mine", data: "AAEAAA==" }, text = { id: "a", node: { t: "prim", kind: "text", p: { text: "Hi", font: "user-abc123" }, mods: [] } };
+  const clip = clipAssets([text], { assets: { "font:user-abc123": font, "font:user-zzz999": font } });
+  assert.deepEqual(clip.map(([id]) => id), ["font:user-abc123"]); // only what it uses
+  const other = { bodies: [] };
+  pasteAssets(other, clip);
+  assert.equal(other.assets["font:user-abc123"], font);
+  const kept = { assets: { "font:user-abc123": "already here" } };
+  pasteAssets(kept, clip);
+  assert.equal(kept.assets["font:user-abc123"], "already here");
+  pasteAssets(other, undefined); // nothing copied with the bodies
+});
+
+test("deleting a maker's main body leaves ordinary bodies; Undo gives the set back", () => {
+  const box = (id, x = {}) => ({ id, name: id, seq: 1, color: "#888888", m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], node: { t: "prim", kind: "box", p: { w: 5, d: 5, h: 5 }, mods: [] }, ...x });
+  store.load({ ...newDoc("Lamp"), bodies: [box("main", { lamp: { ids: { shade: "shade" } } }), box("shade", { lampPart: "main" })] });
+  ops.deleteBodies(["main"]);
+  assert.equal(findBody(store.doc, "shade").lampPart, undefined);
+  store.undo();
+  assert.equal(findBody(store.doc, "shade").lampPart, "main");
 });

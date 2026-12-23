@@ -214,11 +214,11 @@ const PIPE_COIL_SECTIONS = new Set(["circle", "square", "triangle", "triangle-in
 export const FASTENER_KINDS = new Set(["hexbolt", "shcs", "button", "flat", "set", "wood", "rod", "nut", "nyloc", "sqnut", "washer", "lockw", "insert", "dowel", "cutter"]);
 const BODY_KEYS = new Set(["id", "name", "seq", "color", "hole", "hidden", "m", "node", "brick", "media", "locked", "fastener", "bin", "binLid", "binPart", "hinge", "hingePart", "gear", "gearPart", "folder", "jig", "jigPart", "kit", "autoform", "scan", "storageOf", "fitcase", "fitPart", "lamp", "lampPart", "lampGen", "gameboard", "gameboardPart", "gbGen"]); // storageOf ... gbGen: jumpstart-3d: the makers of the JumpStart original 3.0.8.90 // autoform, scan: jumpstart-3d: a formed sheet's settings (bender.js) and a scan's triangle count (scanstudio.js), the JumpStart original 3.0.8.62 // kit: jumpstart-3d: the shape library object a body came from (the JumpStart original 3.0.8.5) // fastener: the Fasteners dialog's settings (the JumpStart original 2.7.8, with our thread fit)
 const NODE_TYPES = new Set(["prim", "extrude", "revolve", "sweep", "pipe", "coil", "group", "loft", "mirror", "placed", "mesh", "step", "storage", "embossed"]);
-const NODE_KEYS = new Set(["t", "id", "name", "color", "hidden", "kind", "p", "mods", "exprs", "exprUnits", "children", "sketch", "profiles", "dist", "mode", "dist2", "axis", "axisWorld", "angle", "path", "orient", "taper", "tilt", "tiltDir", "twist", "chain", "section", "size", "size2", "cr", "points", "inner", "arm", "rot", "hollow", "wall", "edgeSegs", "railEdgeSegs", "railScale", "sections", "rail", "ruled", "closed", "src", "srcM", "srcBody", "plane", "asset", "k", "left", "pitch", "turns", "pos", "d", "h", "stretch", "keepPos", "regions", "op", "parts", "bottom", "firstPart", "fullDetail", "multi", "connect", "idx", "items", "axisAt", "axisGap", "axisAngle", "axisEdge"]); // connect ... axisEdge: jumpstart-3d: the JumpStart original 3.0.8.90 // multi: jumpstart-3d: a multicolor group (the JumpStart original 3.0.8.5)
+const NODE_KEYS = new Set(["t", "id", "name", "color", "hidden", "kind", "p", "mods", "exprs", "exprUnits", "children", "sketch", "profiles", "dist", "mode", "dist2", "axis", "axisWorld", "angle", "path", "orient", "taper", "tilt", "tiltDir", "twist", "chain", "section", "size", "size2", "cr", "points", "inner", "arm", "rot", "hollow", "wall", "edgeSegs", "railEdgeSegs", "railScale", "sections", "rail", "ruled", "closed", "src", "srcM", "srcBody", "plane", "asset", "k", "left", "pitch", "turns", "pos", "d", "h", "stretch", "keepPos", "regions", "op", "parts", "bottom", "firstPart", "fullDetail", "multi", "connect", "idx", "items", "axisAt", "axisGap", "axisAngle", "axisEdge", "g"]); // g: jumpstart-3d: see newGeometry // connect ... axisEdge: jumpstart-3d: the JumpStart original 3.0.8.90 // multi: jumpstart-3d: a multicolor group (the JumpStart original 3.0.8.5)
 const PRIM_KINDS = new Set(["box", "cylinder", "tube", "cone", "pyramid", "prism", "wedge", "sphere", "hemisphere", "torus", "text", "star", "heart", "roof", "roundroof", "paraboloid", "gem", "capsule", "arrow", "spring"]);
 const CHILD_KEYS = new Set(["node", "m", "hole", "color", "name", "hidden", "id", "seq"]);
 const MOD_TYPES = new Set(["fillopen", "fillet", "chamfer", "hole", "bool", "keeppiece", "halfspace", "sketchsplit", "splitface", "offset", "shell", "emboss", "facepat", "thread", "scale", "pattern", "bend", "piece", "honeycomb"]); // bend: jumpstart-3d: Fold and Curve (the JumpStart original 3.0.8.5)
-const MOD_KEYS = new Set(["keep", "id", "seq", "t", "exprs", "exprUnits", "angle", "at", "ax1", "ax2", "cax", "cbDepth", "cbDia", "center", "chain", "smart", "clear", "closed", "cn", "count", "csAngle", "csDia", "curves", "d", "depth", "dia", "dir", "edges", "face", "faces", "feats", "flip", "k", "kind", "left", "length", "m", "mode", "n", "n1", "n2", "o", "op", "p", "piece", "pitch", "plane", "poly", "r", "s1", "s2", "sets", "side", "sym", "th", "through", "tip", "tool", "what", "size", "x", "str", "font", "along", "mirror", "reverse", "sketch", "tapped", "hidden", "src", "sole", "rib", "kh", "u", "sgn", "f", "pos", "a", "b", "q", "dirName", "taper", "pic", "c", "v", "all", "i", "style", "axis", "cell", "wall", "stretch", "spin", "core", "centerH", "spine", "base", "sheets", "fold", "open", "smooth"]); // u … dirName: jumpstart-3d: bend steps
+const MOD_KEYS = new Set(["keep", "id", "seq", "t", "exprs", "exprUnits", "angle", "at", "ax1", "ax2", "cax", "cbDepth", "cbDia", "center", "chain", "smart", "clear", "closed", "cn", "count", "csAngle", "csDia", "curves", "d", "depth", "dia", "dir", "edges", "face", "faces", "feats", "flip", "k", "kind", "left", "length", "m", "mode", "n", "n1", "n2", "o", "op", "p", "piece", "pitch", "plane", "poly", "r", "s1", "s2", "sets", "side", "sym", "th", "through", "tip", "tool", "what", "size", "x", "str", "font", "along", "mirror", "reverse", "sketch", "tapped", "hidden", "src", "sole", "rib", "kh", "u", "sgn", "f", "pos", "a", "b", "q", "dirName", "taper", "pic", "c", "v", "all", "i", "style", "axis", "cell", "wall", "stretch", "spin", "core", "centerH", "spine", "base", "sheets", "fold", "open", "smooth", "g", "look"]); // u … dirName: jumpstart-3d: bend steps
 const SKETCH_KEYS = new Set(["id", "name", "seq", "plane", "pts", "ents", "hidden", "onBody", "faceCenter", "fromFace", "cons", "image"]);
 const ENT_KEYS = {
   line: ["a", "b"], circle: ["c", "r"], arc: ["c", "a", "b"], spline: ["pts", "closed"], point: ["p"], text: ["p", "str", "size", "angle", "font"],
@@ -243,9 +243,11 @@ function nonnegative(v, what) { if (!(num(v, what) >= 0 && v <= LIMITS.MEASURE))
 function count(v, max, what) { if (!Number.isInteger(v) || v < 1 || v > max) throw damaged(what); }
 
 // jumpstart-3d: fields only one kind of step has; on any other step they are as unknown as any other field
-const ONLY_ON = { bend: ["taper"], emboss: ["pic"], piece: ["c", "v", "all", "i"], honeycomb: ["style", "axis", "cell", "wall", "stretch", "spin", "core", "centerH", "spine", "base", "sheets", "fold", "open", "smooth"] };
+const ONLY_ON = { bend: ["taper"], emboss: ["pic"], piece: ["c", "v", "all", "i", "look"], honeycomb: ["style", "axis", "cell", "wall", "stretch", "spin", "core", "centerH", "spine", "base", "sheets", "fold", "open", "smooth"] };
 const within = (v, lo, hi, what) => { if (!(num(v, what) >= lo && v <= hi)) throw damaged(what); };
 const wholeWithin = (v, lo, hi, what) => { within(v, lo, hi, what); if (!Number.isInteger(v)) throw damaged(what); };
+// jumpstart-3d: the mark on steps made since the JumpStart original 3.0.8.90 (advanced.js featureNode): they use its newer geometry, a step without it is built as before
+const newGeometry = (o) => { if (o.g !== undefined && o.g !== 90) throw damaged("a step's version"); };
 const oneOf = (v, list, what) => { if (!list.includes(v)) throw damaged(what); };
 const optional = (o, checks) => { for (const [k, check] of Object.entries(checks)) if (o[k] !== undefined) check(o[k]); };
 const spot = (v, what) => { if (vec(v, 3, what).some((x) => Math.abs(x) > LIMITS.MEASURE)) throw damaged(what); };
@@ -256,6 +258,7 @@ function pieceStep(m) {
   const piece = (p, what) => { spot(p.c, what); if (!(num(p.v, what) > 0 && p.v <= LIMITS.MEASURE ** 3)) throw damaged(what); };
   piece(m, "a separated piece");
   if (m.n !== undefined) wholeWithin(m.n, 1, LIMITS.PIECES, "a piece count");
+  if (m.look !== undefined && !(typeof m.look === "string" && /^[0-9a-z]{1,16}$/.test(m.look))) throw damaged("a separated piece"); // how it looked when it was separated
   if ((m.all === undefined) !== (m.i === undefined)) throw damaged("a separated piece");
   if (m.all === undefined) return;
   for (const p of arr(m.all, "the pieces of a cut", LIMITS.PIECES)) { obj(p, "a piece of a cut"); allow(p, new Set(["c", "v"]), "a piece of a cut"); piece(p, "a piece of a cut"); }
@@ -1015,6 +1018,7 @@ function node(n, ctx, what) {
   if (n.fullDetail !== undefined && (t !== "mesh" || !bool(n.fullDetail, "the full-detail flag"))) throw damaged("the full-detail flag");
   // jumpstart-3d: the JumpStart original 3.0.8.90
   if ((n.idx !== undefined && t !== "storage") || (n.items !== undefined && t !== "embossed")) throw damaged("a shape setting");
+  newGeometry(n);
   revolveOptions(n, n.sketch !== undefined || n.profiles !== undefined);
   if (n.op !== undefined && (t !== "group" || !["intersect", "compound", "union", "cut"].includes(n.op))) throw damaged("a group's operation");
   if (n.connect !== undefined) {
@@ -1045,6 +1049,7 @@ function node(n, ctx, what) {
         if (m.m !== undefined) mat16(m.m, "a cutting shape placement");
       } else if (m.src !== undefined && !(m.t === "keeppiece" && m.src === "import")) throw damaged("a modifier source"); // STEP parts (#173): the piece of an imported file
       for (const [t, keys] of Object.entries(ONLY_ON)) for (const k of keys) if (m.t !== t && m[k] !== undefined) throw unsupported("a modifier has " + k); // jumpstart-3d
+      newGeometry(m);
       if (m.t === "piece") pieceStep(m);
       if (m.t === "honeycomb") honeycombStep(m);
       if (m.t === "emboss" && m.pic !== undefined) tracedPicture(m.pic);

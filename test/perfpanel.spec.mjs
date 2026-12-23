@@ -132,7 +132,12 @@ test("Rebuild all builds every body again: it skips the browser's saved meshes a
   expect(r).toEqual({ rows: ["Ball", "Block", "Post", "Rounded", "Tall box"], lookups: 0, seeded: 0, disk: true });
 });
 
+// "Save memory" means one engine, so the tests of the second engine ask for more; the next test goes back
+const twoEngines = () => page.evaluate(() => { const k = window.__app.kernel; Object.assign(k.dev, { cores: 4, mem: 8 }); k.setSpeed("auto"); });
+test.afterEach(() => page.evaluate(() => window.__app.kernel.setSpeed("save")).catch(() => {}));
+
 test("a body built in the second engine is recorded too, and the record waits for it", async () => {
+  await twoEngines();
   await populatePanel();
   await page.evaluate(() => {
     const k = window.__app.kernel;
@@ -154,6 +159,7 @@ test("a body built in the second engine is recorded too, and the record waits fo
 });
 
 test("edits while the second engine is busy are each their own record; the slow body lands on its own when it ends", async () => {
+  await twoEngines();
   await page.evaluate(() => JS3D.newDesign("beginner"));
   await page.evaluate(() => {
     window.__slow = { delay: { match: "41.7", ms: 8000 } }; // the second engine takes 8 s over this body

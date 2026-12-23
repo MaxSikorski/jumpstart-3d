@@ -23,10 +23,13 @@ self.addEventListener("fetch", (e) => {
   let key = url.origin + url.pathname; // a query string (link previews) does not matter
   if (req.mode === "navigate" && key === scope.href + "index.html") key = scope.href;
   if (onUse().includes(key)) { // saved into this version's cache the first time it arrives whole
-    e.respondWith(caches.match(key, { cacheName: CACHE }).then((hit) => hit || fetch(req).then((res) => {
+    // "no-cache" as at install: an older build's copy in the browser's HTTP cache must not become this version's. And when the page itself asks for
+    // a fresh one (helperpages.js, after a file of another build), the server answers and that is kept; without a connection the saved one stands.
+    const fresh = req.cache === "no-cache" || req.cache === "reload";
+    e.respondWith(caches.match(key, { cacheName: CACHE }).then((hit) => (hit && !fresh ? hit : fetch(req, { cache: "no-cache" }).then((res) => {
       if (res.ok && res.status === 200) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(key, copy))); }
       return res;
-    })));
+    }, (err) => { if (hit) return hit; throw err; }))));
     return;
   }
   if (!urls().includes(key)) return; // og-image.png, sw.js itself: the network as usual

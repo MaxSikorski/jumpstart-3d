@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { isSafeMediaSrc, warnUnsafeMedia } from "./safeurl.js"; // jumpstart-3d: project pictures cannot fetch URLs
 import { theme, sketchColor, sketchScaled } from "./theme.js";
 import { thickLines } from "./thickline.js";
-import { assetPayload, equalBytes, nodeAssets, tooManyCopies, TOO_MANY } from "./meshstore.js"; // jumpstart-3d: detect changed imported bytes; mark bodies that repeat too much
+import { assetPayload, equalBytes, nodeAssets, ownFontIds, tooManyCopies, TOO_MANY } from "./meshstore.js"; // jumpstart-3d: detect changed imported bytes; mark bodies that repeat too much
 import { store, resolveNode, bodyKey, regionsFor, sketchTexts } from "./store.js"; // jumpstart-3d: store, for the load count
 import { fontAssetKey } from "./fontguard.js"; // jumpstart-3d
 import { textContours } from "./textgeo.js";
@@ -393,7 +393,7 @@ export class SceneSync {
       }
       b._key = key;
       keys.add(key);
-      const assets = replaced.size || pending.size ? [...nodeAssets(resolved)] : [];
+      const assets = replaced.size || pending.size ? [...nodeAssets(resolved), ...ownFontIds(resolved)] : []; // jumpstart-3d: fonts
       const view = this.views.get(b.id);
       if (view && assets.some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
       // The hash callback resyncs the scene. Wait for the final cache key before building.

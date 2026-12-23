@@ -11,7 +11,7 @@
 import * as THREE from "three";
 import { store, findBody, IDENTITY, nextSeq } from "./store.js";
 import { uid } from "./util.js";
-import { PRIM_DEFAULTS, nextName, groupBodiesChecked } from "./ops.js";
+import { PRIM_DEFAULTS, nextName, groupBodiesChecked, copyMakerSets } from "./ops.js"; // jumpstart-3d: copyMakerSets
 import { getUnit } from "./units.js";
 import { ASSETS } from "./gameassets.js";
 import { RULE_WHEN, RULE_DO, SKIES, MUSIC, CAMERAS, WEATHER } from "./gameruntime.js";
@@ -46,6 +46,26 @@ const PRIMS = [
 ];
 const PRIM_OF = new Map(); for (const [k, ws] of PRIMS) for (const w of ws) PRIM_OF.set(w, k);
 const PRIM_SAY = { box: "box", cylinder: "cylinder", sphere: "ball", cone: "cone", pyramid: "pyramid", wedge: "wedge", torus: "ring", tube: "tube", hemisphere: "dome", prism: "prism", star: "star", heart: "heart", gem: "gem", capsule: "capsule", arrow: "arrow", spring: "spring", roof: "roof", paraboloid: "paraboloid", text: "text" };
+
+// jumpstart-3d: is this message about a hinge, gears or a fastener? Two rules. "Insert" with something after it is the verb, not a heat-set
+// insert ("insert a box", but "an M3 insert"). And the first thing named is the thing to make: "a box with screws" is a box, "4 screws for the
+// box" are screws ("in the box", "for my mug" only say where it goes). names(text): does the chat know a thing in it? Returns { kind, t } or null.
+const PART_WORDS = {
+  hinge: /\bhinges?\b/, gear: /\b(gears?|cogs?|cogwheels?|rack and pinion|planetary|sun and planets?|pinion)\b/,
+  fastener: /\b(bolts?|nuts?|washers?|screws|screw(?![- ]?(holes?|lids?|caps?|tops?|on (lid|cap))\b)|heat[- ]?set|inserts?|dowel pins?|threaded rods?|nylocs?)\b/,
+};
+export function partAsked(t0, names) {
+  const t = t0.replace(/((?:^|\b(?:please|and|then|now|also|you|to))\s*)insert(?=\s+\S)(?!\s+(?:m\s?\d|#?\d+[-/]\d)[\dmx×., "/#-]*$)/g, "$1add");
+  for (const [kind, re] of Object.entries(PART_WORDS)) {
+    const m = t.match(re);
+    if (!m) continue;
+    const before = t.slice(0, m.index).replace(/\b(can|could|would) you\b|\bhex(agon(al)?)?\b|\w+[- ]head\b/g, " ")
+      .replace(/\b(in|on|into|onto|to|for|through|inside|of) (the|my|this|that|these|those|each|it)\b.*?(?=,|\b(put|add|make|place|create|give|i)\b|$)/g, " ")
+      .replace(/[\w-]+\s*$/, " "); // the word right before it belongs to it: "spring washer", "ring gear"
+    return names(before.replace(/\s+/g, " ")) ? null : { kind, t };
+  }
+  return null;
+}
 
 // ------------------------------------------------------------------ small helpers
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -425,14 +445,13 @@ export function initChatBuilder(app) {
   }
   function partsIntent(text, t, dims, col) {
     if (!isCadTools()) return null;
-    const wantsHinge = /\bhinges?\b/.test(t), wantsGear = /\b(gears?|cogs?|cogwheels?|rack and pinion|planetary|sun and planets?|ring gear|pinion)\b/.test(t);
-    const wantsFast = /\b(bolts?|nuts?|washers?|screws?|heat[- ]?set|threaded inserts?|inserts?|dowel pins?|threaded rods?|grub screws?|set screws?|nylocs?)\b/.test(t) && !/\bscrew ?holes?\b/.test(t);
-    if (!wantsHinge && !wantsGear && !wantsFast) return null;
+    const part = partAsked(t, (s) => findRecipe(s) || findPrim(s)); // jumpstart-3d
+    if (!part) return null;
     // (a question about one, not a request: "what is a hinge?")
     if (/^\s*(what('?s| is| are)|why|explain)\b/.test(t) && !VERB_MAKE.test(t)) return null;
-    if (wantsHinge) return hingeIntent(text, t);
-    if (wantsGear) return gearIntent(text, t);
-    return fastenerIntent(text, t);
+    if (part.kind === "hinge") return hingeIntent(text, t);
+    if (part.kind === "gear") return gearIntent(text, t);
+    return fastenerIntent(text, part.t);
   }
   // a change to the hinge, gears or fastener just made: "make it longer", "more teeth", "add threads"
   function partFollow(text, t) {
@@ -719,7 +738,7 @@ export function initChatBuilder(app) {
     { name: "Phone stand", words: ["phone stand", "phone holder", "tablet stand", "stand"], make: (o) => { const w = o.w || 80; return { name: "Phone stand", parts: [P("box", w, 70, 6), P("box", w, 6, 80, [0, 10, 0], { rot: [-20, 0, 0] }), P("box", w, 12, 14, [0, -28, 6])], say: `a phone stand ${say1(w)} wide, leaning back 20°`, next: ["Make it wider", "Round the corners", "Make it black"] }; } },
     { name: "Keychain", words: ["keychain", "key chain", "key tag", "keyring", "key ring", "bag tag", "tag"], make: (o) => { const txt = o.text || "HELLO", w = o.w || Math.max(45, txt.length * 10 + 22), d = o.d || 20, h = o.h || 3; return { name: "Keychain", parts: [P("box", w, d, h, [0, 0, 0], { p: { r: 0 } }), P("text", 0, 0, 2, [3, 0, h], { p: { text: txt, size: Math.min(12, (w - 22) / Math.max(1, txt.length) * 1.5), h: 2 } }), P("cylinder", 6, 6, h + 2, [-w / 2 + 7, 0, -1], { hole: true })], say: `a keychain ${say1(w)} long that says "${txt}", with a hole for the ring`, next: ["Change the text", "Make the letters cut in", "Make it pink"], text: txt }; } },
     { name: "Name plate", words: ["name plate", "nameplate", "name tag", "nametag", "sign", "door sign", "desk sign", "plaque", "label"], make: (o) => { const txt = o.text || "NAME", w = o.w || Math.max(80, txt.length * 14 + 20), d = o.d || 30, h = o.h || 4; return { name: "Name plate", parts: [P("box", w, d, h), P("text", 0, 0, 2, [0, 0, h], { p: { text: txt, size: Math.min(18, (w - 16) / Math.max(1, txt.length) * 1.5), h: 2 } })], say: `a name plate ${say1(w)} wide that says "${txt}"`, next: ["Change the text", "Add two screw holes", "Make it gold"], text: txt }; } },
-    { name: "Box with lid", words: ["box with a lid", "box with lid", "storage box", "trinket box", "jewelry box", "jewellery box", "container"], make: (o) => { const w = o.w || 60, d = o.d || 45, h = o.h || 35, t = o.t || 2; return { name: "Box", separate: true, parts: [{ ...P("box", w, d, h), title: "Box", mods: [{ id: uid("f"), seq: 0, t: "shell", th: t, faces: [{ c: [0, 0, h] }], dir: "in" }] }, { ...P("box", w, d, t + 3, [w + 12, 0, 0]), title: "Lid", mods: [] }, { ...P("box", w - 2 * t - 0.6, d - 2 * t - 0.6, 3, [w + 12, 0, t + 3]), title: "Lid lip", name: "lip", join: true }], say: `a box ${say1(w)} × ${say1(d)} × ${say1(h)} with ${say1(t)} walls, and a lid with a lip that fits inside`, next: ["Round the corners", "Make it bigger", "Put a heart on the lid"] }; } },
+    { name: "Box with lid", words: ["box with a lid", "box with lid", "storage box", "trinket box", "jewelry box", "jewellery box", "container"], make: (o) => { const w = o.w || 60, d = o.d || 45, h = o.h || 35, t = o.t || 2; return { name: "Box", separate: true, parts: [{ ...P("box", w, d, h), title: "Box", mods: [{ id: uid("f"), seq: 0, t: "shell", g: 90, th: t, faces: [{ c: [0, 0, h] }], dir: "in" }] }, { ...P("box", w, d, t + 3, [w + 12, 0, 0]), title: "Lid", mods: [] }, { ...P("box", w - 2 * t - 0.6, d - 2 * t - 0.6, 3, [w + 12, 0, t + 3]), title: "Lid lip", name: "lip", join: true }], say: `a box ${say1(w)} × ${say1(d)} × ${say1(h)} with ${say1(t)} walls, and a lid with a lip that fits inside`, next: ["Round the corners", "Make it bigger", "Put a heart on the lid"] }; } },
     { name: "Tray", words: ["tray", "catch-all", "valet tray", "dish tray"], make: (o) => { const w = o.w || 120, d = o.d || 80, h = o.h || 20, t = o.t || 2.5; return { name: "Tray", parts: [P("box", w, d, h, [0, 0, 0], { p: { r: 4 } }), P("box", w - 2 * t, d - 2 * t, h, [0, 0, t], { p: { r: 2 }, hole: true })], say: `a tray ${say1(w)} × ${say1(d)}, ${say1(h)} deep`, next: ["Make it deeper", "Make it wood colored", "Make it bigger"] }; } },
     { name: "Table", words: ["table", "desk", "coffee table"], make: (o) => { const w = o.w || 120, d = o.d || 70, h = o.h || 75, t = 5, L = 6; const legs = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => P("box", L, L, h - t, [a * (w / 2 - L), b * (d / 2 - L), 0])); return { name: "Table", parts: [P("box", w, d, t, [0, 0, h - t]), ...legs], say: `a table ${say1(w)} × ${say1(d)}, ${say1(h)} tall, with four legs`, next: ["Make it shorter", "Make it brown", "Make a chair too"] }; } },
     { name: "Chair", words: ["chair", "seat"], make: (o) => { const s = o.w || 45, h = o.h || 45, L = 4; const legs = [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => P("box", L, L, h - 4, [a * (s / 2 - L), b * (s / 2 - L), 0])); return { name: "Chair", parts: [P("box", s, s, 4, [0, 0, h - 4]), P("box", s, 4, s, [0, s / 2 - 2, h]), ...legs], say: `a chair with a ${say1(s)} seat, ${say1(h)} high`, next: ["Make it taller", "Make it red", "Make a table too"] }; } },
@@ -836,7 +855,7 @@ export function initChatBuilder(app) {
           const bb = boxOf(b), Minv = new THREE.Matrix4().fromArray(b.m).invert();
           const top = new THREE.Vector3((bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, bb.max.z).applyMatrix4(Minv);
           b.node.mods = b.node.mods || [];
-          b.node.mods.push({ id: uid("f"), seq: nextSeq(d), t: "shell", th, faces: closed ? [] : [{ c: [r1(top.x), r1(top.y), r1(top.z)] }], dir: "in" });
+          b.node.mods.push({ id: uid("f"), seq: nextSeq(d), t: "shell", g: 90, th, faces: closed ? [] : [{ c: [r1(top.x), r1(top.y), r1(top.z)] }], dir: "in" });
         }
       }, "Chat: hollow");
       return { t: `Hollowed ${nameList(ids)} with ${say1(th)} walls${askClosed ? ", closed all round" : rounded === ids.length ? ", closed all round (its top is round, so there's no flat face to leave open)" : rounded ? ", open at the top (round-topped ones are closed all round)" : ", open at the top"}. It's a Shell step in the timeline.`, c: ["Thicker walls", "Make it closed", "Undo"] };
@@ -965,7 +984,7 @@ export function initChatBuilder(app) {
       else if (/\b(smaller|narrower|tighter)\b/.test(low)) nr = holes[0].r * 0.8;
       if (nr != null) {
         let bad = false;
-        store.update((d) => { for (const f of holes) { const dr = nr - f.r; if (nr <= 0.05) { bad = true; continue; } mod(d, f.body, { t: "offset", d: -dr, faces: f.faces.map((fi) => { const q = f.src.data.faceInfo[fi]; return { c: q.c, t: q.t }; }) }); } if (bad && holes.length === 1) return false; }, "Chat: hole " + holes.map((f) => f.name).join(", ") + " " + say1(nr * 2));
+        store.update((d) => { for (const f of holes) { const dr = nr - f.r; if (nr <= 0.05) { bad = true; continue; } mod(d, f.body, { t: "offset", g: 90, d: -dr, faces: f.faces.map((fi) => { const q = f.src.data.faceInfo[fi]; return { c: q.c, t: q.t }; }) }); } if (bad && holes.length === 1) return false; }, "Chat: hole " + holes.map((f) => f.name).join(", ") + " " + say1(nr * 2));
         return bad && holes.length === 1 ? { t: "That size is too small for a hole." } : { t: `${holes.map((f) => f.name).join(", ")} ${holes.length > 1 ? "are" : "is"} ${say1(nr * 2)} across now (was ${say1(holes[0].r * 2)}). It's an Offset face step in the timeline.${after}`, c: ["Undo", "Fill it"] };
       }
       return { t: `${holes.map((f) => f.name).join(", ")} is ${say1(holes[0].r * 2)} across. What should change: a new size (like '8 mm'), bigger, smaller, or fill it?`, c: ["Bigger", "Smaller", "Fill it"], ...ask((a) => featureCmd(a + " " + holes.map((f) => f.name).join(" "), " " + a.toLowerCase() + " ", featureRefs(a + " " + holes.map((f) => f.name).join(" ")))) };
@@ -989,12 +1008,12 @@ export function initChatBuilder(app) {
       if (!n0) return { t: `How wide should the hole in ${f0.name} be?`, c: ["3 mm", "5 mm", "10 mm"], ...ask((a) => { const n = parseNums(a, DU()).nums[0]; if (!n) return { t: "I need a number, like 5 mm.", keep: true }; return featureCmd(`hole ${n.mm} mm in ${names}`, ` hole ${n.mm} mm in `, featureRefs(`hole ${n.mm} mm in ${names}`)); }) };
       const deep = nums.find((n) => n !== n0);
       const blind = /\bdeep\b/.test(low) && deep;
-      store.update((d) => { for (const [id, list] of byBody(faces.filter((f) => f.info.t === "PLANE"))) mod(d, id, { t: "hole", kind: "simple", dia: n0.mm, through: !blind, depth: blind ? deep.mm : 10, at: list.map((f) => ({ p: f.info.c, n: f.info.n })) }); }, `Chat: hole in ${names}`);
+      store.update((d) => { for (const [id, list] of byBody(faces.filter((f) => f.info.t === "PLANE"))) mod(d, id, { t: "hole", g: 90, kind: "simple", dia: n0.mm, through: !blind, depth: blind ? deep.mm : 10, at: list.map((f) => ({ p: f.info.c, n: f.info.n })) }); }, `Chat: hole in ${names}`);
       return { t: `Drilled a ${say1(n0.mm)} hole ${blind ? say1(deep.mm) + " deep" : "right through"} in the middle of ${names}. It's a Hole step in the timeline.${after}`, c: ["Undo", "Make the hole bigger"] };
     }
     if (/\b(open|hollow|shell)\b/.test(low)) {
       const th = n0 ? n0.mm : 2;
-      store.update((d) => { for (const [id, list] of byBody(faces)) mod(d, id, { t: "shell", th, faces: list.map((f) => ({ c: f.info.c })), dir: "in" }); }, `Chat: hollow, ${names} open`);
+      store.update((d) => { for (const [id, list] of byBody(faces)) mod(d, id, { t: "shell", g: 90, th, faces: list.map((f) => ({ c: f.info.c })), dir: "in" }); }, `Chat: hollow, ${names} open`);
       return { t: `Hollowed it with ${say1(th)} walls, leaving ${names} open.${after}`, c: ["Undo", "Thicker walls"] };
     }
     if (/\b(remove|delete|get rid of|fill)\b/.test(low)) {
@@ -1020,7 +1039,7 @@ export function initChatBuilder(app) {
     if (inward || outward || n0) {
       if (!n0) return { t: `How far should ${names} move ${inward ? "in" : "out"}?`, c: ["2 mm", "5 mm", "10 mm"], ...ask((a) => featureCmd(`${inward ? "push" : "pull"} ${names} ${a}`, ` ${inward ? "push" : "pull"} ${a.toLowerCase()} `, featureRefs(`${inward ? "push" : "pull"} ${names} ${a}`))) };
       const dd = (inward && !/\bout\b/.test(low) ? -1 : 1) * Math.abs(n0.mm);
-      store.update((d) => { for (const [id, list] of byBody(faces)) mod(d, id, { t: "offset", d: dd, faces: list.map(faceRef) }); }, `Chat: ${dd > 0 ? "pull" : "push"} ${names} ${say1(Math.abs(dd))}`);
+      store.update((d) => { for (const [id, list] of byBody(faces)) mod(d, id, { t: "offset", g: 90, d: dd, faces: list.map(faceRef) }); }, `Chat: ${dd > 0 ? "pull" : "push"} ${names} ${say1(Math.abs(dd))}`);
       return { t: `${dd > 0 ? "Pulled" : "Pushed"} ${names} ${dd > 0 ? "out" : "in"} by ${say1(Math.abs(dd))}. It's an Offset face step in the timeline.${after}`, c: ["Undo", dd > 0 ? "Pull it out 5 more" : "Push it in 5 more"] };
     }
     const q = f0.info;
@@ -1314,7 +1333,7 @@ export function initChatBuilder(app) {
       if (nm && /of (them|it|those|these)|in total/.test(nm[2] || "")) n = Math.max(1, n - 1);
       n = clampN(n, 1, 40);
       const circle = /\b(circle|ring|around|round)\b/.test(t), grid = /\bgrid\b/.test(t), up = /\b(stack|on top|up)\b/.test(t);
-      const made = [];
+      const made = [], sets = Array.from({ length: n + 1 }, () => []); // jumpstart-3d: every repeat is a set of its own
       store.update((d) => {
         for (const id of ids) {
           const b = findBody(d, id); if (!b) continue;
@@ -1327,18 +1346,19 @@ export function initChatBuilder(app) {
             else if (up) off = [0, 0, i * s.z];
             else off = [i * (s.x + 5), 0, 0];
             nb.m[12] += off[0]; nb.m[13] += off[1]; nb.m[14] += off[2];
-            d.bodies.push(nb); made.push(nb.id);
+            d.bodies.push(nb); made.push(nb.id); sets[i].push([id, nb.id]);
           }
           void c;
         }
+        for (const pairs of sets) copyMakerSets(d, pairs);
       }, `Chat: ${n} cop${n > 1 ? "ies" : "y"}`);
       focus([...ids, ...made]); ctx.lastMade = [...ids, ...made];
       return { t: `Made ${made.length} cop${made.length > 1 ? "ies" : "y"} of ${names}${circle ? " in a circle" : grid ? " in a grid" : up ? ", stacked" : " in a row"}.`, c: ["Combine them", "Make them all red", "Undo"] };
     }
     // mirror
     if (/\b(mirror|reflect)\b/.test(t)) {
-      const made = [];
-      store.update((d) => { for (const id of ids) { const b = findBody(d, id); if (!b) continue; const bb = boxOf(b); const nb = JSON.parse(JSON.stringify(b)); nb.id = uid("b"); nb.seq = nextSeq(d); nb.name = nextName(d, b.name.replace(/\s\d+$/, "")); const X = bb.max.x; const Mi = new THREE.Matrix4().makeTranslation(2 * X + 4, 0, 0).multiply(new THREE.Matrix4().makeScale(-1, 1, 1)); nb.m = Mi.multiply(new THREE.Matrix4().fromArray(b.m)).toArray(); d.bodies.push(nb); made.push(nb.id); } }, "Chat: mirror");
+      const made = [], pairs = [];
+      store.update((d) => { for (const id of ids) { const b = findBody(d, id); if (!b) continue; const bb = boxOf(b); const nb = JSON.parse(JSON.stringify(b)); nb.id = uid("b"); nb.seq = nextSeq(d); nb.name = nextName(d, b.name.replace(/\s\d+$/, "")); const X = bb.max.x; const Mi = new THREE.Matrix4().makeTranslation(2 * X + 4, 0, 0).multiply(new THREE.Matrix4().makeScale(-1, 1, 1)); nb.m = Mi.multiply(new THREE.Matrix4().fromArray(b.m)).toArray(); d.bodies.push(nb); made.push(nb.id); pairs.push([id, nb.id]); } copyMakerSets(d, pairs); }, "Chat: mirror");
       focus(made);
       return { t: `Mirrored ${names} to the right.`, c: ["Combine them", "Undo"] };
     }

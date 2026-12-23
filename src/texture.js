@@ -610,7 +610,7 @@ function computeFrames(B, po, P, layers) {
     // lands on the face (not at a fixed side of the cylinder, maybe off the face)
     const mid = new Map();
     for (let t = 0; t < B.nT; t++) {
-      const p = po[t]; if (p < 0) continue; const pt = P[p]; if (pt.kind !== "cyl" || pt.full) continue;
+      const p = po[t]; if (p < 0) continue; const pt = P[p]; if (pt.kind !== "cyl" || pt.full || !isNew(layers[pt.layer])) continue; // jumpstart-3d: isNew
       const dx = B.triC[t * 3] - pt.c[0], dy = B.triC[t * 3 + 1] - pt.c[1], dz = B.triC[t * 3 + 2] - pt.c[2];
       const h = dx * pt.a[0] + dy * pt.a[1] + dz * pt.a[2], r = [dx - pt.a[0] * h, dy - pt.a[1] * h, dz - pt.a[2] * h], l = Math.hypot(...r) || 1, A = B.triA[t];
       let m = mid.get(p); if (!m) mid.set(p, (m = [0, 0, 0])); for (let k = 0; k < 3; k++) m[k] += (A * r[k]) / l;
@@ -858,6 +858,8 @@ function smoothGroups(B, faceOfBase, nF, info) {
   const out = new Int32Array(nF); for (let f = 0; f < nF; f++) out[f] = find(f);
   return out;
 }
+// jumpstart-3d: a texture applied from build 45 on (the dialog writes g: 90 on it)
+const isNew = (L) => !!L && L.g === 90;
 // Returns a new mesh (same layout as a kernel mesh) with the texture layers applied.
 export function applyTextures(data, layers0, budget = 1.2e6) {
   const layers = layers0.map((L) => ({ ...L })); // frames get cached on these copies
@@ -876,13 +878,17 @@ export function applyTextures(data, layers0, budget = 1.2e6) {
   // the two halves of an extruded circle) is textured as one: a picked face brings its smooth
   // neighbours of the same kind, and they share one projection, so a picture covers the
   // whole surface and textures line up across the seams
-  const group = smoothGroups(B, faceOfBase, nF, data.faceInfo || []);
-  layers.forEach((L, li) => { const gs = new Set(picked[li].map((f) => group[f])); for (let f = 0; f < nF; f++) if (gs.has(group[f])) layerOfFace[f] = li; });
+  // jumpstart-3d: only for a texture applied from build 45 on (isNew); an older design keeps its look. A face picked itself always keeps its own texture, and
+  // a body with a Split face step (data.splitFaces, from the engine) doesn't spread at all: its faces were divided to be told apart
+  picked.forEach((list, li) => { for (const f of list) layerOfFace[f] = li; });
+  const group = layers.some(isNew) && !data.splitFaces ? smoothGroups(B, faceOfBase, nF, data.faceInfo || []) : Int32Array.from({ length: nF }, (_, f) => f);
+  const own = Int16Array.from(layerOfFace);
+  layers.forEach((L, li) => { if (!isNew(L)) return; const gs = new Set(picked[li].filter((f) => own[f] === li).map((f) => group[f])); for (let f = 0; f < nF; f++) if (own[f] < 0 && gs.has(group[f])) layerOfFace[f] = li; });
   // one patch (projection frame) per textured surface
   const patchOfFace = new Int32Array(nF).fill(-1), P = [], patchOfGroup = new Map();
   for (let f = 0; f < nF; f++) if (layerOfFace[f] >= 0) {
-    const k = group[f] * 64 + layerOfFace[f];
-    if (!patchOfGroup.has(k)) { patchOfGroup.set(k, P.length); P.push({ layer: layerOfFace[f], face: f }); }
+    const li = layerOfFace[f], k = (isNew(layers[li]) ? group[f] : f) * layers.length + li; // jumpstart-3d: an older layer keeps one patch per face
+    if (!patchOfGroup.has(k)) { patchOfGroup.set(k, P.length); P.push({ layer: li, face: f }); }
     patchOfFace[f] = patchOfGroup.get(k);
   }
   const po = new Int32Array(B.nT);

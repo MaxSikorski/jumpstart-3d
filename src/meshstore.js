@@ -1,5 +1,6 @@
 // jumpstart-3d: project mesh payloads and the portable asset table.
 import { fromB64, toB64 } from "./meshimport.js";
+import { fontAssetKey } from "./fontguard.js";
 
 export function nodeAssets(node, ids = new Set()) {
   if (!node || typeof node !== "object") return ids;
@@ -21,6 +22,9 @@ export function fontsUsed(value, fonts = new Set()) {
   return fonts;
 }
 
+// jumpstart-3d: the fonts of your own in a recipe, as asset ids ("font:user-…")
+export const ownFontIds = (value) => [...fontsUsed(value)].map((f) => "font:" + f).filter(fontAssetKey);
+
 export function usedAssetEntries(doc) {
   if (!doc.assets) return [];
   const ids = nodeAssets(doc.bodies);
@@ -28,6 +32,10 @@ export function usedAssetEntries(doc) {
   if (Object.keys(doc.assets).some((id) => id.startsWith("font:"))) for (const key of fontsUsed([doc.bodies, doc.sketches])) ids.add("font:" + key);
   return Object.entries(doc.assets).filter(([id]) => ids.has(id));
 }
+
+// jumpstart-3d: copied bodies bring what they are made of (a font of your own, an imported mesh), so they paste into another design too
+export const clipAssets = (bodies, doc) => usedAssetEntries({ bodies, sketches: [], assets: doc.assets });
+export function pasteAssets(doc, entries) { for (const [id, a] of entries || []) if (!doc.assets?.[id]) (doc.assets ??= {})[id] = a; }
 
 export function pruneAssets(doc) {
   if (!doc.assets) return doc;
@@ -76,7 +84,10 @@ export function assetKeySuffix(node, assets) {
   if (!assets) return "";
   const keys = [];
   let temporary = false;
-  for (const id of nodeAssets(node)) {
+  // jumpstart-3d: a recipe names its font, not whether the design carries it: text built with the font and text built in Rounded sans without
+  // it must never pass for each other. So a font the design carries is part of the key, by its content (two files can share a font's name).
+  const fonts = Object.keys(assets).some(fontAssetKey) ? ownFontIds(node).filter((id) => Object.hasOwn(assets, id) && assets[id]?.kind === "font") : [];
+  for (const id of [...nodeAssets(node), ...fonts]) {
     const asset = assets[id];
     if (asset?.kind === "sculpt") continue;
     if (typeof asset?.data !== "string") { temporary = true; keys.push("missing"); continue; }

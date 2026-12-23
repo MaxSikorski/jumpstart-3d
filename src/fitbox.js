@@ -30,6 +30,7 @@ const extrudeRings = (rings, z, h) => ({ t: "extrude", regions: rings.map((r) =>
 // lowest point of the item over each square is kept too (its underside, for cradle pockets).
 // jumpstart-3d: an item's squares grow with it above 1 m (0.5 mm squares of a house would fill the memory), and there is a limit, told in words
 export const MAX_FIT = 20, MAX_ITEM = 2000, MAX_SQUARES = 16e6;
+const PAD = 4; // jumpstart-3d: empty squares round each item
 export function itemShadows(items, res0) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const info = items.map((it) => {
@@ -40,7 +41,7 @@ export function itemShadows(items, res0) {
     return { box: [a, b, c, d], zlo: zl, zhi: zh };
   });
   const big = Math.max(x1 - x0, y1 - y0, 1);
-  const base = res0 || Math.max(0.15, Math.min(0.5, big / 900)), pad = 4;
+  const base = res0 || Math.max(0.15, Math.min(0.5, big / 900)), pad = PAD;
   // jumpstart-3d: every size is checked before any grid is made
   let squares = 0;
   info.forEach((q, k) => {
@@ -88,6 +89,53 @@ function fillTri(mask, low, W, H, A, B, C) {
   }
   for (const [px, py, pz] of [A, B, C]) { const x = Math.floor(px), y = Math.floor(py); if (x >= 0 && y >= 0 && x < W && y < H) { const i = y * W + x; mask[i] = 1; if (pz < low[i]) low[i] = pz; } }
 }
+// jumpstart-3d: an item's outline as it is saved with the case, so its pocket is still there on Edit when the item itself can't be read (deleted, in
+// another design, not built yet): the edges of its squares in half squares, and for a cradle its underside on at most 64 x 64 cells (the lowest
+// point of each, in 0.01 mm, so the item always still fits).
+// (An item is at most about 2,010 squares across: see res in itemShadows.)
+const MOST_NUMBERS = 40000, MOST_ACROSS = 2100, CELLS = 64;
+export function packOutline(sh, withLow) {
+  const rings = contours(sh.mask, sh.W, sh.H).map((r) => simplifyRing(r, 0.3)).filter((r) => r.length > 2).map((r) => r.flat().map((v) => Math.round(v * 2)));
+  const rec = { name: String(sh.name || "").slice(0, 80), at: [r6(sh.ox), r6(sh.oy)], res: r6(sh.res), size: [sh.W, sh.H], h: r6(sh.height), rings };
+  if (withLow && sh.low) {
+    const nx = Math.min(CELLS, sh.W), ny = Math.min(CELLS, sh.H), low = Array(nx * ny).fill(-1);
+    for (let i = 0; i < sh.mask.length; i++) if (sh.mask[i]) {
+      const c = Math.floor(((i / sh.W | 0) * ny) / sh.H) * nx + Math.floor(((i % sh.W) * nx) / sh.W), v = Number.isFinite(sh.low[i]) ? Math.max(0, Math.floor(sh.low[i] * 100)) : 0;
+      if (low[c] < 0 || v < low[c]) low[c] = v;
+    }
+    rec.low = low;
+  }
+  return rec;
+}
+// a saved outline from a design file: checked, or null
+export function cleanOutline(o) {
+  const num = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi, whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi, pair = (v, ok) => Array.isArray(v) && v.length === 2 && v.every(ok);
+  if (!o || typeof o !== "object" || !pair(o.at, (v) => num(v, -1e5, 1e5)) || !num(o.res, 0.01, 1) || !pair(o.size, (v) => whole(v, 1, MOST_ACROSS)) || !num(o.h, 0, 1e5)) return null;
+  const [W, H] = o.size, cells = Math.min(CELLS, W) * Math.min(CELLS, H);
+  if (!Array.isArray(o.rings) || !o.rings.length || o.rings.length > 500 || !o.rings.every((r) => Array.isArray(r) && r.length > 5 && r.length % 2 === 0) || o.rings.reduce((n, r) => n + r.length, 0) > MOST_NUMBERS) return null;
+  if (!o.rings.every((r) => r.every((v, i) => whole(v, 0, 2 * (i % 2 ? H : W))))) return null;
+  const low = Array.isArray(o.low) && o.low.length === cells && o.low.every((v) => whole(v, -1, 1e7)) ? { low: o.low.slice() } : {};
+  return { name: typeof o.name === "string" ? o.name.slice(0, 80) : "", at: o.at.slice(), res: o.res, size: [W, H], h: o.h, rings: o.rings.map((r) => r.slice()), ...low };
+}
+// a checked saved outline back as what itemShadows gives, moved by [dx, dy]
+export function openOutline(id, rec, [dx, dy] = [0, 0]) {
+  const [W, H] = rec.size, mask = new Uint8Array(W * H), low = rec.low && new Float32Array(W * H).fill(Infinity), nx = Math.min(CELLS, W), ny = Math.min(CELLS, H);
+  for (let y = 0; y < H; y++) {
+    const yc = 2 * y + 1, xs = [];
+    for (const r of rec.rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > yc) !== (r[j + 1] > yc)) xs.push(r[i] + ((yc - r[i + 1]) / (r[j + 1] - r[i + 1])) * (r[j] - r[i]));
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.max(0, Math.ceil((xs[k] - 1) / 2)); x < W && 2 * x + 1 <= xs[k + 1]; x++) {
+      mask[y * W + x] = 1;
+      if (low) low[y * W + x] = Math.max(0, rec.low[Math.floor((y * ny) / H) * nx + Math.floor((x * nx) / W)]) / 100;
+    }
+  }
+  const at = [rec.at[0] + dx, rec.at[1] + dy];
+  return { id, name: rec.name, tpl: null, mask, low, W, H, ox: at[0], oy: at[1], res: rec.res, zlo: 0, zhi: rec.h, height: rec.h, rec: { ...rec, at } };
+}
+// how much a saved outline holds, in numbers
+export const outlineSize = (rec) => rec.rings.reduce((n, r) => n + r.length, 0) + (rec.low ? rec.low.length : 0);
+// where an outline starts (its lowest x and y, without the empty squares round it)
+export const outlineCorner = (at, res) => [at[0] + PAD * res, at[1] + PAD * res];
 function fillHoles(mask, W, H) {
   const out = new Uint8Array(W * H), st = [];
   for (let x = 0; x < W; x++) { st.push(x, (H - 1) * W + x); }
@@ -578,9 +626,9 @@ export function fitCase(shadows, o0) {
     const ln = group([...lk.filter((k) => !k.hole), ...lk.filter((k) => k.hole)]);
     const closed = o.lidShow === "closed";
     // laid out to print, it is turned over (its flat top on the plate) beside the case
-    const flip = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1];
+    // jumpstart-3d: the body is turned over (turned), not the shape inside it, so a fillet or a name you put on the lid fits it both ways round
     if (closed) parts.push({ key: "lid", name: "Lid", node: ln, dx: 0, dy: 0, z: closedZ, color: "#e0a43a", kind: "lid" });
-    else parts.push({ key: "lid", name: "Lid", node: group([kid(ln, flip)]), dx: W + 12, dy: 0, z: top + (o.artMode === "raise" && art ? Math.max(0.2, +o.artDepth || 0.8) : 0), color: "#e0a43a", kind: "lid" });
+    else parts.push({ key: "lid", name: "Lid", node: ln, turned: true, dx: W + 12, dy: 0, z: top + (o.artMode === "raise" && art ? Math.max(0.2, +o.artDepth || 0.8) : 0), color: "#e0a43a", kind: "lid" });
     if (lid === "hinge") parts.push({ key: "pin", name: "Hinge pin", node: prim("cylinder", { w: pinD, d: pinD, h: hingeL - 0.5 }), dx: closed ? W / 2 + 10 : W + 12 + W / 2 + 10, dy: 0, z: 0, color: "#888888", kind: "pin" });
   }
   const places = items.map((it) => ({ id: it.sh.id, tpl: it.sh.tpl, shift: [it.shift[0] - cx, it.shift[1] - cy], floorZ: H - it.depth, zlo: it.sh.zlo }));

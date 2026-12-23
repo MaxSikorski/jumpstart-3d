@@ -69,3 +69,27 @@ test("the page escapes ids and names, and rebuilds an opened project from checke
   for (const x of [null, 5, {}, [], [{ d: NaN }]]) assert.equal(okDowels(x), null);
   assert.deepEqual(sameKind({ clear: 0.25, hub: "sphere", ribs: false, arms: [] }, { clear: "<b>", hub: "none", ribs: true, arms: [1], evil: 1 }), { hub: "none", ribs: true });
 });
+
+test("saving a project and opening it again keeps the shape's own sizes in its fields", async () => {
+  // the page's own Save, Open and shape fields, on a stand-in for its elements
+  const cut = (from, to) => { const a = html.indexOf(from), b = html.indexOf(to, a); assert.ok(a > 0 && b > a, "the page still has: " + from); return html.slice(a, b + to.length); };
+  const code = [cut("const SHAPES={", "\n};"), cut("const okDowels=", "\n"), cut("const sameKind=", "\n"), cut("function renderShapeParams(){", "||'';}"), cut("$('#saveProj').addEventListener", "'application/json')});"), cut("$('#loadProj').addEventListener", "}})});")].join("\n");
+  const state = { unit: "mm", dowels: [], conn: { preset: "a" }, struct: { shape: "dome", params: {}, sel: [], model: null } }, SK = { pts: [] }, els = {}, alerts = [];
+  let saved = null;
+  const page = new Function("state", "SK", "els", "download", "alert", `const UNITS={mm:1,cm:10,in:25.4},PRESETS={a:1},$=(id)=>els[id]??={addEventListener(t,f){this[t]=f}},nid=()=>"n",saveDowels=()=>{},refresh=()=>{},parseStructureText=(t)=>JSON.parse(t),initUI=()=>renderShapeParams();${code}\nreturn { renderShapeParams, SHAPES };`)(state, SK, els, (name, text) => { saved = text; }, (m) => alerts.push(m));
+  const open = async (text) => { els["#loadProj"].change({ target: { files: [{ text: async () => text }] } }); await new Promise((r) => setTimeout(r)); };
+  page.renderShapeParams();
+  const usual = { ...state.struct.params }, mine = { ...usual, v: 4, r: 60 };
+  assert.ok(usual.v !== 4 && usual.r !== 60);
+  Object.assign(state.struct.params, mine);
+  els["#saveProj"].click();
+  Object.assign(state.struct, { shape: "dome", params: {} });
+  await open(saved);
+  assert.deepEqual(state.struct.params, mine);
+  for (const params of [{ ...mine, _shape: "constructor" }, { ...mine, r: "60" }, { _shape: "dome" }]) { // another shape's sizes, a text, or none: the usual ones
+    const o = JSON.parse(saved); o.struct.params = params;
+    await open(JSON.stringify(o));
+    assert.deepEqual(state.struct.params, usual);
+  }
+  assert.deepEqual(alerts, []);
+});

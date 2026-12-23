@@ -29,7 +29,7 @@ function rig(t, dev = {}, opts = {}) {
   k.dev = { cores: 8, mem: 8, ios: false, android: false, chromeos: false, ...dev };
   k.growAfter = 0;
   t.after(() => {
-    clearTimeout(k.watchdog); clearTimeout(k.noteTimer); clearTimeout(k.growTimer);
+    clearTimeout(k.watchdog); clearTimeout(k.noteTimer); clearTimeout(k.growTimer); clearTimeout(k.slow.watchdog);
     for (const h of [...k.helpers]) k.closeHelper(h);
     globalThis.Worker = real;
   });
@@ -210,7 +210,7 @@ test("an extra engine that says nothing for two minutes is closed", (t) => {
   assert.equal(r.k.helperFails, 1);
 });
 
-test("a body that takes too long in an extra engine: a batch is retried one by one, a lone body is final", (t) => {
+test("a body that takes too long in an extra engine: a batch is retried one by one, a lone body once more in the main engine", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1e12 });
   const r = two(t, [shell("a"), shell("b")]);
   r.extra.answer();
@@ -226,7 +226,13 @@ test("a body that takes too long in an extra engine: a batch is retried one by o
   assert.deepEqual(names(r.main).slice(0, 2), ["a", "c"], "alone");
 
   const s = two(t);
-  t.mock.timers.tick(120000); // both have a two-minute limit
+  s.main.answer();
+  t.mock.timers.tick(120000); // the two-minute limit
+  assert(s.extra.dead);
+  assert.equal(s.got("b"), undefined, "no error yet");
+  assert.deepEqual(names(s.main), ["a", "b"]);
+  t.mock.timers.tick(120000);
+  assert(s.main.dead);
   assert.match(s.got("b").error, /stalled/);
   assert.equal(s.got("b").limitMs, 120000);
   assert(s.k.bad.has("k:b"));
@@ -409,4 +415,206 @@ test("a question with a time limit ends on time while its font is still loading,
   await new Promise((ok) => setImmediate(ok));
   assert.equal(r.main.of("contacts").length, 0);
   assert.equal(r.k.stepWaiters.size, 0);
+});
+
+// ---- review round 1 of the port of the JumpStart original 3.0.8.90
+const verySlow = (id) => ({ id, key: "k:" + id, node: { t: "prim", mods: Array.from({ length: 16 }, () => ({ t: "sweep" })) } });
+const textIn = (font, id = "t") => ({ id, key: "k:" + id, node: { t: "prim", kind: "text", p: { text: "Hi", font }, mods: [] } });
+const OWN = "font:user-abc12";
+const settled = () => new Promise((ok) => setImmediate(ok));
+
+test("a body that just fails in an extra engine builds once more in the main one, and only that answer counts", (t) => {
+  for (const [last, ok] of [[{}, true], [{ ok: false, mesh: undefined, error: "too big a fillet" }, false]]) {
+    const r = two(t);
+    r.extra.answer({ ok: false, mesh: undefined, error: "The geometry kernel couldn't build this shape. Try a slightly different size." });
+    assert.equal(r.got("b"), undefined);
+    assert.equal(r.results.length, 0);
+    r.main.answer();
+    assert.deepEqual(names(r.main), ["a", "b"]);
+    r.main.answer(last);
+    assert.equal(r.got("b").ok, ok);
+    assert.deepEqual(names(r.extra), ["b"]);
+    assert.equal(r.k.learned, 0);
+  }
+});
+
+test("a batch in an extra engine: what built is kept, only what failed goes to the main engine", (t) => {
+  const r = two(t);
+  r.extra.answer();
+  r.k.request(["c", "d", "e", "f"].map(box));
+  const m = r.extra.build;
+  assert.equal(m.bodies.length, 2);
+  r.extra.say({ type: "built", req: m.req, results: [{ id: "c", rev: "k:c", ok: true, mesh: {} }, { id: "d", rev: "k:d", ok: false, error: "no" }] });
+  assert(r.got("c").ok);
+  assert.equal(r.got("d"), undefined);
+  r.main.answer();
+  r.main.answer();
+  assert(names(r.main).includes("d"), "alone");
+});
+
+test("a feature shown by itself (feat:) that fails in an extra engine is answered too, though no body of the design has its key", (t) => {
+  const r = two(t, [shell("a"), { ...shell("x"), key: "feat:x" }]);
+  r.k.prune(new Set(["k:a"]));
+  r.extra.answer({ ok: false, mesh: undefined, error: "no" });
+  r.main.answer();
+  r.main.answer({ ok: false, mesh: undefined, error: "no" });
+  assert.equal(r.k.get("feat:x").ok, false);
+});
+
+test("kernel.js says a body failed for want of memory (noMemory): the main engine builds it and the number of engines goes down", (t) => {
+  const r = two(t);
+  r.extra.answer({ ok: false, mesh: undefined, error: "The geometry kernel couldn't build this shape.", broken: true, noMemory: true });
+  assert(r.extra.dead);
+  assert.equal(r.k.learned, 1);
+  r.main.answer(); r.main.answer();
+  assert(r.got("b").ok);
+});
+
+test("a very slow body gets no engine of its own on iPhone, iPad, 4 GB, with Save memory or after a memory shortage", (t) => {
+  for (const [dev, set] of [[{ ios: true }], [{ mem: 4 }], [{}, { speed: "save" }], [{}, { learned: 1 }]]) {
+    const r = rig(t, dev);
+    Object.assign(r.k, set);
+    r.k.request([verySlow("s"), shell("a")]);
+    for (let i = 0; i < 3; i++) r.main.answer();
+    assert.equal(made.length, 1);
+    assert.equal(names(r.main).at(-1), "s", "after everything else");
+    assert(r.got("s").ok);
+  }
+  const two = rig(t, { cores: 2 }); // two cores are enough: it does not hold up the rest there
+  two.k.battery = true;
+  two.k.request([verySlow("s")]);
+  assert.equal(made.length, 2);
+});
+
+test("the engine for very slow bodies waits for its place; without the memory for it the main engine does the work", (t) => {
+  const r = two(t, undefined, { cores: 3 }); // two engines in all, both busy
+  r.k.request([verySlow("s")]);
+  assert.equal(made.length, 2);
+  assert(r.k.isPending("k:s"));
+  r.extra.answer();
+  assert(r.extra.dead);
+  assert.equal(made.length, 3);
+  made[2].say({ type: "ready" });
+  assert.deepEqual(names(made[2]), ["s"]);
+
+  const s = rig(t);
+  s.k.mem.set("main", 5800); // of 6000
+  s.k.request([verySlow("s")]);
+  assert.equal(made.length, 1);
+  s.main.answer(); s.main.answer();
+  assert(s.got("s").ok);
+});
+
+test("Save memory while the engine for very slow bodies works: it finishes, closes, and the next one goes to the main engine", (t) => {
+  const r = rig(t, { cores: 3 });
+  r.k.request([verySlow("s"), verySlow("s2")]);
+  const slow = made[1];
+  slow.say({ type: "ready" });
+  r.k.setSpeed("save");
+  assert.equal(slow.dead, false);
+  assert.equal(r.k.slow.queue.size, 0);
+  slow.answer();
+  assert(slow.dead && r.got("s").ok);
+  for (let i = 0; i < 3 && r.k.inflight; i++) r.main.answer();
+  assert(r.got("s2").ok);
+  assert.equal(made.length, 2);
+});
+
+test("a very slow body whose own engine runs out of memory builds in the main engine", (t) => {
+  const r = rig(t);
+  r.k.request([verySlow("s")]);
+  made[1].say({ type: "ready" });
+  made[1].answer({ ok: false, mesh: undefined, error: "couldn't build", broken: true, noMemory: true });
+  assert(made[1].dead);
+  assert.equal(r.got("s"), undefined);
+  r.main.answer(); r.main.answer();
+  assert(r.got("s").ok);
+});
+
+test("the main engine stops with only a STEP export waiting: the export is told, and a fresh engine takes the next one", async (t) => {
+  const r = rig(t);
+  const waiting = r.k.step([box("a")]);
+  r.main.onerror({ message: "gone" });
+  await assert.rejects(waiting, /restarted. Try the export again/);
+  assert(r.main.dead);
+  const again = r.k.step([box("a")]);
+  made[1].say({ type: "ready" });
+  made[1].say({ type: "step", req: made[1].of("step")[0].req, data: "file" });
+  assert.equal((await again).data, "file");
+});
+
+test("an export that breaks the main engine is told so, and nothing more is built in that engine", async (t) => {
+  const r = rig(t);
+  const waiting = r.k.step([box("a")]);
+  r.main.say({ type: "error", req: r.main.of("step")[0].req, error: "memory access out of bounds" });
+  await assert.rejects(waiting, /out of bounds/);
+  assert(r.main.dead);
+  assert.equal(made.length, 2);
+  const s = rig(t), plain = s.k.step([box("a")]); // an ordinary failure costs no engine
+  s.main.say({ type: "error", req: s.main.of("step")[0].req, error: "Nothing to export" });
+  await assert.rejects(plain, /Nothing/);
+  assert.equal(s.main.dead, false);
+});
+
+test("the main engine stops while it builds: the body builds again in a fresh one; an engine that keeps stopping is given up", async (t) => {
+  const r = rig(t);
+  r.k.request([shell("a")]);
+  r.main.onerror({});
+  assert.equal(r.got("a"), undefined);
+  made[1].say({ type: "ready" });
+  made[1].answer();
+  assert(r.got("a").ok);
+
+  const fails = [], s = rig(t, {}, { onFail: (m) => fails.push(m) });
+  let i = 0;
+  for (; i < 10 && !fails.length; i++) { made[i].onerror({ message: "crash" }); if (!fails.length) made[i + 1].say({ type: "ready" }); }
+  assert.deepEqual([i, fails, s.k.failed], [4, ["crash"], "crash"]);
+  await assert.rejects(s.k.step([box("a")]), /crash/);
+});
+
+for (const [when, again] of [["still starting", false], ["starting again", true]]) test(`an export while the engine is ${when} gets the fonts first`, async (t) => {
+  const r = rig(t);
+  if (again) r.k.restart(); else { r.k.ready = false; r.main.sent.length = 0; }
+  r.k.addAsset("font:anton", "font", new Uint8Array(4));
+  const w = made.at(-1), asked = [r.k.exportMesh([textIn("anton")], "fine"), r.k.step([textIn("anton")])];
+  await settled();
+  assert.equal(w.of("exportMesh").length + w.of("step").length, 0);
+  w.say({ type: "ready" });
+  assert.deepEqual(w.sent.map((m) => m.type).filter((x) => x !== "init"), ["asset", "exportMesh", "step"]);
+  w.say({ type: "exportMesh", req: w.of("exportMesh")[0].req, results: [] });
+  w.say({ type: "step", req: w.of("step")[0].req, data: "" });
+  await Promise.all(asked);
+});
+
+test("an export is told when the engine it waits for cannot start, and its time limit runs meanwhile", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = rig(t, {}, { onFail() {} });
+  r.k.restart();
+  const step = r.k.step([box("a")]), late = r.k.contacts([box("a")], 0.2, 1000);
+  t.mock.timers.tick(1000);
+  await assert.rejects(late, /in time/);
+  made[1].say({ type: "error", error: "Couldn't load the geometry engine (503)" });
+  await assert.rejects(step, /503/);
+});
+
+test("a font of your own that comes or goes: every engine is told, and text being built then is not kept", (t) => {
+  const r = two(t, ["a", "b"].map((id) => { const it = textIn("user-abc12", id); it.node.mods = [{ t: "shell" }]; return it; }));
+  r.k.prune(new Set(["k:a", "k:b"]));
+  r.k.addAsset(OWN, "font", Uint8Array.of(1));
+  for (const w of [r.main, r.extra]) assert.equal(w.sent.at(-1).type, "asset");
+  r.main.answer(); r.extra.answer(); // these were made without it
+  assert.deepEqual([r.got("a"), r.got("b")], [undefined, undefined]);
+  r.k.dropAsset(OWN);
+  for (const w of [r.main, r.extra]) assert.equal(w.of("dropasset").length, 1);
+  r.main.answer(); r.extra.answer(); // may have been made with it
+  assert.deepEqual([r.got("a"), r.got("b")], [undefined, undefined]);
+  for (let i = 0; i < 2; i++) { if (r.k.inflight) r.main.answer(); if (r.k.helpers[0]?.inflight) r.extra.answer(); }
+  assert(r.got("a").ok && r.got("b").ok);
+});
+
+test("a slow body goes into a project file, but not with letters in Rounded sans because its font was missing", (t) => {
+  const r = rig(t);
+  for (const k of ["k:a", "k:b"]) { r.k.meshes.set(k, { ok: true, mesh: {} }); r.k.buildMs.set(k, 20000); }
+  r.k.fontless = (k) => k === "k:b";
+  assert.deepEqual(r.k.slowMeshes(["k:a", "k:b"]).map((m) => m.key), ["k:a"]);
 });

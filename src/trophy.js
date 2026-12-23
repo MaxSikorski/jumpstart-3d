@@ -312,7 +312,7 @@ export function buildTrophy(o) {
   const pics = (o.pic && o.pic.loops && o.pic.loops.length) ? [o.pic] : [];
   const baseNode = { t: "group", multi: true, connect: true, children: baseKids, mods: [] };
   if (!raised) {
-    for (const w of words) baseNode.mods.push({ id: uid("f"), seq: 1, t: "emboss", kind: "other", mode: "deboss", ...w });
+    for (const w of words) baseNode.mods.push({ id: uid("f"), seq: 1, t: "emboss", g: 90, kind: "other", mode: "deboss", ...w });
   }
   out.push({ name: "Trophy base", color: colors.base, kids: baseKids, multi: true, connect: true, mods: baseNode.mods });
   if (riserKids.length) out.push({ name: "Riser", color: colors.metal, kids: riserKids, multi: true, connect: true });
@@ -477,8 +477,7 @@ export function initTrophy(app, X) {
     function refresh(rerender = true) { if (rerender) def.render(); else { const s = document.getElementById("tr-sum"); if (s) { const T = buildTrophy(st); s.lastChild.textContent = ` · about ${Math.round(T.height)} mm tall`; } } schedulePreview(def); }
     openCmd(def);
     schedulePreview(def);
-    // a look at the whole trophy
-    setTimeout(() => { if (app.fit) app.fit(); }, 900);
+    // jumpstart-3d: showwhole.js (makersload.js) shows the whole trophy when it does not fit
   }
   return { trophyCmd };
 }

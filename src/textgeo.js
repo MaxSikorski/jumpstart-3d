@@ -34,6 +34,20 @@ export function readFontFile(u8) {
   return { font: f, name: (pick(nm.fullName) || pick(nm.fontFamily) || "My font").slice(0, 40) };
 }
 
+// jumpstart-3d: a text's size is the height of its capitals. The fonts below size by the capital height they declare, as in every saved design, even where
+// that is wrong (Rye's comes out 4 times too tall). Any other font, one of your own too, is measured: some declare a height up to 5 times too small
+const BY_DECLARED = new Set("sans serif mono anton bebas archivo montserrat oswald lato fredoka varela nunito baloo robotoslab alfaslab abril cinzel ultra lobster pacifico dancing marker caveat kalam bangers luckiest bungee titan lilita chewy cherry creepster orbitron audiowide russo pixel blackops stencil sairastencil fraktur pirata rye typewriter graduate staatliches".split(" "));
+export function capHeight(font, name) {
+  const declared = (font.tables.os2 && font.tables.os2.sCapHeight) || font.unitsPerEm * 0.7;
+  if (BY_DECLARED.has(name)) return declared;
+  for (const ch of "HEIX") {
+    if (!(font.charToGlyph(ch).index > 0)) continue;
+    const h = -font.getPath(ch, 0, 0, font.unitsPerEm).getBoundingBox().y1;
+    if (h > font.unitsPerEm * 0.05 && h < font.unitsPerEm * 5) return h;
+  }
+  return declared;
+}
+
 const cache = new Map();
 // Closed polylines (sketch coordinates) for a text spec {str, size, x, y, angle, font}
 export function textContours(t) {
@@ -41,7 +55,7 @@ export function textContours(t) {
   const key = JSON.stringify([t.str, t.size, t.x, t.y, t.angle, t.font]);
   if (cache.has(key)) return cache.get(key);
   const font = getFont(t.font);
-  const cap = (font.tables.os2 && font.tables.os2.sCapHeight) || font.unitsPerEm * 0.7;
+  const cap = capHeight(font, font === getFont("sans") ? "sans" : t.font); // jumpstart-3d
   const fontSize = Math.max(0.01, t.size || 10) * font.unitsPerEm / cap;
   const path = font.getPath(String(t.str || ""), 0, 0, fontSize);
   const ang = ((t.angle || 0) * Math.PI) / 180, ca = Math.cos(ang), sa = Math.sin(ang);

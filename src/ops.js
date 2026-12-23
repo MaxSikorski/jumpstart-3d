@@ -117,23 +117,41 @@ export function pruneGroups(doc) {
   }
   for (const b of doc.bodies) if (b.folder && !folderById(doc, b.folder)) delete b.folder;
 }
-// jumpstart-3d: a fitted case, lamp or gameboard and its parts name each other by id. The copies must name the copies: otherwise editing the copy
-// changes the original's parts, and editing the original deletes the copied ones. A part copied without its maker becomes an ordinary body.
-const MAKER_SETS = { fitcase: "fitPart", lamp: "lampPart", gameboard: "gameboardPart" };
-function copyMakerSets(doc, pairs) {
+// jumpstart-3d: the makers whose set is several bodies: the first body holds the settings (b[maker]), every other one points back at it (b[part])
+export const MAKER_OF_PART = { gearPart: "gear", jigPart: "jig", binPart: "bin", binLid: "bin", hingePart: "hinge", fitPart: "fitcase", lampPart: "lamp", gameboardPart: "gameboard" };
+const MAKERS = ["fastener", ...new Set(Object.values(MAKER_OF_PART))];
+// jumpstart-3d: the maker a body came from and the body that holds its settings: { maker, id }; null for an ordinary body, or a part whose set is gone
+export function makerOf(doc, b) {
+  const own = MAKERS.find((k) => b[k]);
+  if (own) return { maker: own, id: b.id };
+  for (const [part, maker] of Object.entries(MAKER_OF_PART)) if (b[part] && findBody(doc, b[part])?.[maker]) return { maker, id: b[part] };
+  return null;
+}
+// jumpstart-3d: a maker's bodies name each other by id. The copies must name the copies: otherwise editing the copy changes the original's parts, and
+// editing the original deletes the copied ones. A part copied without its maker becomes an ordinary body. Every command that copies bodies calls this
+// (or copyGroups, which does) once per set of copies, with [old id, new id] pairs.
+export function copyMakerSets(doc, pairs) {
   const to = new Map(pairs);
   for (const [, id] of pairs) {
     const b = findBody(doc, id);
     if (!b) continue;
-    for (const [main, part] of Object.entries(MAKER_SETS)) {
-      if (b[part] !== undefined) { if (to.has(b[part])) b[part] = to.get(b[part]); else delete b[part]; }
+    for (const part of Object.keys(MAKER_OF_PART)) if (b[part] !== undefined) { if (to.has(b[part])) b[part] = to.get(b[part]); else delete b[part]; }
+    for (const main of MAKERS) {
       const set = b[main];
       if (!set || typeof set !== "object") continue;
       if (set.ids && typeof set.ids === "object") set.ids = Object.fromEntries(Object.entries(set.ids).filter(([, x]) => to.has(x)).map(([k, x]) => [k, to.get(x)]));
+      for (const k of ["lidId", "bId", "pinId"]) if (set[k] != null) set[k] = to.get(set[k]) ?? null; // (a bin's lid; a hinge's second leaf and pin)
+      if (set.jids) set.jids = {}; // (a gear set's motion joints are not copied: Edit makes the copy its own)
       // the things a case is made for: the copies when they came along, else the same ones, which then stay where they are
       if (Array.isArray(set.items)) { if (!set.items.every((x) => to.has(x))) set.putIn = false; set.items = set.items.map((x) => to.get(x) ?? x); }
     }
   }
+}
+// jumpstart-3d: is a click (hit) on the spot of a placed hole? Both { p, n } on the same body: the faces look the same way and lie level, so the hole
+// right behind it on the far side, or on a step below, doesn't count
+export function sameFaceSpot(hole, hit, slack) {
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  return dot(hole.n, hit.n) > 0.9 && Math.abs(dot(hit.p.map((v, i) => v - hole.p[i]), hole.n)) <= slack;
 }
 // copies of bodies (Duplicate, Paste): a whole group copied makes a new group for the copies
 export function copyGroups(doc, pairs) {
@@ -161,6 +179,8 @@ export function deleteBodies(ids, label = "Delete") {
     freezeMirrorsOf(doc, ids);
     doc.bodies = doc.bodies.filter((b) => !ids.includes(b.id));
     pruneGroups(doc);
+    // jumpstart-3d: parts whose maker body is gone are ordinary bodies from now on, so Edit opens the ordinary tools (Undo gives the set back)
+    for (const part of ["fitPart", "lampPart", "gameboardPart"]) for (const b of doc.bodies) if (b[part] && ids.includes(b[part])) delete b[part];
     // jumpstart-3d: after freezeMirrorsOf, so a mirror kept as a fixed copy keeps the mesh data it now holds
     const removedMeshes = new Set();
     for (const b of gone) fullMeshAssets(b.node, removedMeshes);

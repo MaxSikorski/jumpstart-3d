@@ -9,14 +9,14 @@ const { store, findBody, findSketch, nextSeq, newDoc, freezeMirrorsOf } = await 
 const { clone, uid } = await import("../src/util.js");
 const { significantPieces } = await import("../src/combinesplit.js");
 const { savedAxisAt } = await import("../src/revolveaxis.js");
-const { itemShadows, fitCase, templateMesh, MAX_FIT } = await import("../src/fitbox.js");
+const { itemShadows, fitCase, templateMesh, MAX_FIT, FIT_TEMPLATES, packOutline, cleanOutline, openOutline } = await import("../src/fitbox.js");
 
 // a stand-in element: any property, any call
 const node = () => new Proxy(function () {}, { get: (t, k) => (k === "nodeType" ? 1 : k === "style" ? {} : k === Symbol.toPrimitive ? () => "" : node()), apply: () => node(), set: () => true });
 document.createElement = node; document.createTextNode = node;
 const app = { sel: [], select(x) { this.sel = x; }, numField: node, status() {}, toast() {}, mode: "advanced", scene: { bodyTightBox: () => null } };
 let def = null;
-const X = { vp: { view: { target: new THREE.Vector3(5, 6, 0) } }, scene: { views: new Map(), bodyTightBox: () => null }, panel: node(), openCmd: (d) => { def = d; }, closeCmd() {}, commit: (d, l) => store.update((doc) => d.apply(doc), l), schedulePreview() {}, row: node, seg: node, textFontSelect: node, baseHandler: () => ({}) };
+const X = { vp: { view: { target: new THREE.Vector3(5, 6, 0) } }, scene: { views: new Map(), bodyTightBox: () => null }, panel: node(), openCmd: (d) => { def = d; d.render = () => d.build(node()); d.render(); }, closeCmd() {}, commit: (d, l) => store.update((doc) => d.apply(doc), l), schedulePreview() {}, row: node, seg: node, textFontSelect: node, baseHandler: () => ({}) };
 const box = (id, o = {}) => ({ id, name: id, seq: 1, color: "#888888", hole: false, hidden: false, m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], node: { t: "prim", kind: "box", p: { w: 10, d: 10, h: 10 }, mods: [] }, ...o });
 const load = (o = {}) => store.load({ ...newDoc("t", "advanced"), ...o });
 const places = () => store.doc.bodies.map((b) => [b.id, ...b.m.map((v) => +v.toFixed(5))]);
@@ -104,6 +104,118 @@ test("fitted case dialog: an item that is too big gives a message, not a crash",
   cmd(); def.apply(clone(store.doc));
   assert.equal(def.canOk(), false);
   app.sel = [];
+});
+
+// a design of blocks on the ground, their views following the preview the way scene.js does; pick(id) clicks one
+function caseDesk(at) {
+  const mesh = (w, d, h) => { const s = slab(w, d, h); return { vertices: s.V, triangles: s.T }; };
+  load({ bodies: Object.entries(at).map(([id, [x]]) => box(id, { m: new THREE.Matrix4().makeTranslation(x, 0, 0).toArray() })) });
+  const scene = { errors: new Map(), views: new Map(), bodyTightBox: () => null, hit: null, pickFace: (e, ok) => (scene.hit && ok(findBody(store.doc, scene.hit)) ? { body: scene.hit } : null) };
+  for (const [id, [, w, d, h]] of Object.entries(at)) { const group = new THREE.Group(); group.matrixAutoUpdate = false; scene.views.set(id, { data: mesh(w, d, h), group, mesh: group }); }
+  const preview = (doc = clone(store.doc)) => { app.previewing = true; if (def) def.apply(doc); app.previewing = false; for (const [id, v] of scene.views) { const b = findBody(doc, id); if (b) { v.group.matrix.fromArray(b.m); v.group.updateMatrixWorld(true); } } };
+  def = null; preview();
+  return { scene, preview, pick(id) { scene.hit = id; def.handler.down({}); }, get main() { return store.doc.bodies.find((b) => b.fitcase); }, async open(id) { (await import("../src/fitcasecmd.js")).initFitCase(app, { ...X, scene })(id); preview(); } };
+}
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a}, not ${b}`);
+const pockets = (n) => n.children.filter((c) => c.hole).length;
+
+test("fitted case: a third item picked while the first two show in their pockets: all three end up in theirs", async () => {
+  localStorage.removeItem("jumpstart3d.fitcase");
+  const desk = caseDesk({ A: [0, 20, 20, 10], B: [30, 20, 20, 10], C: [100, 20, 20, 10] });
+  app.sel = ["A", "B"];
+  // the "Put the items into their pockets" box is a stand-in here: the setting is switched on through a saved case
+  await desk.open(); def.ok();
+  store.update((d) => { d.bodies.find((b) => b.fitcase).fitcase.putIn = true; });
+  const id = desk.main.id;
+  await desk.open(id);
+  desk.pick("C"); desk.preview(); def.ok();
+  const z = ["A", "B", "C"].map((x) => findBody(store.doc, x).m[14]), x = ["A", "B", "C"].map((q) => findBody(store.doc, q).m[12]);
+  assert.ok(z[0] > 0);
+  assert.deepEqual(z, [z[0], z[0], z[0]]);
+  near(x[1] - x[0], 30, 0.01, "B beside A"); near(x[2] - x[0], 100, 0.01, "C beside A");
+  assert.equal(desk.main.fitcase.items.length, 3);
+  const was = places();
+  await desk.open(id); desk.preview(); def.ok();
+  assert.deepEqual(places().map((p) => p.map((v) => (typeof v === "number" ? +v.toFixed(2) : v))), was.map((p) => p.map((v) => (typeof v === "number" ? +v.toFixed(2) : v))), "editing it again moves nothing");
+  app.sel = [];
+});
+
+test("fitted case: an item that is hidden, deleted or not built keeps its pocket on Edit; one with no saved outline holds OK back", async () => {
+  localStorage.removeItem("jumpstart3d.fitcase");
+  const desk = caseDesk({ A: [0, 20, 30, 10], B: [60, 40, 10, 8] });
+  app.sel = ["A", "B"];
+  await desk.open(); def.ok();
+  app.sel = [];
+  const id = desk.main.id, size = (n) => n.children[0].node.p, whole = size(desk.main.node), n = pockets(desk.main.node);
+  const same = (why) => { const p = size(desk.main.node); near(p.w, whole.w, 0.2, why + ", width"); near(p.d, whole.d, 0.2, why + ", depth"); assert.equal(pockets(desk.main.node), n, why); assert.deepEqual(desk.main.fitcase.items, ["A", "B"], why); };
+  const edit = async (why) => { await desk.open(id); assert.ok(def.canOk(), why); def.ok(); same(why); };
+  store.update((d) => { findBody(d, "A").hidden = true; });
+  await edit("hidden");
+  desk.scene.views.get("B").pending = true;
+  await edit("not built yet");
+  desk.scene.views.get("B").pending = false;
+  store.update((d) => { d.bodies = d.bodies.filter((b) => b.id !== "B"); });
+  for (const again of ["deleted", "deleted, a second time"]) await edit(again);
+  store.update((d) => { findBody(d, "A").m[12] += 500; }); // the other item moved: the pockets stay as far apart
+  await edit("moved");
+  await edit("moved, a second time");
+  // a case from the JumpStart original has no saved outlines
+  store.update((d) => { delete findBody(d, id).fitcase.outlines; });
+  const before = JSON.stringify(desk.main);
+  await desk.open(id);
+  assert.equal(def.canOk(), false);
+  assert.equal(JSON.stringify(desk.main), before);
+});
+
+test("fitted case: a body still being built is waited for, then read", async () => {
+  const desk = caseDesk({ A: [0, 20, 30, 10] });
+  desk.scene.views.get("A").pending = true;
+  app.sel = ["A"];
+  await desk.open();
+  assert.equal(def.canOk(), false);
+  def.onBuilt(); desk.preview();
+  assert.equal(def.canOk(), false, "something else was built");
+  desk.scene.views.get("A").pending = false;
+  def.onBuilt(); desk.preview();
+  assert.equal(def.canOk(), true);
+  app.sel = [];
+});
+
+test("fitted case: features put on the case, the lid and the pin stay through Edit, also when the lid is shown closed", async () => {
+  for (const [, , o] of FIT_TEMPLATES) for (const lidShow of ["beside", "closed"]) for (const q of fitCase([], { ...o, lidShow, lid: "hinge" }).parts) assert.deepEqual(q.node.mods, [], "the maker's shapes carry no features of their own");
+  localStorage.setItem("jumpstart3d.fitcase", JSON.stringify({ lid: "hinge" }));
+  load();
+  const cmd = (await import("../src/fitcasecmd.js")).initFitCase(app, X);
+  cmd(); def.ok();
+  const main = store.doc.bodies.find((b) => b.fitcase).id, f = (id) => ({ id, seq: 99, t: "fillet", r: 1, edges: [] });
+  store.update((d) => { for (const b of d.bodies) b.node.mods.push(f("f" + b.id)); });
+  const lid = () => store.doc.bodies.find((b) => b.id === findBody(store.doc, main).fitcase.ids.lid), shape = JSON.stringify(lid().node), up = lid().m[10];
+  store.update((d) => { findBody(d, main).fitcase.lidShow = "closed"; });
+  cmd(main); def.apply(clone(store.doc)); def.ok();
+  assert.equal(store.doc.bodies.length, 3);
+  for (const b of store.doc.bodies) assert.deepEqual(b.node.mods, [f("f" + b.id)], b.name);
+  assert.equal(JSON.stringify(lid().node), shape, "the lid's own shape, and so where its features sit, is the same shown closed or beside");
+  assert.deepEqual([up, lid().m[10]], [-1, 1]);
+  // a lid from a file of the original is turned over inside its shape: its features still fit
+  const flip = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1], world = () => new THREE.Matrix4().fromArray(lid().m).multiply(new THREE.Matrix4().fromArray(lid().node.children[0].m));
+  store.update((d) => { const b = findBody(d, lid().id), { mods, ...ln } = b.node; b.node = { t: "group", children: [{ node: { ...ln, mods: [] }, m: flip, hole: false }], mods }; });
+  cmd(main); def.ok();
+  assert.deepEqual([lid().node.children.length, lid().node.children[0].m, lid().node.mods.length], [1, flip, 1]);
+  assert.ok(Math.abs(world().elements[10] - 1) < 1e-9, "and the lid still stands the right way up");
+});
+
+test("fitted case: a saved outline opens as the same squares, and a damaged one is refused", () => {
+  const pen = templateMesh("screwdriver"), [sh] = itemShadows([{ id: "a", name: "A", ...pen }]);
+  const rec = JSON.parse(JSON.stringify(packOutline(sh, true))), back = openOutline("a", cleanOutline(rec), [100, 0]);
+  assert.ok(JSON.stringify(rec).length < 30000);
+  let off = 0, high = 0, ink = 0;
+  for (let i = 0; i < sh.mask.length; i++) { ink += sh.mask[i]; if (sh.mask[i] !== back.mask[i]) off++; else if (sh.mask[i] && back.low[i] > sh.low[i] + 0.011) high++; }
+  assert.ok(off < ink * 0.002, off + " of " + ink);
+  assert.equal(high, 0, "the floor is never above the item");
+  assert.equal(back.ox, rec.at[0] + 100);
+  assert.deepEqual(openOutline("a", cleanOutline(rec)).rec, rec);
+  for (const bad of [null, 5, {}, { ...rec, size: [1e9, 1e9] }, { ...rec, size: [13000, 13000] }, { ...rec, res: 0 }, { ...rec, h: NaN }, { ...rec, at: [1e99, 0] }, { ...rec, rings: [] }, { ...rec, rings: [[0, 0, 5, 5, 1e6, 3]] }, { ...rec, rings: [["0", 0, 5, 5, 6, 3]] }, { ...rec, rings: Array(30).fill(Array(2000).fill(1)) }]) assert.equal(cleanOutline(bad), null);
+  assert.equal("low" in cleanOutline({ ...rec, low: [1, 2] }), false);
 });
 
 // ------------------------------------------------------------------ parts of advanced.js, cut out of its source

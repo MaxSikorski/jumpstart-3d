@@ -1182,6 +1182,7 @@ $('#loadProj').addEventListener('change',e=>{const f=e.target.files[0];if(!f)ret
   if(Array.isArray(c.arms))conn.arms=c.arms.filter(a=>a&&num(a.az)&&num(a.el)).slice(0,64).map(a=>({az:a.az,el:a.el,dowelId:typeof a.dowelId==='string'?a.dowelId:null}));
   if(!Object.hasOwn(PRESETS,conn.preset))delete conn.preset;if(!Object.hasOwn(SHAPES,struct.shape))delete struct.shape;
   if(st.params&&typeof st.params==='object')struct.params=Object.fromEntries(Object.entries(st.params).filter(e=>num(e[1])));
+  { const sh=struct.shape||state.struct.shape; if(struct.params&&st.params._shape===sh&&SHAPES[sh].p.every(p=>num(struct.params[p[0]])))struct.params._shape=sh } // jumpstart-3d: whose sizes these are; without it renderShapeParams puts the defaults back
   if(st.model&&typeof st.model==='object'){const m=parseStructureText(JSON.stringify({V:st.model.V||[],E:st.model.E||[],F:st.model.F||[]}));m.name=String(st.model.name||'Structure').slice(0,200);struct.model=m}
   if(dw)state.dowels=dw;Object.assign(state.conn,conn);Object.assign(state.struct,struct,{sel:[]});
   if(Array.isArray(o.sketch))SK.pts=o.sketch.filter(p=>Array.isArray(p)&&num(p[0])&&num(p[1])).slice(0,500).map(p=>[p[0],p[1]]);

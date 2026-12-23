@@ -628,18 +628,16 @@ export class Viewport {
       if (!drag || !had) return;
       if (drag.mode === "done") { if (pointers.size === 0) drag = null; return; }
       if (drag.mode === "tool") {
-        const r = this.handler && this.handler.up && this.handler.up(e);
-        if (r === "tap" && e.type === "pointerup") tap(e); // jumpstart-3d: pivot. a handle pressed without moving is a tap on what is under it
+        // jumpstart-3d: two quick taps of a finger finish a spline. That is known before the second lift is handled, so it adds no point of its own
+        const h = this.handler, now = performance.now(), chain = e.pointerType === "touch" && e.type === "pointerup" && !drag.moved && !!(h && h.dblTap && h.dblTap());
+        const twice = chain && lastTap && lastTap.finger && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
+        const r = twice ? (h.cancel && h.cancel(), h.dblclick && h.dblclick(e)) : h && h.up && h.up(e);
+        if (chain) lastTap = twice ? null : { t: now, x: e.clientX, y: e.clientY, finger: true };
+        else if (r === "tap" && e.type === "pointerup") tap(e); // jumpstart-3d: pivot. a handle pressed without moving is a tap on what is under it
         // a pencil: two quick taps in the same place are a double-click (edit a feature, a dimension)
         else if (this.penMode && e.pointerType === "pen" && e.type === "pointerup") {
-          const now = performance.now();
           if (lastTap && lastTap.pen && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 14) { lastTap = null; this.handler && this.handler.dblclick && this.handler.dblclick(e); }
           else lastTap = { t: now, x: e.clientX, y: e.clientY, pen: true };
-        } else if (e.pointerType === "touch" && e.type === "pointerup" && !drag.moved && this.handler && this.handler.dblTap) {
-          // a finger drawing in a sketch: two quick taps finish a chain of lines
-          const now = performance.now();
-          if (lastTap && lastTap.finger && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) { lastTap = null; this.handler.dblclick && this.handler.dblclick(e); }
-          else lastTap = { t: now, x: e.clientX, y: e.clientY, finger: true };
         }
         this.endShift && this.endShift();
       }

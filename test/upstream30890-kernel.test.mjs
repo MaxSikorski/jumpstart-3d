@@ -17,11 +17,12 @@ const tp = root + "third_party/", src = root + "src/";
 const alias = { replicad: tp + "replicad/src/index.ts", "replicad/shape-functions": tp + "replicad/src/shapeFunctions/index.ts", "opentype.js": tp + "opentype.js/dist/opentype.module.js", flatbush: tp + "flatbush/index.js", flatqueue: tp + "flatqueue/index.js", "manifold-3d": tp + "manifold-3d/index.js", "replicad-opencascadejs": tp + "replicad-opencascadejs/dist/replicad_single.js", three: tp + "three/build/three.module.js" };
 const out = await bundle({
   stdin: { contents: `export * as K from "./kernel.js"; export { regionsFor, resolveNode } from "./store.js"; export { FONT_DATA } from "./fonts.js"; export { default as opentype } from "opentype.js";
-    export * as revolve from "./revolveaxis.js"; export * as fit from "./fitbox.js"; export * as lamp from "./lampmaker.js"; export * as board from "./gameboard.js"; export * as trophy from "./trophy.js"; export * as shapes from "./sketchshapes.js";`, resolveDir: src },
+    export * as revolve from "./revolveaxis.js"; export * as fit from "./fitbox.js"; export * as lamp from "./lampmaker.js"; export * as board from "./gameboard.js"; export * as trophy from "./trophy.js"; export * as shapes from "./sketchshapes.js";
+    export { applyTextures } from "./texture.js"; export { textContours } from "./textgeo.js"; export { registerFont, dropFont } from "./fonts.js";`, resolveDir: src },
   bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent", alias,
   define: { "import.meta.url": JSON.stringify(pathToFileURL(src + "kernel.js").href) }, // Manifold's Node branch calls createRequire(import.meta.url)
 });
-const { K, regionsFor, resolveNode, FONT_DATA, opentype, revolve, fit, lamp, board, trophy, shapes } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
+const { K, regionsFor, resolveNode, FONT_DATA, opentype, revolve, fit, lamp, board, trophy, shapes, applyTextures, textContours, registerFont } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
 const { default: opencascade } = await import(tp + "replicad-opencascadejs/dist/replicad_single.js");
 await K.initKernel(opencascade, gunzipSync(readFileSync(root + "src/occt-gz.wasm")));
 
@@ -98,7 +99,7 @@ test("shell of a free-form outline: a clean wall of the right thickness, not ste
     ["lying on its side", side, [{ c: [H, 0, 0] }], "in", per * t * H + area * t - per * t * t],
   ]) {
     const node = extrude([curve(P, 0, Math.PI, 30), curve(P, Math.PI, 2 * Math.PI, 30)], H, plane), up = plane === side ? 0 : 2;
-    node.mods = [{ id: "s", t: "shell", th: t, dir, faces }];
+    node.mods = [{ id: "s", t: "shell", th: t, dir, faces, g: 90 }];
     const m = closed(mesh(node, name), name);
     near(m.volume, want, want * 0.04, name);
     // every triangle is level or upright: a stepped or grid wall has slanted ones
@@ -174,17 +175,18 @@ test("a cut right through reports its pieces, and a piece step keeps the one ask
 });
 
 test("the slivers cuts leave are dropped, and a small part that is really there is not", () => {
+  const fresh = (...a) => ({ ...cut(...a), g: 90 }); // as the dialogs write a new cut; one without the mark keeps its slivers (port30890-same-shape.test.mjs)
   // one cut stopping 0.05 mm short of the side, and two cuts 0.05 mm apart (made in one go)
-  for (const mods of [[cut("a", rect(-29.95, -30, 10, 30), -1, 22)], [cut("a", rect(-20, -30, 10, 30), -1, 22), cut("b", rect(-31, -30, -20.05, 30), -1, 22)]]) {
+  for (const mods of [[fresh("a", rect(-29.95, -30, 10, 30), -1, 22)], [fresh("a", rect(-20, -30, 10, 30), -1, 22), fresh("b", rect(-31, -30, -20.05, 30), -1, 22)]]) {
     const m = closed(mesh(block(...mods)));
     assert.equal(pieces(m), 1);
     near(m.volume, 20 * 40 * 20, 1);
   }
-  const peg = closed(mesh(block(cut("peg", ring(3.5, 20), 20, -21, [ring(2.5, 20)]))));
+  const peg = closed(mesh(block(fresh("peg", ring(3.5, 20), 20, -21, [ring(2.5, 20)]))));
   assert.equal(pieces(peg), 2);
   near(Math.min(...peg.pieces.map((p) => p.v)), Math.PI * 6.25 * 20, 3, "the 5 mm peg");
   // jumpstart-3d: thin on purpose, but as big as a part someone would print: a 1 mm wall cut loose stays
-  const wall = closed(mesh(block(cut("a", rect(-29, -30, 10, 30), -1, 22))));
+  const wall = closed(mesh(block(fresh("a", rect(-29, -30, 10, 30), -1, 22))));
   assert.equal(pieces(wall), 2);
   near(Math.min(...wall.pieces.map((p) => p.v)), 1 * 40 * 20, 1, "the 1 mm wall");
 });
@@ -368,4 +370,132 @@ test("Trophy Maker: toppers, bases and risers each print in one piece, and words
   for (const id of every(bases, 6)) assert.equal(solids(bodies({ base: id })[0]), 1, "base " + id);
   for (const id of every(risers.filter((r) => r !== "none"), 5)) assert.equal(solids(bodies({ riser: id }).find((b) => b.name === "Riser")), 1, "riser " + id);
   mesh(bodies({ base: "puck", line1: "CHAMPS" }).find((b) => b.name === "Words").node, "words round the puck");
+});
+
+// ---- jumpstart-3d: the bugs the reviews of the port found (steps with the mark g: 90; the same steps without it: port30890-same-shape.test.mjs)
+const through = (d, x = 0, y = 0, h = 40) => ({ t: "bool", op: "cut", g: 90, tool: prim("cylinder", { w: d, d, h }), m: at(x, y, -10) });
+const solidBox = (w, d, h, mods = []) => prim("box", { w, d, h, r: 0, c: 0 }, mods);
+const shellOf = (dir, open, holes) => {
+  const area = holes.reduce((a, [d]) => a + (Math.PI * d * d) / 4, 0), mid = (k) => -holes.reduce((a, h) => a + (h[k] || 0) * (Math.PI * h[0] * h[0]) / 4, 0) / (1200 - area);
+  return solidBox(40, 30, 20, [...holes.map((h) => through(...h)), { t: "shell", g: 90, th: 2, dir, faces: open ? [{ c: [mid(1), mid(2), 20] }] : [] }]);
+};
+
+test("a new shell of a box with round holes: one closed solid, with a wall round every hole", () => {
+  const centre = [[6]], big = [[16]], off = [[8, 3, 9]], four = [[5, 12, 8], [5, -12, 8], [5, 12, -8], [5, -12, -8]];
+  // inside: exact (the box less the inside, plus a tube round each hole). The others as on main before the port
+  for (const [name, holes, dir, open, want] of [
+    ["6 mm hole, open", centre, "in", 1, 8000.23], ["6 mm hole, closed", centre, "in", 0, 9715.15], ["16 mm hole, open", big, "in", 1, 8785.63], ["16 mm hole, closed", big, "in", 0, 10029.31],
+    ["hole off centre, open", off, "in", 1, 7959.42], ["four holes, closed", four, "in", 0, 11524.71],
+    ["centred wall, 6 mm hole, open", centre, "both", 1, 8929.79], ["centred wall, 6 mm hole, closed", centre, "both", 0, 10957.26], ["centred wall, four holes, open", four, "both", 1, 10645.07], ["centred wall, hole off centre, open", off, "both", 1, 8911.23],
+    ["outside wall, 6 mm hole, closed", centre, "out", 0, 12038.97],
+  ]) {
+    const m = closed(mesh(shellOf(dir, open, holes), name), name), b = box(m), out = dir === "in" ? 0 : dir === "both" ? 1 : 2;
+    assert.equal(m.solidCount, 1, name + ": solids");
+    near(m.volume, want, want * 0.005, name);
+    near(b.size[0], 40 + 2 * out, 0.05, name + ": width");
+  }
+});
+
+test("a new shell of a plain box has square edges and a rim level with its open end", () => {
+  const m = closed(mesh(shellOf("both", 1, [])));
+  near(box(m).hi[2], 20, 1e-6, "rim");
+  near(m.volume, 42 * 32 * 21 - 38 * 28 * 19 - (42 * 32 - (42 * 32 - 4 + Math.PI)) * 21, 15);
+});
+
+test("a new thread goes on the part of a bore that was picked, and on the face with the maker's radius", () => {
+  const bore = (mods) => solidBox(30, 30, 40, [through(10, 0, 0, 60), { t: "bool", op: "cut", tool: solidBox(40, 40, 4), m: at(0, 0, 18) }, ...mods]);
+  const thread = (more) => ({ t: "thread", face: { c: [0, 0, 9], t: "CYLINDRE", ...more.face }, pitch: 1.5, length: 0, ...(more.g ? { g: 90 } : {}) });
+  const cutBy = (more) => mesh(bore([])).volume - mesh(bore([thread(more)])).volume;
+  const all = cutBy({}), one = cutBy({ g: 90 });
+  near(one / all, 0.5, 0.02, "share of the thread");
+  near(cutBy({ face: { r: 5 } }), one, 0.01, "a maker's thread");
+});
+
+test("the same new cuts give the same solid cold and from the cache, and leave real offcuts alone", () => {
+  const slab = (x0, x1) => ({ t: "bool", op: "cut", g: 90, tool: solidBox(x1 - x0, 20, 20), m: at((x0 + x1) / 2, 0, -5) });
+  for (const [name, mods, want, solids] of [
+    ["a film, then most of the rest", [slab(-49.95, 10), slab(10, 46.05)], 395, 1],
+    ["two films", [slab(-49.95, 10), slab(20, 49.95)], 1000, 1],
+    ["two real offcuts", [slab(-30, -28), slab(28, 30)], 9600, 3],
+  ]) {
+    const node = solidBox(100, 10, 10, mods);
+    K.clearCache();
+    const cold = mesh(node, name);
+    K.clearCache(); mesh({ ...node, mods: mods.slice(0, 1) });
+    const warm = mesh(node, name);
+    for (const m of [cold, warm]) { near(m.volume, want, 0.01, name); assert.equal(m.solidCount, solids, name); }
+  }
+});
+
+test("Paper Honeycomb keeps a small solid that was there before", () => {
+  const cube = { t: "bool", op: "join", tool: solidBox(0.5, 0.5, 0.5), m: at(45, 0, 0) };
+  const m = mesh(solidBox(80, 50, 40, [cube, { id: "h", t: "honeycomb", style: "straight", axis: "z", cell: 10, wall: 0.8, base: 1 }]));
+  assert.ok(m.pieces.some((p) => Math.abs(p.v - 0.125) < 1e-3 && Math.abs(p.c[0] - 45) < 1e-3), JSON.stringify(m.pieces));
+});
+
+test("Storage from Shape of a box with round holes: sound bins and drawers", () => {
+  for (const holes of [[[10]], [[10, 22, 8]], [[8, 30, 20], [8, -30, 20], [8, 30, -20], [8, -30, -20]]]) for (const style of ["bins", "drawers"]) {
+    const source = solidBox(80, 60, 90, holes.map(([d, x, y]) => through(d, x, y, 140)));
+    const { info, parts } = storage(source, { style, n: 3 });
+    assert.equal(info.how, "exact");
+    assert.deepEqual(parts.map((q) => q.mesh.solidCount), parts.map(() => 1), style);
+    assert.ok(parts.reduce((s, q) => s + q.mesh.volume, 0) < mesh(source).volume);
+  }
+});
+
+test("a dropped font is forgotten, text and all, and one that arrives late is used", async () => {
+  const node = prim("text", { text: "ab", size: 10, font: "u_test", h: 2 }), volume = () => mesh(node).volume, sans = mesh(prim("text", { text: "ab", size: 10, font: "sans", h: 2 })).volume;
+  near(volume(), sans, 1e-6, "not here yet: Rounded sans");
+  K.setAsset("font:u_test", "font", bytes("pacifico")); await K.fontsReady();
+  const own = volume();
+  assert.ok(Math.abs(own - sans) > 5, "its own letters once it is here");
+  K.dropAsset("font:u_test"); await K.fontsReady();
+  near(volume(), sans, 1e-6, "dropped");
+  K.setAsset("font:u_test", "font", bytes("pacifico")); K.dropAsset("font:u_test"); await K.fontsReady(); // dropped before it was read
+  near(volume(), sans, 1e-6, "dropped at once");
+  K.setAsset("font:u_test", "font", bytes("lobster")); K.dropAsset("font:u_test"); K.setAsset("font:u_test", "font", bytes("pacifico")); await K.fontsReady();
+  near(volume(), own, 1e-6, "sent again");
+  K.dropAsset("font:sans"); near(mesh(prim("text", { text: "ab", size: 10, font: "sans", h: 2 })).volume, sans, 1e-6, "a built-in font stays");
+  K.dropAsset("font:u_test");
+});
+
+test("text size: a new font's capitals are as tall as asked, in the sketch too; the fonts in saved designs keep their size", async () => {
+  for (const [font, want] of [["courgette", 10], ["cookie", 10], ["boogaloo", 10], ["bevan", 10], ["rye", 42.7], ["typewriter", 19.8], ["sans", 10]]) {
+    if (font !== "sans") { K.setAsset("font:" + font, "font", bytes(font)); registerFont(font, bytes(font)); }
+    await K.fontsReady();
+    near(box(mesh(prim("text", { text: "H", size: 10, font, h: 1 }))).size[1], want, want * 0.06, font); // (cookie's H goes a little below the line)
+    const ys = textContours({ str: "H", size: 10, font }).flat().map((p) => p[1]);
+    near(Math.max(...ys) - Math.min(...ys), want, want * 0.06, font + " in a sketch");
+  }
+});
+
+test("text: letters whose outline touches itself are sound solids, and a cut with one takes out its volume", async () => {
+  for (const [font, letters] of [["vt323", "agpq4&"], ["sigmar", "Xbh$"], ["butcherman", "CDS="], ["wallpoet", "@"]]) {
+    K.setAsset("font:" + font, "font", bytes(font)); await K.fontsReady();
+    for (const ch of letters) {
+      const node = prim("text", { text: ch, size: 10, font, h: 3 }), sh = K.evalNode(node);
+      assert.ok(K._test.validSolid(sh), `${font} ${ch}`);
+      sh.delete();
+      const v = mesh(node).volume, left = closed(mesh(solidBox(40, 40, 3, [{ t: "bool", op: "cut", tool: node, m: at(0, 0, 0) }]), ch), ch).volume;
+      near(4800 - left, v, 0.05, `cut with ${font} ${ch}`);
+    }
+  }
+});
+
+test("textures: a split face is textured on its own, two textures side by side both stay, and only a new one spreads over a smooth side", () => {
+  const top = (x, more) => ({ tex: "dots", size: 4, depth: 1, faces: [{ c: [x, 0, 10], n: [0, 0, 1], t: "PLANE" }], ...more });
+  const split = mesh(solidBox(20, 20, 10, [{ t: "splitface", faces: [{ c: [0, 0, 10], n: [0, 0, 1], t: "PLANE" }], plane: { o: [0, 0, 0], n: [1, 0, 0] } }]));
+  const high = (out, side) => { let k = 0; const V = out.vertices; for (let i = 0; i < V.length; i += 3) if (V[i + 2] > 10.2 && V[i] * side > 0.5) k++; return k; };
+  for (const g of [{}, { g: 90 }]) {
+    const one = applyTextures(split, [top(-5, g)]);
+    assert.ok(high(one, -1) > 50 && high(one, 1) === 0, `one half: ${high(one, -1)}, ${high(one, 1)}`);
+    const two = applyTextures(split, [top(-5, g), top(5, { ...g, tex: "ribs", depth: 2 })]);
+    assert.equal(two.texInfo.faces, 2);
+    assert.ok(high(two, -1) > 50 && high(two, 1) > 50);
+  }
+  // a round side drawn as two arcs is one side: a new texture covers both, one saved before only the face picked
+  const drum = mesh(extrude([{ t: "arc", a: [10, 0], b: [-10, 0], m: [0, 10] }, { t: "arc", a: [-10, 0], b: [10, 0], m: [0, -10] }], 12));
+  const sides = drum.faceInfo.filter((f) => f.t === "CYLINDRE");
+  const pick = (g) => applyTextures(drum, [{ tex: "dots", size: 4, depth: 1, faces: [{ c: sides[0].c, t: "CYLINDRE" }], ...g }]).texInfo.surfaceFaces;
+  assert.deepEqual([pick({}), pick({ g: 90 })], [1, 2]);
 });

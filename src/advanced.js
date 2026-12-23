@@ -4,6 +4,7 @@ import { currentImportView, stepStallMessage, stageName } from "./stepprogress.j
 import * as THREE from "three";
 import { isSafeMediaSrc, warnUnsafeMedia } from "./safeurl.js"; // jumpstart-3d: project pictures cannot fetch URLs
 import { store, findBody, findSketch, nextSeq, IDENTITY, timeline, regionsFor, regionOwners, shapeGroup, userLoops, resolveNode, bodyKey, primName, pathChain, orderPath, freezeNode, freezeMirrorsOf } from "./store.js";
+import { clipAssets, pasteAssets } from "./meshstore.js"; // jumpstart-3d
 import { holdImport, importBusy } from "./dropimport.js"; // jumpstart-3d: insert supplier parts
 import { el, fmt, uid, round, clone, nextColor, fileAccept } from "./util.js";
 import { getUnit, withUnit, showLen } from "./units.js";
@@ -24,7 +25,7 @@ import { cutOut, buildModel, shrink as photoShrink, colorAt as photoColorAt, PRE
 import { resolveSketch, sampleCurve, d2, polyArea, makeSplineCurve, pointInPoly } from "./regions.js";
 import { initViews3D } from "./views3d.js";
 import { recognize as recognizeStroke, resample as resampleStroke, smoothStroke, strokeLength } from "./strokefit.js";
-import { M4, arr, makePrimBody, frameOnFace, groupBodies, ungroupBody, deleteBodies, duplicateBodies, nextName, PRIM_DEFAULTS, transformBodies, folderById, folderChain, bodiesInFolder, groupOfBody, nextFolderName, wholeFolders, pruneGroups, copyGroups, sketchOnBody } from "./ops.js"; // jumpstart-3d: Replace shares the sketch attachment check (sketchOnBody)
+import { M4, arr, makePrimBody, frameOnFace, groupBodies, ungroupBody, deleteBodies, duplicateBodies, nextName, PRIM_DEFAULTS, transformBodies, folderById, folderChain, bodiesInFolder, groupOfBody, nextFolderName, wholeFolders, pruneGroups, copyGroups, copyMakerSets, makerOf, sameFaceSpot, sketchOnBody } from "./ops.js"; // jumpstart-3d: Replace shares the sketch attachment check (sketchOnBody)
 import { MATERIALS, matByKey, swatchCSS } from "./appearance.js";
 import { renderImage, QUALITY, LIGHT_COLORS, LIGHT_TYPES, BACKGROUNDS } from "./render.js";
 import { LIB, TEX_CATS, TEXTURE_DEFAULTS, textureThumb, texByKey, registerImageTexture, bytesToB64 } from "./texture.js";
@@ -700,7 +701,7 @@ export function initAdvanced(app) {
           const fresh = ((b.node && b.node.mods) || []).filter((m) => !had.has(m.id));
           const cuts = fresh.filter((m) => (m.t === "bool" && m.op === "cut") || m.t === "hole").map((m) => m.id);
           // jumpstart-3d: with how many pieces it had before (a plate of 32 houses drilled once stays one body)
-          if (cuts.length && !b.locked) { const old = cutBodies.get(b.id), base = old ? null : baseOf(b.id); cutBodies.set(b.id, { cuts: [...(old ? old.cuts : []), ...cuts], was: old ? old.was : Math.max(1, base ? realPieces(base.data).length : 1) }); }
+          if (cuts.length && !b.locked) { const old = cutBodies.get(b.id), base = old ? null : baseOf(b.id); cutBodies.set(b.id, { cuts: [...(old ? old.cuts : []), ...cuts], was: old ? old.was : pieceCount(base && base.data) }); }
         }
         const now = usedSketches(changed);
         for (const id of usedSketches(doc)) if (!before.has(id) || now.has(id)) { const sk = (doc.sketches || []).find((x) => x.id === id); if (sk) sk.hidden = true; }
@@ -754,11 +755,20 @@ export function initAdvanced(app) {
     // jumpstart-3d: one Undo takes back the cut and its pieces together (unless something else was changed in between)
     const oneStep = store.doc === cutDoc && store.undoStack.length > 0;
     const made = separatePieces(ids);
-    if (made && oneStep) store.undoStack.pop();
+    if (made && oneStep) { store.undoStack.pop(); cutDoc = store.doc; } // (a body of the same cut that is ready later folds into the same Undo)
     if (made) app.toast(made === 1 ? "The cut went right through, so the piece it cut off is now its own body." : `The cut went right through, so the ${made} pieces it cut off are now their own bodies.`);
   }
   // jumpstart-3d: a built mesh's pieces, without the films of almost no thickness a cut can leave (as Combine and Group count them)
   function realPieces(mesh) { const P = (mesh && mesh.pieces) || []; return significantPieces(P.map((p) => p.v), P.map((p) => p.a), P.length).map((i) => P[i]); }
+  // jumpstart-3d: how many pieces a built mesh is in. The engine lists the pieces only up to 256 of them; past that there is just the count
+  function pieceCount(mesh) { return Math.max(1, mesh ? (mesh.pieces ? realPieces(mesh).length : mesh.solidCount || 1) : 1); }
+  // jumpstart-3d: how a body looks, in a few letters: everything but its shape, place and folder, and its print paint. A piece step notes it
+  // (look), so a piece that was recoloured, renamed or painted after Separate is known as changed (see siblingPieces)
+  function pieceLook(doc, { id, seq, node, m, folder, locked, ...look }) {
+    const paint = doc.printPaint || {}, text = JSON.stringify([Object.entries(look).filter(([, v]) => v).sort(([a], [b]) => (a < b ? -1 : 1)), paint.of?.[id] || 0, paint.faces?.[id] || 0]);
+    let h = 0; for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) >>> 0;
+    return h.toString(36) + text.length.toString(36);
+  }
   // the bodies (of ids) that are built in more than one piece: each piece its own body. Returns
   // how many new bodies were made.
   // jumpstart-3d: all: every solid the engine counts, films too (its "piece" step wants the same count again; a film rounded to 0 mm³ gets a volume over 0, which a share link needs); big: the indexes that become bodies, biggest first
@@ -787,6 +797,7 @@ export function initAdvanced(app) {
         const pm = (i) => ({ id: uid("f"), seq, t: "piece", c: all[i].c, v: all[i].v, all: clone(all), i });
         b.node.mods = b.node.mods || [];
         b.node.mods.push(pm(big[0]));
+        const parts = [b];
         big.slice(1).forEach((at, n) => {
           const node = clone(base), id = uid("b");
           node.mods = (node.mods || []).concat([pm(at)]);
@@ -794,8 +805,10 @@ export function initAdvanced(app) {
           doc.bodies.push({ id, name: `${b.name} (piece ${n + 2})`, seq: nextSeq(doc), color: b.color, hole: !!b.hole, hidden: !!b.hidden, m: b.m.slice(), node, ...(b.appearance ? { appearance: clone(b.appearance) } : {}), ...(b.textures ? { textures: clone(b.textures) } : {}), ...(b.folder ? { folder: b.folder } : {}) });
           if (paint && Object.hasOwn(paint, b.id)) paint[id] = paint[b.id];
           { const slots = psim.st.slotOf; if (slots.has(b.id)) slots.set(id, slots.get(b.id)); } // (the 3D Print Sim writes its own list back into the design after every change)
+          parts.push(doc.bodies[doc.bodies.length - 1]);
           made++;
         });
+        for (const x of parts) x.node.mods[x.node.mods.length - 1].look = pieceLook(doc, x); // jumpstart-3d
       }
       return made ? undefined : false; // jumpstart-3d: nothing separated, no empty Undo step
     }, label);
@@ -805,7 +818,9 @@ export function initAdvanced(app) {
   function siblingPieces(doc, b, mod) {
     const rest = (node, seq) => { const mods = node.mods || [], last = mods[mods.length - 1]; return last && last.t === "piece" && last.seq === seq ? JSON.stringify({ ...node, mods: mods.slice(0, -1) }) : null; };
     const mine = rest(b.node, mod.seq);
-    return mine ? doc.bodies.filter((x) => x !== b && !x.locked && rest(x.node, mod.seq) === mine && x.m.every((v, i) => v === b.m[i])).map((x) => x.id) : [];
+    // (no note of its look: a file of the original. Then it must look like this body)
+    const plain = (x) => pieceLook(doc, { ...x, name: "" }), asMade = (x) => { const { look } = x.node.mods[x.node.mods.length - 1]; return look === undefined ? plain(x) === plain(b) : look === pieceLook(doc, x); };
+    return mine ? doc.bodies.filter((x) => x !== b && !x.locked && rest(x.node, mod.seq) === mine && x.m.every((v, i) => v === b.m[i]) && asMade(x)).map((x) => x.id) : [];
   }
   // Modify > Separate pieces: the same, for the picked bodies (or all of them)
   function separateCmd() {
@@ -984,7 +999,7 @@ export function initAdvanced(app) {
         const props = { ...st.geo, str: st.str, font: st.font, size: st.size, depth: st.depth, mode: st.mode, angle: st.angle, along: st.along, mirror: st.mirror, reverse: st.reverse };
         if (editing) { const m = b.node.mods.find((x) => x.id === editing.mod); for (const k of ["kind", "p", "n", "x", "o", "ax", "r", "ext", "c", "up", "fc"]) delete m[k]; Object.assign(m, props); return; }
         b.node.mods = b.node.mods || [];
-        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "emboss", ...props });
+        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "emboss", g: 90, ...props });
         if (st.removeAfter) doc.bodies = doc.bodies.filter((x) => x.id !== st.removeAfter);
       },
       ok() { commit(def, st.mode === "deboss" ? "Deboss text" : "Emboss text"); },
@@ -1692,16 +1707,24 @@ export function initAdvanced(app) {
     if (!tb) return [];
     tb.expandByScalar(1e-3);
     return store.doc.bodies.filter((b) => !b.hole && !b.hidden && !b.locked && (!st.editing || st.editing.body !== b.id)).filter((b) => {
-      const bb = scene.bodyTightBox(b.id);
+      const bb = builtBox(b.id);
       return bb && bb.intersectsBox(tb);
     }).map((b) => b.id);
   }
+  // jumpstart-3d: what an extrude reaches is asked of the design's own bodies (baseOf), not of the view: while the dialog is open the view shows the
+  // preview, with the extrusion already joined in, so a join made at 25 mm kept itself alive at 10. The view only helps out when the engine has let go of the mesh
+  function builtBox(id) {
+    const base = baseOf(id);
+    if (!base) return scene.bodyTightBox(id);
+    if (!base.box) { const P = base.data.vertices, q = new THREE.Vector3(), box = (base.box = new THREE.Box3()); for (let i = 0; i < P.length; i += 3) box.expandByPoint(q.set(P[i], P[i + 1], P[i + 2]).applyMatrix4(base.m)); }
+    return base.box;
+  }
   // is world point p inside body id? (a ray straight up through its triangles, counting crossings)
   function insideBody(id, p) {
-    const v = scene.views.get(id);
-    if (!v || !v.data || !v.group) return false;
-    const q = p.clone().applyMatrix4(v.group.matrixWorld.clone().invert());
-    const P = v.data.vertices, T = v.data.triangles;
+    const v = scene.views.get(id), base = baseOf(id) || (v && v.data && v.group && { data: v.data, m: v.group.matrixWorld });
+    if (!base) return false;
+    const q = p.clone().applyMatrix4(base.m.clone().invert());
+    const P = base.data.vertices, T = base.data.triangles;
     let n = 0;
     const ex = 1.3e-5, ey = 2.7e-5, x = q.x + ex, y = q.y + ey;
     for (let t = 0; t < T.length; t += 3) {
@@ -1789,6 +1812,7 @@ export function initAdvanced(app) {
       if (REV_DIRS[st.axis]) { base.axisAt = st.axisAt || "origin"; if (st.axisGap > 0) base.axisGap = st.axisGap; } // jumpstart-3d: written every time: a saved X/Y/Z without it is an older design's axis (store.js)
       if (st.axis === "A") base.axisAngle = st.axisAngle || 0;
       if (st.axis === "E" && st.axisEdge) base.axisEdge = st.axisEdge;
+      if (st.g) base.g = st.g; // jumpstart-3d: the mark of a step made since 3.0.8.90: it may use the newer geometry. One saved before keeps its shape, also when edited
     }
     return base;
   }
@@ -1842,11 +1866,12 @@ export function initAdvanced(app) {
   const REV_DIRS = { X: 1, Y: 1, Z: 1, H: 1, V: 1, A: 1 };
   const REV_NAMES = { H: "Across", V: "Up", A: "At an angle", E: "Body edge" };
   // the picked profiles' points, in sketch coordinates
-  function revolvePts(st) {
+  // jumpstart-3d: forAxis: without words, for a step saved without the mark g (store.js places its axis that way)
+  function revolvePts(st, forAxis = false) {
     const sk = findSk(store.doc, st.sketchId);
     if (!sk) return [];
     const regs = regionsFor(sk), pts = [];
-    for (const p of st.profiles.values()) { const r = regs[p.index]; if (r) for (const q of r.poly) pts.push(q); }
+    for (const p of st.profiles.values()) { const r = regs[p.index]; if (r && !(forAxis && r.text && st.g !== 90)) for (const q of r.poly) pts.push(q); }
     return pts;
   }
   function revolveSpec(st) {
@@ -1856,7 +1881,7 @@ export function initAdvanced(app) {
   function revolveAxisWorld(st) {
     const sk = findSk(store.doc, st.sketchId);
     if (!sk || !st.axis) return null;
-    const w = revolveAxis(sk.plane, revolveSpec(st), revolvePts(st));
+    const w = revolveAxis(sk.plane, revolveSpec(st), revolvePts(st, true));
     if (!w) return null;
     return { a: new THREE.Vector3(...w.o), b: new THREE.Vector3(w.o[0] + w.d[0], w.o[1] + w.d[1], w.o[2] + w.d[2]), w };
   }
@@ -1963,6 +1988,10 @@ export function initAdvanced(app) {
     return pairs.length;
   }
   function extrudeCmd(kind = "extrude", editing = null, opts = {}) {
+    if (editing) { // jumpstart-3d: a shape that carries its own outline (a maker's part whose set is gone): an empty dialog here could only replace it
+      const { node } = findBody(store.doc, editing.body), own = editing.mod ? node.mods.find((m) => m.id === editing.mod).tool : node;
+      if (!own.sketch) { app.toast("This shape has no sketch to edit. You can move it, scale it, cut holes in it or add features to it."); return; }
+    }
     hideNext();
     // the sketch just finished, when nothing else is picked: its shapes start picked
     if (!editing && !opts.sketch && !opts.region && !app.selFace && lastSketch && lastSketch.doc === store.doc && findSketch(store.doc, lastSketch.id)) opts = { ...opts, sketch: lastSketch.id };
@@ -1977,7 +2006,7 @@ export function initAdvanced(app) {
     const big = app.mode === "beginner"; // Beginner: starts pulled up 10 mm, with a big arrow (easier to see and grab)
     // a flat face clicked before Extrude (E): pushed or pulled straight away
     const preFace = !editing && kind === "extrude" && !opts.sketch && !opts.region ? takeSelFace() : null;
-    const st = { kind, profiles: new Map(), sketchId: null, dist: kind === "extrude" && !editing && !big ? 0 : 10, mode: "one", dist2: 5, op: "auto", angle: 360, axis: null, axisLine: null, axisAt: "origin", axisGap: 0, axisAngle: 0, axisEdge: null, pickAxis: false, path: null, pickPath: false, edges: [], fixedSegs: null, rail: null, railEdges: [], fixedRail: null, pickRail: false, railScale: true, orient: "perp", sdist: 1, taper: 0, twist: 0, tilt: 0, tiltDir: 0, chain: true, snap: false, around: null, aroundPick: false, aroundOff: 0, extent: "dist", toRef: null, pickTo: false, hoverPlane: null, hoverPlaneKey: "", editing };
+    const st = { kind, g: 90, profiles: new Map(), sketchId: null, dist: kind === "extrude" && !editing && !big ? 0 : 10, mode: "one", dist2: 5, op: "auto", angle: 360, axis: null, axisLine: null, axisAt: "origin", axisGap: 0, axisAngle: 0, axisEdge: null, pickAxis: false, path: null, pickPath: false, edges: [], fixedSegs: null, rail: null, railEdges: [], fixedRail: null, pickRail: false, railScale: true, orient: "perp", sdist: 1, taper: 0, twist: 0, tilt: 0, tiltDir: 0, chain: true, snap: false, around: null, aroundPick: false, aroundOff: 0, extent: "dist", toRef: null, pickTo: false, hoverPlane: null, hoverPlaneKey: "", editing };
     // coming straight from a sketch: show it and pick its profile when there is only one
     if (!editing && opts.sketch) {
       st.tiltOk = true;
@@ -2033,7 +2062,7 @@ export function initAdvanced(app) {
     if (editing) {
       const b = findBody(store.doc, editing.body);
       const node = editing.mod ? b.node.mods.find((m) => m.id === editing.mod).tool : b.node;
-      Object.assign(st, { sketchId: node.sketch, dist: node.dist ?? 10, mode: node.mode || "one", dist2: node.dist2 ?? 5, angle: node.angle ?? 360, axis: node.axis || null, axisAt: node.axisAt || "origin", axisGap: node.axisGap || 0, axisAngle: node.axisAngle || 0, axisEdge: node.axisEdge || null, path: node.path || null, orient: node.orient || "perp", sdist: kind === "sweep" && node.dist != null ? node.dist : 1, taper: node.taper ?? 0, twist: node.twist ?? 0, tilt: node.tilt ?? 0, tiltDir: node.tiltDir ?? 0, chain: node.chain !== false, fixedSegs: kind === "sweep" && !node.path && node.edgeSegs ? node.edgeSegs : null, rail: node.rail || null, fixedRail: node.railEdgeSegs || null, railScale: node.railScale !== false, snap: !!node.snap, aroundOff: node.aroundOff ?? 0 }, exprsOf(node, ["dist", "dist2", "angle"])); // jumpstart-3d: parameters
+      Object.assign(st, { sketchId: node.sketch, g: node.g, dist: node.dist ?? 10, mode: node.mode || "one", dist2: node.dist2 ?? 5, angle: node.angle ?? 360, axis: node.axis || null, axisAt: node.axisAt || "origin", axisGap: node.axisGap || 0, axisAngle: node.axisAngle || 0, axisEdge: node.axisEdge || null, path: node.path || null, orient: node.orient || "perp", sdist: kind === "sweep" && node.dist != null ? node.dist : 1, taper: node.taper ?? 0, twist: node.twist ?? 0, tilt: node.tilt ?? 0, tiltDir: node.tiltDir ?? 0, chain: node.chain !== false, fixedSegs: kind === "sweep" && !node.path && node.edgeSegs ? node.edgeSegs : null, rail: node.rail || null, fixedRail: node.railEdgeSegs || null, railScale: node.railScale !== false, snap: !!node.snap, aroundOff: node.aroundOff ?? 0 }, exprsOf(node, ["dist", "dist2", "angle"])); // jumpstart-3d: parameters
       st.op = editing.mod ? b.node.mods.find((m) => m.id === editing.mod).op : "new";
       const sk = findSk(store.doc, st.sketchId);
       st.axisAt = savedAxisAt(node, sk && sk.plane); // jumpstart-3d: an older design's axis stays where it is when only the angle is changed
@@ -2101,19 +2130,20 @@ export function initAdvanced(app) {
           if (!parts.length) throw new Error(op === "cut" ? "The profile doesn't reach any body to cut." : "The profile doesn't reach any body.");
           const jt = op === "join" ? joinTargets(doc, st, parts) : [];
           const targets = op === "join" ? jt.slice(0, 1) : parts;
+          // a join that reaches more than one body fuses them all into the first (a Combine step
+          // in the timeline: deleting it brings the other bodies back)
+          // jumpstart-3d: the bodies it uses up are fixed as they are now, before the extrusion goes into the first: a live mirror of that one would bring a mirrored extrusion along
+          const more = jt.slice(1).map((id) => findBody(doc, id)).filter((b) => b && !b.locked);
+          const toolNodes = more.map((b) => freezeNode(clone(b.node), doc));
+          if (more.length) freezeMirrorsOf(doc, more.map((b) => b.id));
           const seq = nextSeq(doc);
           for (const id of targets) {
             const b = findBody(doc, id);
             b.node.mods = b.node.mods || [];
-            b.node.mods.push({ id: uid("f"), seq, t: "bool", op, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert()) });
+            b.node.mods.push({ id: uid("f"), seq, t: "bool", g: 90, op, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert()) });
           }
-          // a join that reaches more than one body fuses them all into the first (a Combine step
-          // in the timeline: deleting it brings the other bodies back)
-          const more = jt.slice(1).map((id) => findBody(doc, id)).filter((b) => b && !b.locked);
           if (more.length) {
             const tb = findBody(doc, jt[0]);
-            const toolNodes = more.map((b) => freezeNode(clone(b.node), doc));
-            freezeMirrorsOf(doc, more.map((b) => b.id));
             tb.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "bool", src: "combine", tool: { t: "group", children: more.map((b, i) => ({ node: toolNodes[i], m: b.m.slice(), hole: false, name: b.name })), mods: [] }, m: arr(M4(tb.m).invert()), tools: more.map((b) => clone(b)) });
             const gone = new Set(more.map((b) => b.id));
             // (the preview only hides them: their shapes are still needed to see what the extrude reaches)
@@ -3702,7 +3732,7 @@ export function initAdvanced(app) {
         if (!b) throw new Error("Click a flat face to place the hole.");
         if (editing) { const m = b.node.mods.find((x) => x.id === editing.mod); delete m.exprs; delete m.exprUnits; Object.assign(m, params); return; } // jumpstart-3d: parameters
         b.node.mods = b.node.mods || [];
-        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "hole", ...params });
+        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "hole", g: 90, ...params });
       },
       ok() { commit(def, "Hole"); },
       onDelete: editing ? () => deleteFeature(editing) : null,
@@ -3763,12 +3793,14 @@ export function initAdvanced(app) {
         hover(e) { hoverPt = locate(e); draw(); vp.canvas.style.cursor = hoverPt ? "crosshair" : "default"; },
         down(e) {
           // clicking (tapping) a hole already placed takes it away again
+          const l = locate(e);
           if (!editing || st.at.length > 1) {
             const [mx, my] = vp.local(e);
-            const k = st.at.findIndex((a) => { const q = vp.project(a.world); return Math.hypot(q[0] - mx, q[1] - my) < vp.tol(10); });
+            // jumpstart-3d: only on the face that was clicked: a hole on the far side lies on the same spot of the screen
+            const on = (a) => !l || l.body === st.body && sameFaceSpot(a, l, vp.pixelSize(l.world) * vp.tol(10));
+            const k = st.at.findIndex((a) => { const q = vp.project(a.world); return Math.hypot(q[0] - mx, q[1] - my) < vp.tol(10) && on(a); });
             if (k >= 0 && !(editing && st.at.length === 1)) { st.at.splice(k, 1); if (!st.at.length && !editing) st.body = null; hoverPt = null; refresh(); return true; }
           }
-          const l = locate(e);
           if (!l) return true;
           if (st.body && l.body !== st.body) { app.toast("One hole feature works on one body. Finish this one first."); return true; }
           st.body = l.body;
@@ -3859,7 +3891,7 @@ export function initAdvanced(app) {
         const tool = keyholeTool(kh, spots(b));
         if (editing) { const m = b.node.mods.find((x) => x.id === editing.mod); Object.assign(m, { kh, tool }); return; }
         b.node.mods = b.node.mods || [];
-        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "bool", op: "cut", src: "keyhole", kh, tool, m: IDENTITY.slice() });
+        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "bool", g: 90, op: "cut", src: "keyhole", kh, tool, m: IDENTITY.slice() });
       },
       ok() { commit(def, "Keyhole slot"); },
       onDelete: editing ? () => deleteFeature(editing) : null,
@@ -5679,7 +5711,7 @@ export function initAdvanced(app) {
         const props = { face, pitch: st.pitch, length: st.full ? 0 : st.length, flip: st.flip, left: st.left, clear: st.clear || 0 };
         if (editing) { Object.assign(b.node.mods.find((x) => x.id === editing.mod), props); return; }
         b.node.mods = b.node.mods || [];
-        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "thread", ...props });
+        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "thread", g: 90, ...props }); // jumpstart-3d: g: see featureNode
       },
       ok() { commit(def, "Thread"); },
       onDelete: editing ? () => deleteFeature(editing) : null,
@@ -5870,7 +5902,7 @@ export function initAdvanced(app) {
             const b = findBody(doc, id);
             if (!b || b.hole) continue;
             b.textures = b.textures || [];
-            b.textures.push({ id: uid("t"), seq: nextSeq(doc), faces: "all", ...layer() });
+            b.textures.push({ id: uid("t"), seq: nextSeq(doc), g: 90, faces: "all", ...layer() }); // jumpstart-3d: g: see featureNode
           }
           return;
         }
@@ -5884,7 +5916,7 @@ export function initAdvanced(app) {
           if (!doc.texImages[id] && newImages[id]) doc.texImages[id] = newImages[id];
         }
         if (editing) { const t = b.textures.find((x) => x.id === editing.tex); Object.assign(t, layer(), { faces }); return; }
-        b.textures.push({ id: uid("t"), seq: nextSeq(doc), faces, ...layer() });
+        b.textures.push({ id: uid("t"), seq: nextSeq(doc), g: 90, faces, ...layer() }); // jumpstart-3d: g: see featureNode
       },
       ok() { commit(def, "Texture"); },
       onDelete: editing ? () => { closeCmd(false); store.update((doc) => { const b = findBody(doc, editing.body); b.textures = (b.textures || []).filter((x) => x.id !== editing.tex); }, "Remove texture"); } : null,
@@ -6042,7 +6074,7 @@ export function initAdvanced(app) {
           for (const id of op === "join" ? [ps[0]] : ps) {
             const b = findBody(doc, id);
             b.node.mods = b.node.mods || [];
-            b.node.mods.push({ id: uid("f"), seq, t: "bool", op, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert()) });
+            b.node.mods.push({ id: uid("f"), seq, t: "bool", g: 90, op, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert()) });
           }
           if (app.previewing && op === "cut") showCut(doc, node);
         }
@@ -6367,7 +6399,7 @@ export function initAdvanced(app) {
           const tb = findBody(doc, st.toolBody);
           const tool = { t: "placed", src: clone(tb.node), srcM: tb.m.slice(), mods: [] };
           const m = arr(M4(b.m).invert());
-          b.node.mods.push({ id: uid("f"), seq: piece.seq, t: "bool", op: "cut", tool, m });
+          b.node.mods.push({ id: uid("f"), seq: piece.seq, t: "bool", g: 90, op: "cut", tool, m });
           piece.node.mods.push({ id: uid("f"), seq: piece.seq, t: "bool", op: "intersect", tool: clone(tool), m });
         }
         doc.bodies.push(piece);
@@ -6930,10 +6962,10 @@ export function initAdvanced(app) {
           const tb = findBody(doc, p.cut), ob = findBody(doc, p.cut === p.a ? p.b : p.a);
           if (!tb || !ob) continue;
           const grown = clone(ob.node);
-          grown.mods = [...(grown.mods || []), { id: uid("f"), t: "offset", all: true, d: st.gap, faces: [] }];
+          grown.mods = [...(grown.mods || []), { id: uid("f"), t: "offset", g: 90, all: true, d: st.gap, faces: [] }];
           tb.node.mods = tb.node.mods || [];
           tb.node.mods.push({
-            id: uid("f"), seq: nextSeq(doc), t: "bool", src: "clearance", op: "cut", gap: st.gap, other: ob.name || "body",
+            id: uid("f"), seq: nextSeq(doc), t: "bool", g: 90, src: "clearance", op: "cut", gap: st.gap, other: ob.name || "body",
             tool: { t: "group", children: [{ node: grown, m: ob.m.slice(), hole: false, name: ob.name }], mods: [] },
             m: arr(M4(tb.m).invert()),
           });
@@ -7083,9 +7115,9 @@ export function initAdvanced(app) {
           for (const id of st.all) {
             const b = findBody(doc, id);
             if (!b) continue;
-            if (st.op === "new") { newBodyFrom(doc, b, { id: uid("f"), seq: nextSeq(doc), t: "offset", d: st.d, all: true, faces: [] }, st.d > 0 ? "grown" : "shrunk"); continue; }
+            if (st.op === "new") { newBodyFrom(doc, b, { id: uid("f"), seq: nextSeq(doc), t: "offset", g: 90, d: st.d, all: true, faces: [] }, st.d > 0 ? "grown" : "shrunk"); continue; }
             b.node.mods = b.node.mods || [];
-            b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "offset", d: st.d, all: true, faces: [] });
+            b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "offset", g: 90, d: st.d, all: true, faces: [] });
           }
           return;
         }
@@ -7093,9 +7125,9 @@ export function initAdvanced(app) {
         if (!b) return;
         const faces = st.faces.length ? st.faces.map((f) => (f.n ? { c: f.c, n: f.n, t: f.t } : { c: f.c, t: f.t })) : st.keepFaces;
         if (editing) { const m = b.node.mods.find((x) => x.id === editing.mod); m.d = st.d; m.faces = faces; return; }
-        if (st.op === "new") { newBodyFrom(doc, b, { id: uid("f"), seq: nextSeq(doc), t: "offset", d: st.d, faces, out: "slab" }, "offset"); return; }
+        if (st.op === "new") { newBodyFrom(doc, b, { id: uid("f"), seq: nextSeq(doc), t: "offset", g: 90, d: st.d, faces, out: "slab" }, "offset"); return; }
         b.node.mods = b.node.mods || [];
-        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "offset", d: st.d, faces });
+        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "offset", g: 90, d: st.d, faces });
       },
       ok() { commit(def, "Offset face"); },
       onDelete: editing ? () => deleteFeature(editing) : null,
@@ -7380,7 +7412,7 @@ export function initAdvanced(app) {
           if (!b) continue;
           const faces = st.closed ? [] : st.faces.filter((f) => f.body === id).map((f) => ({ c: f.c }));
           b.node.mods = b.node.mods || [];
-          b.node.mods.push({ id: uid("f"), seq, t: "shell", th: st.th, faces, dir: st.dir === "in" ? undefined : st.dir, chain: st.chain && !st.closed ? true : undefined, ...extra(), ...exprsOf(st, ["th"]) }); // jumpstart-3d: parameters
+          b.node.mods.push({ id: uid("f"), seq, t: "shell", g: 90, th: st.th, faces, dir: st.dir === "in" ? undefined : st.dir, chain: st.chain && !st.closed ? true : undefined, ...extra(), ...exprsOf(st, ["th"]) }); // jumpstart-3d: parameters
         }
       },
       ok() { try { localStorage.setItem("jumpstart3d.shell.type", st.closed ? "hollow" : "open"); } catch (e) {} commit(def, st.closed ? "Hollow" : "Shell"); },
@@ -7506,7 +7538,7 @@ export function initAdvanced(app) {
         if (!st.keep) freezeMirrorsOf(doc, st.tools);
         tb.node.mods = tb.node.mods || [];
         tb.node.mods.push({
-          id: uid("f"), seq: nextSeq(doc), t: "bool", src: "combine", op: st.op === "join" ? undefined : st.op,
+          id: uid("f"), seq: nextSeq(doc), t: "bool", g: 90, src: "combine", op: st.op === "join" ? undefined : st.op,
           tool: { t: "group", children: tools.map((b, i) => ({ node: toolNodes[i], m: b.m.slice(), hole: false, name: b.name })), mods: [] },
           m: arr(M4(tb.m).invert()),
           tools: st.keep ? undefined : tools.map((b) => clone(b)),
@@ -7691,6 +7723,7 @@ export function initAdvanced(app) {
           }
           t.plane = { o: arr3(V3(sk.plane.o).applyMatrix4(T)), x: arr3(V3(sk.plane.x).transformDirection(T)), n: arr3(V3(sk.plane.n).transformDirection(T)) };
         }
+        const pairs = []; // jumpstart-3d
         for (const id of st.ids) {
           const b = findBody(doc, id);
           if (!b) continue;
@@ -7700,8 +7733,10 @@ export function initAdvanced(app) {
             c.seq = nextSeq(doc); c.name = nextName(doc, b.name.replace(/\s\d+$/, ""));
             c.m = arr(M4(b.m).premultiply(T));
             doc.bodies.push(c);
+            pairs.push([id, c.id]);
           } else b.m = arr(M4(b.m).premultiply(T));
         }
+        copyMakerSets(doc, pairs); // jumpstart-3d
       },
       ok() { commit(def, st.copy ? "Copy" : "Move"); },
       hint: () => st.ids.length || st.sketch ? (st.drag === "screen" ? "Drag the shape to move it in 3D, an arrow to move along an axis, or a ring to rotate (15° steps; hold Shift or choose Free for any angle). Arrow keys move it as it looks on screen (Ctrl+↑↓ up and down); , and . turn it " + fine.step + "°. Or type exact values." : "Drag the shape to move it on the ground, an arrow to move along an axis, or the blue ring to turn it. Arrow keys move it as it looks on screen (Ctrl+↑↓ up and down); , and . turn it " + fine.step + "° (Shift: 15°). Choose Free in 3D to rotate around any axis. Ring drags turn in 15° steps (Shift or Free: any angle).") : "Click the shapes or a sketch to move.", // jumpstart-3d: rotation access (15° steps in both hints)
@@ -8761,6 +8796,7 @@ export function initAdvanced(app) {
           }
           made.push(group);
         }
+        T.forEach((t, k) => copyMakerSets(doc, made.map((group) => [group[0].id, group[k + 1].id]))); // jumpstart-3d: every repeat is a set of its own
         if (st.join) {
           // one body per patterned shape: the original and its copies fused
           for (const group of made) {
@@ -9627,7 +9663,13 @@ export function initAdvanced(app) {
         if (!v || !v.data) { app.toast("That shape isn't ready yet: try again in a moment."); return; }
         try { localStorage.setItem("jumpstart3d.storage", JSON.stringify(st.o)); } catch (e) {}
         st.busy = true; def.refreshOk && def.refreshOk();
-        const say = (m) => { st.msg = m; const n = panel.querySelector("#st-msg"); if (n) n.textContent = m; else def.render(); };
+        // jumpstart-3d: the engine can take a while, and Cancel, another tool or another design may come first. Then nothing is made, and nothing on screen is
+        // touched: checked after every wait, and by say(), which stops the grid route halfway
+        const doc0 = store.doc, stale = () => app.command !== def || store.doc !== doc0;
+        let closed = false; // (by us, when the pieces are ready)
+        const close = () => { closed = true; closeCmd(false); };
+        const drop = (e) => { if (closed) { console.error(e); app.toast("Couldn't make it: " + e.message, "err"); } else if (app.command === def) { st.busy = false; st.msg = "The design changed meanwhile. Press Make it to try again."; def.render(); def.refreshOk && def.refreshOk(); } };
+        const say = (m) => { if (stale()) throw new Error("cancelled"); st.msg = m; const n = panel.querySelector("#st-msg"); if (n) n.textContent = m; else def.render(); };
         // exact solids first (clean faces, exact walls and clearances; the pieces stay real
         // solids that rebuild from the shape); the grid method only for shapes it can't do
         try {
@@ -9641,8 +9683,9 @@ export function initAdvanced(app) {
           const p = { ...st.o, ...(isId ? {} : { rot }) };
           delete p.detail;
           const info = await app.kernel.storageInfo({ src, p });
+          if (stale()) { drop(); return; } // jumpstart-3d
           if (info && !info.error) {
-            closeCmd(false);
+            close();
             const pal = info.parts.map((q) => q.color);
             const before = new Set(store.doc.bodies.map((x) => x.id));
             store.update((doc) => {
@@ -9660,6 +9703,7 @@ export function initAdvanced(app) {
           if (st.o.style === "drawers" && (st.o.side === "top" || st.o.side === "bottom")) throw new Error("drawers out of the " + st.o.side + " couldn't be worked out for this shape. Try another side, or fewer drawers.");
           say("This shape isn't upright, so the storage is worked out on a fine grid…");
         } catch (e) {
+          if (stale()) { drop(e); return; } // jumpstart-3d
           console.error(e); st.busy = false; st.msg = "Couldn't make it: " + e.message; def.render(); def.refreshOk && def.refreshOk(); return;
         }
         try {
@@ -9667,12 +9711,14 @@ export function initAdvanced(app) {
           const P = v.data.vertices, T = v.data.triangles, M = v.mesh ? v.mesh.matrixWorld : v.group.matrixWorld, V = new Float32Array(P.length), p = new THREE.Vector3();
           for (let i = 0; i < P.length; i += 3) { p.set(P[i], P[i + 1], P[i + 2]).applyMatrix4(M); V[i] = p.x; V[i + 1] = p.y; V[i + 2] = p.z; }
           const r = await storageFromMesh(V, new Uint32Array(T), st.o, say);
-          closeCmd(false);
+          if (stale()) { drop(); return; } // jumpstart-3d
+          close();
           const ids = addMeshBodies(app, r.parts.map((q) => ({ name: q.name, color: q.color, V: q.V, I: q.I })), "Storage from shape");
           store.update((doc) => { const o = findBody(doc, b.id); if (o) o.hidden = true; ids.forEach((nid, i) => { const nb = findBody(doc, nid); if (nb) nb.name = b.name + " · " + r.parts[i].name.toLowerCase(); }); }, "Hide the original shape");
           app.toast(r.info + " The original shape is hidden (show it again in the Browser).");
           void ids;
         } catch (e) {
+          if (stale()) { drop(e); return; } // jumpstart-3d
           console.error(e); st.busy = false; st.msg = "Couldn't make it: " + e.message; def.render(); def.refreshOk && def.refreshOk();
         }
       },
@@ -10319,25 +10365,16 @@ export function initAdvanced(app) {
   // ------------------------------------------------------------------ edit / delete features
   function editBody(b) {
     if (b.locked) { app.toast("This body is locked. Unlock it to edit (Ctrl+L)."); return; }
+    // jumpstart-3d: any body of a maker's set opens that maker, whatever its shape is made of (a pawn is a revolve, a marble a sphere)
+    const own = makerOf(store.doc, b);
+    if (own) return ({ gear: gearCmd, jig: jigCmd, bin: binCmd, hinge: hingeCmd, fastener: fastenerCmd, gameboard: gameboardCmd, lamp: lampCmd, fitcase: fitCaseCmd })[own.maker](own.id);
     if (b.node.t === "prim" && b.node.kind === "text") textCmd(b.id);
     else if (b.node.t === "prim") primCmd(b.node.kind, b.id);
-    else if (b.gear || b.gearPart) gearCmd(b.gear ? b.id : b.gearPart);
-    else if (b.jig || b.jigPart) jigCmd(b.jig ? b.id : b.jigPart);
     else if (b.node.t === "extrude" || b.node.t === "revolve" || b.node.t === "sweep") extrudeCmd(b.node.t, { body: b.id });
     else if (b.node.t === "pipe") pipeCmd({ body: b.id });
     else if (b.node.t === "coil") coilCmd({ body: b.id });
     else if (b.node.t === "loft") loftCmd({ body: b.id });
     else if (b.node.t === "mirror") app.toast("A mirror follows its original body. Edit the original, or delete the mirror and make a new one.");
-    else if (b.fastener) fastenerCmd(b.id);
-    else if (b.gameboard) gameboardCmd(b.id);
-    else if (b.gameboardPart) gameboardCmd(b.gameboardPart);
-    else if (b.lamp) lampCmd(b.id);
-    else if (b.lampPart) lampCmd(b.lampPart);
-    else if (b.fitcase) fitCaseCmd(b.id);
-    else if (b.fitPart) fitCaseCmd(b.fitPart);
-    else if (b.bin) binCmd(b.id);
-    else if (b.binPart || b.binLid) binCmd(b.binPart || b.binLid);
-    else if (b.hinge || b.hingePart) hingeCmd(b.hinge ? b.id : b.hingePart);
     else if (b.node.t === "group") combineInfo(b);
     else if (b.node.t === "storage") app.toast("This is one piece of a Storage from Shape set. To change the set, delete its pieces, show the original shape again and run Storage from Shape once more."); // jumpstart-3d
     else if (b.node.t === "embossed") app.toast("These raised words or picture belong to a trophy. To change them, delete the trophy and make it again in Trophy Maker."); // jumpstart-3d
@@ -10437,8 +10474,8 @@ export function initAdvanced(app) {
       // jumpstart-3d: a piece step, or the cut right before it: the unchanged pieces come back into this body, instead of lying on top of it
       const next = b.node.mods[at + 1], cut = gone && ((gone.t === "bool" && gone.op === "cut") || gone.t === "hole");
       const piece = gone && gone.t === "piece" ? gone : cut && next && next.t === "piece" ? next : null, others = piece ? siblingPieces(doc, b, piece) : [];
-      b.node.mods = b.node.mods.filter((m, i) => i !== at && i !== soleAt && !(others.length && m === piece));
-      if (others.length) { doc.bodies = doc.bodies.filter((x) => !others.includes(x.id)); b.name = b.name.replace(/ \(piece \d+\)$/, ""); pruneGroups(doc); }
+      b.node.mods = b.node.mods.filter((m, i) => i !== at && i !== soleAt && m !== piece); // jumpstart-3d: without its cut a piece step can't be built, also when the other pieces stay
+      if (others.length) { freezeMirrorsOf(doc, others); doc.bodies = doc.bodies.filter((x) => !others.includes(x.id)); b.name = b.name.replace(/ \(piece \d+\)$/, ""); pruneGroups(doc); }
       // deleting a Combine brings back the tool bodies it used up
       if (gone && gone.src === "combine" && gone.tools) for (const t of gone.tools) if (!findBody(doc, t.id)) doc.bodies.push(clone(t));
     }, "Delete feature");
@@ -10830,6 +10867,7 @@ export function initAdvanced(app) {
     const s2 = app.selected();
     if (!s2.length) { app.toast("Select one or more bodies to copy."); return; }
     app.clipboard = clone(s2);
+    app.clipAssets = clipAssets(s2, store.doc); // jumpstart-3d
     app.toast(`Copied ${s2.length} bod${s2.length > 1 ? "ies" : "y"}`);
   }
   function pasteClip() {
@@ -10837,6 +10875,7 @@ export function initAdvanced(app) {
     if (!app.clipboard || !app.clipboard.length) { app.toast("Nothing copied yet."); return; }
     const g = Math.max(app.gridStep(), 1) * 5, ids = [], pairs = [];
     store.update((doc) => {
+      pasteAssets(doc, app.clipAssets); // jumpstart-3d
       for (const b of app.clipboard) {
         const c = clone(b);
         c.id = uid("b");

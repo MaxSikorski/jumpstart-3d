@@ -5,11 +5,14 @@ import { store, findBody, nextSeq } from "./store.js";
 import { el, uid, round } from "./util.js";
 import { M4, arr, nextName, deleteBodies, pruneGroups } from "./ops.js";
 import { fontSelect } from "./fonts.js";
+import { translateMeshMatrix } from "./fullmeshview.js";
 import { traceImage } from "./trace.js";
-import { itemShadows, fitCase, FIT_DEFAULTS, FIT_ITEMS, FIT_TEMPLATES, ART_SHAPES, templateMesh, templateNode, templateName, artFromTrace, MAX_FIT } from "./fitbox.js";
+import { itemShadows, fitCase, FIT_DEFAULTS, FIT_ITEMS, FIT_TEMPLATES, ART_SHAPES, templateMesh, templateNode, templateName, artFromTrace, MAX_FIT, packOutline, cleanOutline, openOutline, outlineSize, outlineCorner, MAX_SQUARES } from "./fitbox.js";
 import { ownParts } from "./makersload.js";
 import { cleanFitcase } from "./makerguard.js";
 
+const MOST_SAVED = 60000; // numbers in the outlines saved with one case
+const FLIP = new THREE.Matrix4().makeScale(1, -1, -1); // turned over: half a turn about X
 const MOST_ITEMS = 600; // ready-made items in one case, all kinds together (as makerguard.js reads them back)
 
 export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, schedulePreview, row, seg }) {
@@ -23,32 +26,62 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
     const existing = editingId ? findBody(store.doc, editingId) : null;
     let pref = {}; try { pref = JSON.parse(localStorage.getItem("jumpstart3d.fitcase") || "{}") || {}; } catch (e) {}
     const f0 = existing ? existing.fitcase : null;
-    const { items: items0, ids: ids0, putIn: putIn0, ...o0 } = cleanFitcase(f0 || pref); // jumpstart-3d: checked settings
+    const { items: items0, ids: ids0, putIn: putIn0, outlines: _, ...o0 } = cleanFitcase(f0 || pref); // jumpstart-3d: checked settings
     const usable = (b) => b && !b.hole && !b.hidden && !b.fitcase && !b.fitPart;
-    const st = { o: o0, id: existing ? existing.id : uid("b"), ids: ownParts(ids0, editingId, "fitPart"), // jumpstart-3d: only its own parts
-      items: f0 ? items0.filter((id) => usable(findBody(store.doc, id))) : app.sel.filter((id) => usable(findBody(store.doc, id))),
+    const st = { lost: [], o: o0, id: existing ? existing.id : uid("b"), ids: ownParts(ids0, editingId, "fitPart"), // jumpstart-3d: only its own parts
+      items: f0 ? items0.filter((id) => id !== editingId && !Object.values(ids0).includes(id)) : /* jumpstart-3d: Edit keeps every item, also one that is hidden or gone: see readItems */ app.sel.filter((id) => usable(findBody(store.doc, id))),
       m: existing ? existing.m.slice() : null, putIn: !!f0 && putIn0, shadows: [], err: "", addTpl: "aa", addN: 1 };
     const own = new Set(Object.values(st.ids)); // jumpstart-3d: the parts it came with: the only other bodies Edit may take out, and Delete deletes
+    // jumpstart-3d: the outlines saved with the case, one for each of its items, in the same order (a copied case names other items)
+    const saved = new Map(), as = f0 && Array.isArray(f0.items) && Array.isArray(f0.outlines) && f0.outlines.length === f0.items.length ? f0.outlines : [];
+    let room = MOST_SAVED;
+    for (const id of items0) { const r = cleanOutline(as[f0 && as.length ? f0.items.indexOf(id) : -1]); if (r && (room -= outlineSize(r)) >= 0) saved.set(id, r); }
+    // can this item's shape be read now? "" when it can, or why not
+    const cant = (id) => {
+      const v = scene.views.get(id), b = findBody(store.doc, id);
+      return !b ? "is not in this design" : scene.errors && scene.errors.has(id) ? "could not be built" : v && !v.pending && v.data && v.data.vertices && v.data.triangles ? "" : "is still being built";
+    };
     if (!existing) st.o.artRings = st.o.art === "picture" ? st.o.artRings : null;
     // each item's outline from above: the picked bodies as they are now (not the preview, which
-    // may move them), and the ready-made items
+    // may move them: jumpstart-3d: so from the stored place, not from what is on the screen), and the ready-made items
     const readShadows = () => {
       st.read = (st.read || 0) + 1; st.shadows = []; st.box = null; st.readErr = ""; // jumpstart-3d: the outlines changed
       try { readItems(); } catch (err) { st.shadows = []; st.readErr = err.message; } // jumpstart-3d: too big or damaged: the dialog says so instead of failing to open
     };
     const readItems = () => {
       const list = [];
+      st.lost = [];
       for (const id of st.items) {
-        const v = scene.views.get(id), b = findBody(store.doc, id);
-        if (!v || !v.data || !v.data.vertices || !v.data.triangles) continue;
-        v.group.updateMatrixWorld(true);
-        const P = v.data.vertices, M = v.mesh ? v.mesh.matrixWorld : v.group.matrixWorld, V = new Float32Array(P.length), q = new THREE.Vector3();
-        for (let i = 0; i < P.length; i += 3) { q.set(P[i], P[i + 1], P[i + 2]).applyMatrix4(M); V[i] = q.x; V[i + 1] = q.y; V[i + 2] = q.z; }
-        list.push({ id, name: b ? b.name : "", V, T: v.data.triangles });
+        const v = scene.views.get(id), b = findBody(store.doc, id), why = cant(id);
+        if (why) { st.lost.push({ id, why, name: (b && b.name) || saved.get(id)?.name || "An item" }); continue; }
+        const P = v.data.vertices, M = translateMeshMatrix(M4(b.m), v.data.origin), V = new Float32Array(P.length), q = new THREE.Vector3();
+        for (let i = 0; i < P.length; i += 3) { q.set(P[i], P[i + 1], P[i + 2]).applyMatrix4(M); V[i] = q.x; V[i + 1] = q.y; V[i + 2] = q.z; st.box = (st.box || new THREE.Box3()).expandByPoint(q); }
+        list.push({ id, name: b.name, V, T: v.data.triangles });
       }
       for (const t of st.o.tpl) for (let k = 0; k < Math.max(0, Math.min(60, t.n | 0)); k++) { const m = templateMesh(t.id); if (m) list.push({ id: `tpl:${t.id}:${k}`, name: templateName(t.id), tpl: t.id, ...m }); }
       st.shadows = list.length ? itemShadows(list) : [];
-      for (const id of st.items) { const bb = scene.bodyTightBox(id); if (bb) st.box = st.box ? st.box.union(bb) : bb.clone(); }
+      if (!st.lost.length) return;
+      // jumpstart-3d: an item that can't be read keeps its pocket from the saved outline, moved along when the other items were moved since
+      const moves = st.shadows.filter((sh) => saved.get(sh.id)).map((sh) => { const r = saved.get(sh.id), a = outlineCorner([sh.ox, sh.oy], sh.res), b = outlineCorner(r.at, r.res); return [a[0] - b[0], a[1] - b[1]]; });
+      const by = [0, 1].map((k) => { const v = moves.map((m) => m[k]).sort((a, b) => a - b)[moves.length >> 1] || 0; return Math.abs(v) < 0.001 ? 0 : v; });
+      const got = new Map(st.shadows.map((sh) => [sh.id, sh]));
+      if (st.lost.reduce((n, { id }) => { const s = saved.get(id)?.size; return n + (s ? s[0] * s[1] : 0); }, 0) > MAX_SQUARES) throw new Error("These items are too big or too many for one case. Take some out");
+      for (const { id } of st.lost) if (saved.get(id)) got.set(id, openOutline(id, saved.get(id), by));
+      st.shadows = [...st.items.map((id) => got.get(id)).filter(Boolean), ...st.shadows.filter((sh) => sh.tpl)];
+      const no = st.lost.find((q) => !saved.get(q.id));
+      if (no) st.readErr = `${no.name} ${no.why}, and no outline of it is saved with the case. ${/still/.test(no.why) ? "The case waits for it" : "Take it out of the case, or bring it back"}`;
+    };
+    // jumpstart-3d: the outlines to save, worked out on OK
+    const outlinesNow = () => {
+      let left = MOST_SAVED;
+      return st.items.map((id) => {
+        const sh = st.shadows.find((x) => x.id === id);
+        let r = sh ? sh.rec || packOutline(sh, st.o.cradle) : null;
+        if (r && outlineSize(r) > left) { const { low, ...flat } = r; r = flat; }
+        if (r && outlineSize(r) > left) r = null;
+        if (r) left -= outlineSize(r);
+        return r;
+      });
     };
     readShadows();
     // jumpstart-3d: worked out once per change (the preview, the panel and its info line all ask)
@@ -66,6 +99,7 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
       return new THREE.Matrix4().makeTranslation(round(x, 1), round(c.y, 1), 0);
     };
     let last = null;
+    const shown = () => st.items.filter((id) => usable(findBody(store.doc, id))); // jumpstart-3d: the items that can be picked in the view
     const def = {
       title: existing ? "Edit fitted case" : "Fitted Case Maker",
       keepSelection: true,
@@ -78,24 +112,29 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
         const M = spot(r);
         st.m = arr(M);
         let main = findBody(doc, st.id);
-        if (!main) { main = { id: st.id, name: nextName(doc, "Fitted case"), seq: nextSeq(doc), color: r.parts[0].color, hole: false, hidden: false, m: st.m.slice(), node: fresh(r.parts[0].node) }; doc.bodies.push(main); }
-        main.node = fresh(r.parts[0].node); main.m = st.m.slice();
+        if (!main) { main = { id: st.id, name: nextName(doc, "Fitted case"), seq: nextSeq(doc), color: r.parts[0].color, hole: false, hidden: false, m: st.m.slice(), node: null }; doc.bodies.push(main); }
+        // jumpstart-3d: the features you added to the case, its lid, pin or items stay on it (the maker's own shapes carry none, so all of them are yours)
+        const yours = (node, b) => ({ ...node, mods: [...(node.mods || []), ...((b.node && b.node !== node && b.node.mods) || [])] });
+        main.node = yours(fresh(r.parts[0].node), main); main.m = st.m.slice();
         const keep = new Set([st.id]), now = {};
         const part = (key, node, name, color, mat) => {
           const id = (now[key] = st.ids[key] = st.ids[key] || uid("b"));
           keep.add(id);
           let b = findBody(doc, id);
           if (!b) { b = { id, name: main.name + " · " + name, seq: nextSeq(doc), color, hole: false, hidden: false, m: mat, node }; doc.bodies.push(b); }
-          b.node = node; b.m = mat; b.fitPart = st.id;
+          // jumpstart-3d: a lid from a file of the original is turned over inside its shape; with features on it, it stays that way, so they still fit
+          const kids = b.node.children, turned = b.node.mods?.length && key === "lid" && kids?.length === 1 && FLIP.elements.every((v, i) => v === kids[0].m[i]);
+          if (turned) { node = { t: "group", children: [{ node, m: arr(FLIP), hole: false }], mods: [] }; mat = arr(M4(mat).multiply(FLIP)); }
+          b.node = yours(node, b); b.m = mat; b.fitPart = st.id;
         };
-        for (const q of r.parts) if (q.key !== "main") part(q.key, fresh(q.node), q.name.toLowerCase(), q.color, arr(M.clone().multiply(new THREE.Matrix4().makeTranslation(q.dx, q.dy, q.z))));
+        for (const q of r.parts) if (q.key !== "main") part(q.key, fresh(q.node), q.name.toLowerCase(), q.color, arr(M.clone().multiply(new THREE.Matrix4().makeTranslation(q.dx, q.dy, q.z)).multiply(q.turned ? FLIP : new THREE.Matrix4())));
         // the items into their pockets (picked bodies are moved, ready-made ones are made)
         if (st.putIn) {
           const o = new THREE.Vector3().setFromMatrixPosition(M);
           for (const pl of r.places) {
             if (pl.tpl) { part(pl.id, templateNode(pl.tpl), templateName(pl.tpl).toLowerCase(), "#c9c2b0", arr(new THREE.Matrix4().makeTranslation(o.x + pl.shift[0], o.y + pl.shift[1], o.z + pl.floorZ))); continue; }
             const b = findBody(doc, pl.id), b0 = findBody(store.doc, pl.id);
-            if (!b || !b0) continue;
+            if (!b || !b0 || st.lost.some((q) => q.id === pl.id)) continue; // jumpstart-3d: not read now: it stays where it is
             b.m = arr(new THREE.Matrix4().makeTranslation(o.x + pl.shift[0], o.y + pl.shift[1], o.z + pl.floorZ - pl.zlo).multiply(M4(b0.m)));
           }
         }
@@ -103,6 +142,7 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
         doc.bodies = doc.bodies.filter((b) => !own.has(b.id) || keep.has(b.id)); // jumpstart-3d: only its own
         pruneGroups(doc);
         main.fitcase = { ...st.o, items: st.items.slice(), ids: now, putIn: st.putIn };
+        if (st.items.length && !app.previewing) main.fitcase.outlines = outlinesNow(); // jumpstart-3d
       },
       ok() {
         try { const keep = { ...st.o }; delete keep.artRings; localStorage.setItem("jumpstart3d.fitcase", JSON.stringify(keep)); } catch (e) {}
@@ -130,7 +170,11 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
         // what goes in
         body.append(el("div", { class: "subhead" }, "Items"));
         const names = st.items.map((id) => (findBody(store.doc, id) || {}).name).filter(Boolean);
+        // jumpstart-3d: the items you can't click: hidden ones, and those that could not be read again
+        const away = st.items.map((id) => { const q = st.lost.find((x) => x.id === id), b = findBody(store.doc, id); return q ? { id, text: `${q.name} ${q.why}${saved.get(id) ? ". Its pocket keeps the outline saved with the case" : ""}.` } : usable(b) ? null : { id, text: `${b.name} ${b.hidden ? "is hidden" : "can't be picked in the view now"}. It keeps its pocket.` }; }).filter(Boolean);
         body.append(el("div", { class: "hint", id: "fc-items", style: { padding: "0 0 4px" } }, names.length ? el("span", {}, el("b", {}, names.length + " from your design"), ": " + names.slice(0, 6).join(", ") + (names.length > 6 ? "…" : "") + ". Click one to take it out.") : "Click objects in your design to add them (optional)."));
+        if (away.length) body.append(el("div", { id: "fc-away", role: "status", style: { display: "grid", gap: "2px", margin: "0 0 4px" } }, ...away.map((q) => el("div", { class: "hint", style: { display: "flex", alignItems: "center", gap: "6px", padding: 0 } }, el("span", { style: { flex: "1" } }, q.text),
+          el("button", { class: "btn", type: "button", title: "Take it out of the case", onclick: () => { st.items = st.items.filter((id) => id !== q.id); upd(true, true); } }, "Take out")))));
         const pick = el("select", { class: "num", id: "fc-add", "aria-label": "Ready-made item" }, ...FIT_ITEMS.map(([id, label]) => el("option", { value: id, selected: id === st.addTpl }, label)));
         pick.onchange = () => { st.addTpl = pick.value; };
         const cnt = app.numField({ value: st.addN, id: "fc-addn", min: 1, max: 60, step: 1, unit: "", onCommit: (v) => { st.addN = Math.max(1, Math.min(60, Math.round(v))); } });
@@ -151,7 +195,7 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
           });
           body.append(list);
         }
-        const hasItems = st.shadows.length > 0;
+        const hasItems = st.shadows.length > 0 || st.items.length > 0; // jumpstart-3d: also items that can't be read now
         body.append(row("Case", seg([["rect", "Square"], ["rounded", "Rounded"], ["circle", "Round"]], o.shape, (v) => { o.shape = v; upd(true); }, "fc-shape")));
         if (hasItems) {
           body.append(row("Style", seg([["block", "Solid block"], ["light", "Light cups"]], o.style, (v) => { o.style = v; upd(true); }, "fc-style")));
@@ -216,6 +260,8 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
         if (hasItems) body.append(el("div", { class: "hint", style: { padding: "0 0 4px" } }, "Each pocket is the item's outline seen from above, plus the fit gap. Lay an item down the way it should sit before you start. A gap of 0.3 to 0.6 suits most printers."));
       },
       start() { schedulePreview(def); },
+      // jumpstart-3d: the engine finished something (app.js): an item that was still being built is read now
+      onBuilt() { if (st.lost.some((q) => cant(q.id) !== q.why)) { readShadows(); schedulePreview(def); def.render(); } },
       handler: {
         down(e) {
           const f = scene.pickFace(e, (b) => usable(b) && b.id !== st.id && !Object.values(st.ids).includes(b.id));
@@ -223,7 +269,7 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
           const i = st.items.indexOf(f.body);
           if (i >= 0) st.items.splice(i, 1); else st.items.push(f.body);
           readShadows();
-          app.select(st.items);
+          app.select(shown());
           if (!existing) st.placed = false;
           schedulePreview(def); def.render();
           return true;
@@ -232,6 +278,6 @@ export function initFitCase(app, { vp, scene, panel, openCmd, closeCmd, commit, 
     };
     const infoText = () => { const r = make(); return st.err ? "Can't make it: " + st.err : r ? r.info : ""; };
     openCmd(def);
-    if (st.items.length) app.select(st.items);
+    if (st.items.length) app.select(shown());
   };
 }

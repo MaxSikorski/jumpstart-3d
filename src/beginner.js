@@ -1,6 +1,7 @@
 // Beginner mode: Tinkercad-style shapes, drag on the workplane, handles, groups.
 import * as THREE from "three";
 import { store, findBody, IDENTITY, primName, nextSeq } from "./store.js";
+import { clipAssets, pasteAssets } from "./meshstore.js"; // jumpstart-3d
 import { el, fmt, round, PALETTE, clone, parseLength, uid } from "./util.js";
 import { showLen, parseLen, getUnit, isInch } from "./units.js"; // jumpstart-3d: move step. getUnit. isInch: the Ruler's scale
 import { IS_MAC } from "./util.js"; // jumpstart-3d: move step. the status line says ⌥ on a Mac
@@ -18,7 +19,7 @@ import { faceBox, faceDrag } from "./facedrag.js"; // jumpstart-3d: face snap
 import { besideSpot } from "./placebeside.js"; // jumpstart-3d: grok move. place clicked shapes beside existing ones
 import { plateDims, getPlatePref } from "./printerpresets.js"; // jumpstart-3d: grok move. keep clicked shapes on the plate
 import {
-  M4, arr, makePrimBody, frameOnFace, deleteBodies, duplicateBodies, groupBodiesInDoc, ungroupBody, transformBodies, setBodyProps, PRIM_DEFAULTS, nextName,
+  M4, arr, makePrimBody, frameOnFace, deleteBodies, duplicateBodies, groupBodiesInDoc, ungroupBody, transformBodies, setBodyProps, PRIM_DEFAULTS, nextName, copyMakerSets,
 } from "./ops.js";
 import { MORE_SHAPES, MORE_HOLES, MORE, KIT_CATS, KITS, makeKitBody } from "./kits.js";
 import { thumbHtml, thumbReady, loadThumbs } from "./kitthumbsload.js"; // jumpstart-3d: the tile pictures (kitthumbs.js, ~195 KB gzipped) load the first time the library shows them, not at startup
@@ -400,12 +401,13 @@ export function initBeginner(app) {
   }
 
   // ---------------------------------------------------------------- operations
-  function copy() { const s = app.selected(); if (s.length) { app.clipboard = clone(s); app.toast(`Copied ${s.length} shape${s.length > 1 ? "s" : ""}`); updateRibbon(); } }
+  function copy() { const s = app.selected(); if (s.length) { app.clipboard = clone(s); app.clipAssets = clipAssets(s, store.doc); /* jumpstart-3d */ app.toast(`Copied ${s.length} shape${s.length > 1 ? "s" : ""}`); updateRibbon(); } }
   function paste() {
     if (!app.clipboard) return;
     const g = Math.max(app.gridStep(), 1) * 5;
-    const ids = [];
+    const ids = [], pairs = [];
     store.update((doc) => {
+      pasteAssets(doc, app.clipAssets); // jumpstart-3d
       for (const b of app.clipboard) {
         const c = clone(b);
         c.id = "b" + Math.random().toString(36).slice(2, 10);
@@ -413,7 +415,9 @@ export function initBeginner(app) {
         c.m = arr(M4(c.m).premultiply(new THREE.Matrix4().makeTranslation(g, g, 0)));
         doc.bodies.push(c);
         ids.push(c.id);
+        pairs.push([b.id, c.id]);
       }
+      copyMakerSets(doc, pairs); // jumpstart-3d
     }, "Paste");
     app.clipboard = app.clipboard.map((b) => ({ ...b, m: arr(M4(b.m).premultiply(new THREE.Matrix4().makeTranslation(g, g, 0))) }));
     app.select(ids);
@@ -546,7 +550,7 @@ export function initBeginner(app) {
       app.toast(`Mirrored ${name}.` + (ids.length === 1 && looksSymmetric(ids[0], axis) ? " This shape looks the same both ways: try “Mirror a copy”." : ""));
       return;
     }
-    const newIds = [];
+    const newIds = [], pairs = [];
     store.update((doc) => {
       for (const id of ids) {
         const b = findBody(doc, id);
@@ -558,7 +562,9 @@ export function initBeginner(app) {
         cpy.m = arr(M4(b.m).premultiply(mat));
         doc.bodies.push(cpy);
         newIds.push(cpy.id);
+        pairs.push([id, cpy.id]);
       }
+      copyMakerSets(doc, pairs); // jumpstart-3d
     }, "Mirror copy");
     app.select(newIds);
     app.toast(`Made a mirrored copy (${name}).`);

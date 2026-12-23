@@ -1247,6 +1247,7 @@ body.ls-on .toasts { position: fixed; z-index: 175 !important; } /* jumpstart-3d
 .snap-menu[hidden] { display: none; }
 .snap-menu .sm-h { font: 600 11px/1 var(--f-label); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); padding: 4px 6px 8px; }
 .snap-menu .sm-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 6px; border-radius: 7px; cursor: pointer; }
+.snap-menu .sm-phone { display: none; } /* jumpstart-3d: only on a phone, see the 600 px rules */
 .snap-menu .sm-row:hover { background: var(--panel-2); }
 .snap-menu .sm-row input { margin-top: 2px; width: 16px; height: 16px; accent-color: var(--accent); flex: none; }
 .snap-menu .sm-row b { display: block; font-weight: 600; color: var(--ink); }
@@ -1463,6 +1464,12 @@ body.ps-orca .psvbar { position: absolute; right: 74px; top: 120px; bottom: 60px
   .status { gap: 6px; padding-left: 6px; padding-right: 6px; }
   .status .hintline { display: none; }
   .status select { max-width: 74px; }
+  /* jumpstart-3d: a phone's bar has room for the units, Snap, the step and Snap to: Grid and Pen are rows of the Snap to menu there, the units are just "mm" or "in", and what still doesn't fit slides sideways */
+  #grid-toggle, #pen-toggle, .unit-long { display: none; }
+  .snapctl .unit-toggle { min-width: 44px; justify-content: center; }
+  .status .snapctl { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .status .snapctl > * { flex: none; }
+  .snap-menu .sm-phone { display: flex; }
 }
 .ibtn.dim { opacity: .45; }
 /* ---- 3D Sketch */
@@ -2524,7 +2531,7 @@ details.chat-msg.hint > summary { cursor: pointer; color: var(--ink-2); }
     <button id="busy-help" class="busy-btn" hidden title="Why is this body slow, and how to make it quicker">Why so slow?</button>
     <span id="selinfo" class="mono"></span>
     <div class="snapctl">
-    <button id="unit-toggle" class="unit-toggle" title="Units for every size you see and type: click to switch between millimetres and inches">mm · millimetres</button>
+    <button id="unit-toggle" class="unit-toggle" title="Units for every size you see and type: click to switch between millimetres and inches"><span>mm<span class="unit-long"> · millimetres</span></span></button>
     <button id="grid-toggle" aria-pressed="true" title="Show or hide the grid (G). Snapping still works with the grid hidden."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></svg>Grid</button>
     <button id="pen-toggle" aria-pressed="false" title="Pen &amp; Touch mode, for touch screens and styluses: the pen draws and picks like a mouse, fingers move the view (one finger orbits, two pan and zoom), two-finger tap undoes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.5-5.5L16 4l4 4L9.5 18.5z"/><path d="M13.5 6.5l4 4"/></svg>Pen</button>
     <button id="snap-toggle" aria-pressed="true" title="Snapping on or off (Shift+S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4"/></svg>Snap</button>
@@ -2539,6 +2546,9 @@ details.chat-msg.hint > summary { cursor: pointer; color: var(--ink-2); }
         <label class="sm-row"><input type="checkbox" id="snap-obj-chk"><span><b>Objects &amp; bodies</b><em>Corners, edge middles and centers of other shapes, while moving shapes and sketching</em></span></label>
         <!-- jumpstart-3d: face snap -->
         <label class="sm-row"><input type="checkbox" id="snap-face-chk"><span><b>Faces</b><em>Drag a shape onto another shape to set it on that face. Hold Alt to ignore faces.</em></span></label>
+        <!-- jumpstart-3d: the bar's Grid and Pen buttons, on a phone -->
+        <label class="sm-row sm-phone"><input type="checkbox" id="grid-show-chk"><span><b>Show the grid</b><em>Snapping still works with the grid hidden</em></span></label>
+        <label class="sm-row sm-phone"><input type="checkbox" id="pen-chk"><span><b>Pen &amp; Touch mode</b><em>The pen draws and picks, fingers move the view, a two-finger tap undoes</em></span></label>
       </div>
     </div>
     <button id="snap-obj" aria-pressed="true" hidden>Objects</button>

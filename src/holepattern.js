@@ -320,7 +320,7 @@ function pushMod(doc, bodyId, h, spots) {
   if (!b) throw new Error("no body " + bodyId);
   const id = uid("f");
   b.node.mods = b.node.mods || [];
-  b.node.mods.push({ id, seq: nextSeq(doc), t: "hole", ...holeFields(h), at: spots.map((s) => ({ p: s.p.slice(), n: s.n.slice() })) });
+  b.node.mods.push({ id, seq: nextSeq(doc), t: "hole", g: 90, ...holeFields(h), at: spots.map((s) => ({ p: s.p.slice(), n: s.n.slice() })) });
   return id;
 }
 
@@ -427,7 +427,7 @@ export function initHolePattern(app, { openCmd, commit, row, seg, pickbox, pickB
     built.sk.seq = nextSeq(doc);
     doc.sketches.push(built.sk);
     b.node.mods = b.node.mods || [];
-    b.node.mods.push({ id, seq: nextSeq(doc), t: "bool", op: "cut", tool: { t: "extrude", sketch: built.sk.id, profiles: built.profiles, dist: built.dist, mode: "one", dist2: 0, mods: [] }, m: arr(M4(b.m).invert()) });
+    b.node.mods.push({ id, seq: nextSeq(doc), t: "bool", g: 90, op: "cut", tool: { t: "extrude", sketch: built.sk.id, profiles: built.profiles, dist: built.dist, mode: "one", dist2: 0, mods: [] }, m: arr(M4(b.m).invert()) });
     return id;
   }
 

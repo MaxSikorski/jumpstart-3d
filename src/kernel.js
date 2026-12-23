@@ -4,7 +4,8 @@ import { readStepShape, beginStepBuild, stepStage, denseStep } from "./stepload.
 // and meshes. Runs inside a Web Worker in the app, and directly in Node for tests.
 import * as R from "replicad";
 import { simplifiedResult, exportShapeSTEPBytes } from "replicad/shape-functions"; // jumpstart-3d: the round-face-safe merge after a boolean (exported for the STEP import); STEP as bytes (the Safari single file)
-import { fontBytes, registerFont } from "./fonts.js";
+import { fontBytes, registerFont, dropFont } from "./fonts.js"; // jumpstart-3d: dropFont
+import { capHeight } from "./textgeo.js"; // jumpstart-3d
 import { facePatCells } from "./facepat.js";
 import { isNearEmpty } from "./pieces.js"; // jumpstart-3d: films left by a cut
 import { fillOpenings, analyseOpenings, chooseOpenings } from "./fillopen.js"; // jumpstart-3d: fill openings
@@ -17,6 +18,9 @@ import { bendMesh, checkBendStep } from "./bendmath.js"; // jumpstart-3d: checkB
 import { honeyCells, convexFromPlanes } from "./honeycomb.js";
 
 let OC = null;
+// jumpstart-3d: a step our dialogs made from build 45 on (g: 90 on the step or node). Only such a step takes the new way of making a shell, a thread, a cut's
+// crumbs, a whole-body offset or raised text; a step without it (an older design, a file of the JumpStart original) keeps the shape it was saved with
+const isNew = (m) => !!m && m.g === 90;
 let featClock = null; // jumpstart-3d: perf panel feature timings for the current body
 // a face normal as a unit vector (replicad's isn't normalized on curved faces)
 const unitT = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -410,7 +414,7 @@ function fontContours(commands) {
     last = p;
   }
   finish();
-  return out;
+  return tidyLoops(out); // jumpstart-3d
 }
 // jumpstart-3d: two curves next to each other can cross just beside the corner they share (Rubik Bubbles' x), which leaves a hair-thin loop there and a solid
 // that isn't closed. The loop is cut off: both curves are ended where they cross. Only a loop under a tenth of the outline's size.
@@ -457,6 +461,32 @@ function trimSpurs(start, segs) {
   }
   return start;
 }
+// jumpstart-3d: the outlines of one letter. A speck (under a two-thousandth of the letter) that touches another outline is dropped: the letter crossed itself
+// beside a corner there, or the font was drawn with one (butcherman). A hole that touches the letter's outline, or another hole, at a corner (vt323's a, g and 4) is moved off it there by a five-hundredth of the
+// letter's size: joined along a line without thickness, the solid counts as invalid and a cut with it can fail
+function tidyLoops(loops) {
+  if (loops.length < 2) return loops;
+  const main = loops.reduce((a, b) => (Math.abs(b.area) > Math.abs(a.area) ? b : a)), gap = Math.max(main.box[2] - main.box[0], main.box[3] - main.box[1]) / 500;
+  const off = (p, Q) => { let d = Infinity; for (let i = 0; i < Q.length; i++) { const u = Q[i], v = Q[(i + 1) % Q.length], x = v[0] - u[0], y = v[1] - u[1], t = Math.max(0, Math.min(1, ((p[0] - u[0]) * x + (p[1] - u[1]) * y) / (x * x + y * y || 1))); d = Math.min(d, Math.hypot(u[0] + t * x - p[0], u[1] + t * y - p[1])); } return d; };
+  const touch = (a, b) => boxesMeet([a.box[0] - gap, a.box[1] - gap, a.box[2] + gap, a.box[3] + gap], b.box) && (a.poly.some((p) => off(p, b.poly) < gap / 10) || b.poly.some((p) => off(p, a.poly) < gap / 10));
+  const speck = (c) => Math.abs(c.area) < Math.abs(main.area) / 2000;
+  const list = loops.filter((c) => !speck(c) || !loops.some((o) => o !== c && !speck(o) && touch(c, o)));
+  const spot = (p) => Math.round(p[0] * 1e5) + "," + Math.round(p[1] * 1e5), used = new Map();
+  for (const c of list) for (const g of c.segs) used.set(spot(g.p), (used.get(spot(g.p)) || 0) + 1);
+  return list.map((c) => {
+    const mid = c.poly.reduce((a, p) => [a[0] + p[0] / c.poly.length, a[1] + p[1] / c.poly.length], [0, 0]);
+    if (!list.some((o) => o.area * c.area < 0 && Math.abs(o.area) > Math.abs(c.area) && insidePoly(mid, o.poly))) return c;
+    const P = c.segs.map((g) => g.p), n = P.length, side = Math.sign(c.area);
+    const moved = P.map((p, i) => {
+      if (used.get(spot(p)) < 2) return p;
+      const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+      const a = dir(P[(i + n - 1) % n], p), b = dir(p, P[(i + 1) % n]), m = [-(a[1] + b[1]) * side, (a[0] + b[0]) * side], l = Math.hypot(...m); // square to the way the outline runs there, to the hole's inside
+      return l > 1e-6 ? [p[0] + (m[0] / l) * gap, p[1] + (m[1] / l) * gap] : p;
+    });
+    if (moved.every((p, i) => p === P[i])) return c;
+    return makeContour(moved[n - 1], c.segs.map((g, i) => ({ ...g, p: moved[i] }))) || c;
+  });
+}
 const samePt = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
 function segPts(q, g, n = 8) {
   if (g.t === "L") return [g.p];
@@ -494,6 +524,15 @@ function segCross(p, q, r, s) {
 function splitSelf(start, segs, depth, budget) { // jumpstart-3d: budget; when it runs out the outline is used as it is
   if (depth > 24 || segs.length < 3 || !(budget.left > 0)) return [{ start, segs }];
   const from = (k) => (k === 0 ? start : segs[k - 1].p);
+  // jumpstart-3d: an outline that comes back to one of its own corners (two pixels of vt323 that meet corner to corner) is two loops touching there: as one, the
+  // solid is closed but the engine calls it invalid, and a cut with it can fail
+  const seen = new Map(), spot = (p) => Math.round(p[0] * 1e5) + "," + Math.round(p[1] * 1e5);
+  for (let k = 0; k < segs.length; k++) {
+    const at = seen.get(spot(from(k)));
+    if (at === undefined) { seen.set(spot(from(k)), k); continue; }
+    const loop = segs.slice(at, k), rest = [...segs.slice(0, at), ...segs.slice(k)];
+    return [...splitSelf(from(at), loop, depth + 1, budget), ...splitSelf(start, rest, depth + 1, budget)];
+  }
   // flattened pieces per segment
   const pcs = segs.map((g, k) => { const a = from(k); return [a, ...segPts(a, g)]; });
   // jumpstart-3d: each segment's box, so only segments that come near each other are compared point by point
@@ -607,6 +646,34 @@ function glyphShapes(cs) {
     else if (f) f = faceBool(f, piece, true);
   }
   return f ? faceShapes(f) : [];
+}
+// jumpstart-3d: glyphShapes, checked. A letter whose outline touches itself in the middle of a line or curve (sigmar's h, wallpoet's @) makes a face the
+// engine calls invalid. It is made again from short lines, with a corner wherever it touches, so splitSelf and tidyLoops can part it there
+function soundShapes(cs) {
+  const sound = (list) => list.length > 0 && list.every((bp) => { const f = xyFace(bp), ok = validSolid(f); f.delete(); return ok; });
+  const shapes = glyphShapes(cs);
+  try {
+    if (sound(shapes)) return shapes;
+    const rings = cs.map((c) => { const P = []; let q = c.start; for (const g of c.segs) { P.push(...segPts(q, g, 16)); q = g.p; } return P; });
+    const box = cs.map((c) => c.box), tol = Math.max(...box.map((k) => Math.max(k[2] - k[0], k[3] - k[1]))) / 5000, corners = rings.flat();
+    if (corners.length > 4000) return shapes;
+    const loops = rings.flatMap((P) => {
+      const out = [];
+      P.forEach((b, i) => {
+        const a = P[(i + P.length - 1) % P.length], x = b[0] - a[0], y = b[1] - a[1], l2 = x * x + y * y, on = [];
+        for (const p of corners) {
+          const t = ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / l2;
+          if (t > 0 && t < 1 && Math.hypot(a[0] + t * x - p[0], a[1] + t * y - p[1]) < tol && !samePt(p, a) && !samePt(p, b)) on.push([t, p]);
+        }
+        on.sort((p, q) => p[0] - q[0]).forEach(([, p]) => { if (!out.length || !samePt(out[out.length - 1], p)) out.push(p); });
+        out.push(b);
+      });
+      return splitSelf(out[out.length - 1], out.map((p) => ({ t: "L", p })), 0, { left: 3e6 });
+    });
+    const again = glyphShapes(tidyLoops(loops.map((c) => makeContour(c.start, c.segs)).filter(Boolean)));
+    if (sound(again)) return again;
+  } catch (e) {}
+  return shapes;
 }
 function windingAt(p, cs) {
   let w = 0;
@@ -765,7 +832,7 @@ function fontDrawingClean(font, str, fontSize) {
   const glyphs = [];
   for (const path of font.getPaths(str, 0, 0, fontSize)) {
     const cs = fontContours(path.commands);
-    if (cs.length) glyphs.push({ cs, shapes: glyphShapes(cs), box: cs.reduce((b, c) => [Math.min(b[0], c.box[0]), Math.min(b[1], c.box[1]), Math.max(b[2], c.box[2]), Math.max(b[3], c.box[3])], [Infinity, Infinity, -Infinity, -Infinity]) });
+    if (cs.length) glyphs.push({ cs, shapes: soundShapes(cs), box: cs.reduce((b, c) => [Math.min(b[0], c.box[0]), Math.min(b[1], c.box[1]), Math.max(b[2], c.box[2]), Math.max(b[3], c.box[3])], [Infinity, Infinity, -Infinity, -Infinity]) });
   }
   if (!glyphs.length) throw new Error("These letters aren't in this font. Try another font.");
   // letters that overlap a letter before them (joined script, tight kerning) are joined to it
@@ -788,9 +855,9 @@ function fontDrawingClean(font, str, fontSize) {
 function textDrawing(t) {
   const str = String(t.str || "").replace(/\s+$/, "");
   if (!str.trim()) throw new Error("Type some text first");
-  const fontName = KNOWN_FONTS.has(t.font) ? t.font : "sans";
+  const fontName = fontFor(t.font); // jumpstart-3d
   const font = R.getFont(fontName);
-  const cap = (font.tables.os2 && font.tables.os2.sCapHeight) || font.unitsPerEm * 0.7;
+  const cap = capHeight(font, fontName); // jumpstart-3d
   const fontSize = clampPos(t.size || 10) * font.unitsPerEm / cap;
   let d = fontDrawing(font, str, fontSize);
   // line the solid up with the outline the sketch shows (baseline at y = 0, text running +x)
@@ -2403,7 +2470,7 @@ function storageBuild(src, p) {
     if (innerCache.has(k)) return innerCache.get(k).clone();
     let sh = null;
     if (F) {
-      const f2 = insetFace(F, d);
+      const f2 = moveFace(F, d); // jumpstart-3d: was insetFace
       if (!f2) throw new Error(`The wall (${d.toFixed(1)} mm) is too thick for this shape: make it thinner.`);
       const base = f2.translate([0, 0, -1]);
       sh = R.basicFaceExtrusion(base, new R.Vector([0, 0, H + 2]));
@@ -2433,7 +2500,7 @@ function storageBuild(src, p) {
     finish(r.parts, rot);
     return r;
   }
-  if (o.style !== "drawers") {
+  if (o.style !== "drawers") try { // jumpstart-3d: try
     if (!F && !o.lid) throw new Error("GRID: an open top on a shape that isn't upright");
     if (H < n * (L + c + fl + 2)) throw new Error(`These ${n} bins would be too short to hold anything: use fewer bins or a shorter lip.`);
     const cut = (m) => z0 + (H * m) / n, lid = o.lid && n > 1;
@@ -2450,10 +2517,15 @@ function storageBuild(src, p) {
       // the lip: the inner half of the wall standing up into the bin above, less the clearance
       if (!top) { const ring = cutOK(commonOK(inner(t / 2 + c), slabZ(b - 0.01, b + L, B)), inner(t)); piece = fuseOK(piece, ring); }
       parts.push({ name: isLid ? "Lid" : `Bin ${tier + 1}`, color: colors[tier % colors.length], shape: cleanSolid(piece) });
+      if (!validSolid(parts[tier].shape)) throw new Error("GRID: a bin of this shape didn't come out sound"); // jumpstart-3d
     }
-    innerCache.forEach((x) => x.delete());
+    innerCache.forEach((x) => x.delete()); S.delete(); if (F) F.delete();
     finish(parts, rot);
     return { parts, how: F ? "exact" : "exact3d", info: `${n} ${lid ? "pieces: " + (n - 1) + " bin" + (n > 2 ? "s" : "") + " and a lid" : "bins"}, each locking onto the one below with a ${L} mm lip.` };
+  } catch (e) {
+    // jumpstart-3d: an engine exception (it has no words) or a broken bin means this shape needs the grid method, which the app tries for "GRID:"
+    parts.forEach((q) => q.shape.delete()); innerCache.forEach((x) => x.delete()); S.delete(); if (F) F.delete();
+    throw e instanceof Error && e.message && !(e instanceof WebAssembly.RuntimeError) ? e : new Error("GRID: this shape's bins can't be cut exactly");
   }
   // ---------------- drawers in a case (upright shapes)
   if (!F || holesInF || upDown) {
@@ -2497,7 +2569,7 @@ function storageBuild(src, p) {
     if (wallsBig) d = cutOK(d, wallsBig);
     // hollow: the drawer's own walls; open on top
     const dFace = bottomFaceOf(d, lo + c);
-    const cavF = dFace ? insetFace(dFace, t) : null;
+    const cavF = dFace ? moveFace(dFace, t) : null; // jumpstart-3d: was insetFace
     if (dFace) dFace.delete();
     if (cavF) { const cv = prism2(cavF, lo + c + fl, hi - lo + 1); cavF.delete(); d = cutOK(d, cv); }
     // a finger hole through the front, a little above the middle
@@ -2628,7 +2700,7 @@ function storageGeneral(S, B, o, k) {
       const z = a + ((b - a) * s2) / 4;
       const sf = sectionFaceAt(S, Math.min(z, b - 0.06), B);
       if (!sf) { if (D) D.delete(); D = null; break; }
-      const inF = insetFace(sf.f, t);
+      const inF = moveFace(sf.f, t); // jumpstart-3d: was insetFace
       sf.f.delete();
       if (!inF) { if (D) D.delete(); D = null; break; }
       if (!D) D = inF; else { const zz = D.center.z; const moved = prism2(inF, zz, 0.001); inF.delete(); const fl2 = bottomFaceOf(moved, zz); moved.delete(); const nd = fl2 ? faceOp2(D, fl2, "common") : null; if (fl2) fl2.delete(); D.delete(); D = nd; if (!D) break; }
@@ -2649,7 +2721,7 @@ function storageGeneral(S, B, o, k) {
     const inner = tc ? offsetSolid(S, -tc, k.vS, false) : null;
     if (inner) {
       let hollow = inner;
-      for (const [open, a, b] of opens) { const g = offsetFace(open, t); const P = prism2(g || open, a - t, b - a + 2 * t); if (g) g.delete(); const nh = hollow.cut(P); P.delete(); hollow.delete(); hollow = nh; }
+      for (const [open, a, b] of opens) { const g = moveFace(open, -t); const P = prism2(g || open, a - t, b - a + 2 * t); if (g) g.delete(); const nh = hollow.cut(P); P.delete(); hollow.delete(); hollow = nh; }
       const nc = caseS.cut(hollow); hollow.delete();
       if (safeVolume(nc) > 1) { caseS.delete(); caseS = nc; } else nc.delete();
     }
@@ -2658,7 +2730,7 @@ function storageGeneral(S, B, o, k) {
   opens.forEach(([open, a, b, D], m) => {
     // the drawer: the shape inside its opening less the clearance (its front is the shape's own
     // surface), hollowed: a floor, its own walls, open on top
-    const oc = insetFace(open, c);
+    const oc = moveFace(open, c);
     const outerP = prism2(oc || open, a + c, b - a - 2 * c);
     if (oc) oc.delete();
     let d = commonAll(S.clone(), outerP);
@@ -2668,7 +2740,7 @@ function storageGeneral(S, B, o, k) {
     // the shape's bottom, open at the top: open toward +Y here)
     const hz = b - a - 2 * c;
     if (o.side === "top" || o.side === "bottom") {
-      const cav = insetFace(open, c + t);
+      const cav = moveFace(open, c + t);
       if (cav) {
         let P = prism2(cav, a + c + t, hz - 2 * t);
         cav.delete();
@@ -2683,7 +2755,7 @@ function storageGeneral(S, B, o, k) {
         const nd = d.cut(P); P.delete(); d.delete(); d = nd;
       }
     } else {
-      const cav = insetFace(D, t + c);
+      const cav = moveFace(D, t + c);
       if (cav) { const P = prism2(cav, a + c + fl, b - a + 1); cav.delete(); const nd = d.cut(P); P.delete(); d.delete(); d = nd; }
     }
     const bb = bboxOf(d);
@@ -2744,6 +2816,28 @@ function offsetFace(face, d) {
     } catch (e) { continue; } finally { if (mk) mk.delete(); }
   }
   return null;
+}
+// jumpstart-3d: a level flat face moved in (d > 0) or out (d < 0) with its holes: the outline and each hole are moved on their own, the holes the other way,
+// and the holes are cut out again. (OpenCascade's own offset of a face with holes grew a hole it had to shrink, lost one that met the outline, and gave
+// round holes that no later cut could use: Storage from Shape of a box with a hole failed.) Null when nothing is left
+function moveFace(face, d) {
+  const step = (f, by) => (by > 0 ? insetFace(f, by) : offsetFace(f, -by));
+  const outer = outerWireOf(face), all = face.wires, holes = all.filter((w) => !w.isSame(outer)).map((w) => R.makeFace(w));
+  all.forEach((w) => w.delete());
+  let out = null;
+  try {
+    if (!holes.length) return step(face, d);
+    const whole = R.makeFace(outer);
+    out = step(whole, d); whole.delete();
+    for (const h of holes) {
+      if (!out) break;
+      const g = step(h, -d);
+      if (!g) { if (d > 0) { out.delete(); out = null; } continue; } // (a hole that closes up when the face grows is gone)
+      const next = faceOp2(out, g, "cut");
+      g.delete(); out.delete(); out = next;
+    }
+    return out;
+  } finally { holes.forEach((h) => h.delete()); outer.delete(); }
 }
 // prisms of [face, z from, z to] glued into one solid
 function stackSlabs(list) {
@@ -3401,7 +3495,7 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
         for (const s of spots) {
           const c = holeWallCenter(cur, s.p, s.n, mod.dia / 2);
           if (!c) continue;
-          cur = applyMod(cur, { t: "thread", face: { c, t: "CYLINDRE" }, pitch: mod.pitch, length: mod.through ? 0 : mod.depth, clear: mod.clear || 0 });
+          cur = applyMod(cur, { t: "thread", face: { c, t: "CYLINDRE" }, pitch: mod.pitch, length: mod.through ? 0 : mod.depth, clear: mod.clear || 0, g: mod.g }); // jumpstart-3d: g
         }
       }
       return cur;
@@ -3431,7 +3525,7 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
       }
       tool.delete();
       if (out) { const c = dropSheets(out); if (c) { out.delete(); out = c; } }
-      if (out && mod.op === "cut" && !(node && node.crumbs)) { const c = dropCrumbs(out, shape); if (c) { out.delete(); out = c; } }
+      if (out && mod.op === "cut" && isNew(mod)) { const c = dropCrumbs(out, shape); if (c) { out.delete(); out = c; } }
       shape.delete(); // jumpstart-3d: after dropCrumbs, which looks at the solids it had
       return out;
     }
@@ -3471,15 +3565,8 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
     // jumpstart-3d: a persisted piece selector re-evaluates the copied history.
     case "keeppiece": {
       if (mod.src === "import" && node) return importPart(shape, mod, node); // jumpstart-3d: STEP parts (#173)
-      let pieces = solidPieces(shape);
+      const pieces = solidPieces(shape);
       shape.delete();
-      // jumpstart-3d: a design split before crumbs were dropped counted them: fewer pieces than it recorded means the body is cut again with its crumbs kept
-      if (!mod.sole && node && !node.crumbs && pieces.length < mod.count) {
-        const whole = evalNode({ ...node, mods: node.mods.slice(0, -1), crumbs: "keep" });
-        let before = [];
-        try { before = solidPieces(whole); } finally { whole.delete(); }
-        if (before.length === mod.count) { pieces.forEach(p => p.delete()); pieces = before; } else before.forEach(p => p.delete());
-      }
       if (mod.sole && pieces.length !== mod.count) {
         // jumpstart-3d: a lone kept piece (the rest were near-empty films): keep the significant solids, whatever the count is now
         let keep = pieces.filter(p => !isNearEmpty(Math.abs(safeVolume(p)), (() => { try { return R.measureArea(p); } catch (e) { return 0; } })()));
@@ -3627,7 +3714,7 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
       // face would leave notches at every edge and corner.
       if (mod.all) {
         const vIn = safeVolume(shape);
-        const out = offsetSolid(shape, dist0, vIn, dist0 > 0);
+        const out = offsetSolid(shape, dist0, vIn, dist0 > 0, false, !isNew(mod)); // jumpstart-3d: isNew
         if (!out) throw new Error(dist0 > 0 ? "Offset face couldn't grow the whole body by this distance. Try a smaller distance." : "Offset face couldn't shrink the whole body by this distance: it may be thinner than twice the distance somewhere.");
         // the engine can return a wrong shape for very complex free-form bodies: the volume must
         // change by about the surface area × the distance (corners and narrow parts change it
@@ -3712,7 +3799,7 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
       // removing every face leaves nothing to keep: make a closed, hollow body instead
       if (open.size >= cands.length) open.clear();
       const vIn = safeVolume(shape);
-      let out = shellSolid(shape, t, open, dir, vIn, mod.method || "auto", mod.detail || 1);
+      let out = shellSolid(shape, t, open, dir, vIn, mod.method || "auto", mod.detail || 1, isNew(mod));
       if (!out) throw new Error(`Shell: couldn't make a ${t} mm wall here. Try a thinner wall${dir === "in" ? ", or Outside" : ""}${mod.method && mod.method !== "auto" && mod.method !== "field" ? ", or the Any shape method" : ""}.`);
       // drain holes through the bottom of a closed hollow
       if (mod.drain && !open.size) {
@@ -3907,17 +3994,18 @@ function applyPattern(shape, mod) {
 // surface, with the chosen faces left open (none: a closed, hollow body). OpenCascade's
 // thick-solid first; when that can't cope (complex blends, booleans, many surface types),
 // offset copies of the whole body are subtracted and the openings cut through.
-function shellSolid(shape, t, open, dir, vIn, method = "auto", detail = 1) {
+// jumpstart-3d: fresh: a step made from build 45 on (isNew). An older one never uses prismShell, whose edges and rim height differ
+function shellSolid(shape, t, open, dir, vIn, method = "auto", detail = 1, fresh = false) {
   const T0 = Date.now();
   // a straight-sided shape (an extruded outline, however curvy) opened at its top or bottom:
   // the wall is the outline moved in exactly, in 2D, so its edges are as clean as the shape's
-  if (method === "auto" || method === "exact") {
+  if (fresh && (method === "auto" || method === "exact")) { // jumpstart-3d: fresh
     const p = prismShell(shape, t, open, dir, vIn);
     if (typeof process !== "undefined" && process.env && process.env.SHELL_T) console.log("prism shell", p ? "ok" : "no", Date.now() - T0, "ms");
     if (p) return p;
   }
   // a method picked by the user
-  if (method === "exact") return shellSolidOffset(shape, t, open, dir, vIn);
+  if (method === "exact") return shellSolidOffset(shape, t, open, dir, vIn, false, fresh);
   if (method === "slices") return sliceShell(shape, t, open, dir);
   if (method === "field") return sdfShell(shape, t, open, dir, detail);
   // free-form sides (lofts, sweeps): the offset engine rarely manages them and takes long to give
@@ -3942,7 +4030,7 @@ function shellSolid(shape, t, open, dir, vIn, method = "auto", detail = 1) {
     // a curve bending the dangerous way (convex for an inward wall, concave for an outward one) as tight as the wall
     // (radius within 3%) pinches the offset into a broken solid that still measures right (capsule 40 x 36 x 12): no offset
     const radius = tightestRadius(shape, dir), wide = radius * 0.97 > (dir === "both" ? t / 2 : t);
-    const r0 = wide ? shellSolidOffset(shape, t, open, dir, vIn, true) : null;
+    const r0 = wide ? shellSolidOffset(shape, t, open, dir, vIn, true, fresh) : null;
     if (typeof process !== "undefined" && process.env && process.env.SHELL_T) console.log("offset shell first", wide ? (r0 ? "ok" : "failed") : "skipped, tightest curve radius " + radius.toFixed(3), Date.now() - T0, "ms");
     if (r0) return r0;
   }
@@ -3955,7 +4043,7 @@ function shellSolid(shape, t, open, dir, vIn, method = "auto", detail = 1) {
   // jumpstart-3d: the offset already ran (failed or was rejected by the wall check): straight to the field
   if (offsetTried) return sdfShell(shape, t, open, dir);
   // end jumpstart-3d
-  const r = shellSolidOffset(shape, t, open, dir, vIn);
+  const r = shellSolidOffset(shape, t, open, dir, vIn, false, fresh);
   if (typeof process !== "undefined" && process.env && process.env.SHELL_T) console.log("offset shell", r ? "ok" : "failed", Date.now() - T0, "ms");
   if (r) return r;
   if (!freeform) {
@@ -4008,6 +4096,8 @@ function prismShell(shape, t, open, dir, vIn) {
       if (!(H > 2 * t + 0.2)) { S.delete(); continue; }
       F = uprightProfile(S, B);
       if (!F) { S.delete(); continue; }
+      // jumpstart-3d: an outline with holes goes to the offset path: moved in or out here, its holes went the wrong way or gave a broken solid
+      { const ws = F.wires, n = ws.length; ws.forEach((w) => w.delete()); if (n > 1) { S.delete(); F.delete(); return null; } }
       // which ends are open
       let openBot = false, openTop = false, okEnds = true;
       const eps = Math.max(1e-3, H * 1e-4);
@@ -4071,7 +4161,9 @@ function prismShell(shape, t, open, dir, vIn) {
       const u = unified(out); if (u) { out.delete(); out = u; }
       const v = safeVolume(out);
       // a wall: less than the shape inside, more than nothing
-      const sane = dir === "in" ? v > 1e-3 && v < vIn * 0.999 : v > 1e-3;
+      let sane = dir === "in" ? v > 1e-3 && v < vIn * 0.999 : v > 1e-3;
+      // jumpstart-3d: and a sound solid, that reaches as far as the shape did (an inside wall leaves the outside alone)
+      if (sane) { const O = bboxOf(out); sane = validSolid(out) && (dir !== "in" || [0, 1, 2].every((i) => Math.abs(O.min[i] - B.min[i]) < 0.01 + 1e-3 * B.size[i] && Math.abs(O.max[i] - B.max[i]) < 0.01 + 1e-3 * B.size[i])); }
       if (!sane) { out.delete(); out = null; }
       const res = out && !isZ ? transformShape(out, inv) : out;
       made.forEach((m) => m.delete()); made = [];
@@ -4190,7 +4282,8 @@ function wallClear(a, b, d) {
   }
 }
 // end jumpstart-3d
-function shellSolidOffset(shape, t, open, dir, vIn, check = false) {
+// jumpstart-3d: fresh: see shellSolid; an older step gets the offset, and the checks, it was made with
+function shellSolidOffset(shape, t, open, dir, vIn, check = false, fresh = false) {
   // jumpstart-3d: shell hang guard (wall equals a fillet radius): 0.5% thinner, else 0.5% thicker; both hit another
   // radius: leave it to the slice and field methods
   const hits = (w) => offsetHitsRadius(shape, dir === "both" ? w / 2 : w);
@@ -4228,15 +4321,15 @@ function shellSolidOffset(shape, t, open, dir, vIn, check = false) {
   try {
     // jumpstart-3d: the checked first try (check) runs only offsetSolid's quick attempts (firstOnly), in the calls below;
     // and a closed wall must hold what the bigger solid has over the smaller one inside it (a cut that took nothing out is no hollow)
-    if (dir === "in") { inner = offsetSolid(shape, -t, vIn, false, check); if (!inner) return null; walls = shape.cut(inner); }
-    else if (dir === "out") { outer = offsetSolid(shape, t, vIn, true, check); if (!outer) return null; walls = outer.cut(shape); }
+    if (dir === "in") { inner = offsetSolid(shape, -t, vIn, false, check, !fresh); if (!inner) return null; walls = shape.cut(inner); }
+    else if (dir === "out") { outer = offsetSolid(shape, t, vIn, true, check, !fresh); if (!outer) return null; walls = outer.cut(shape); }
     else {
-      outer = offsetSolid(shape, t / 2, vIn, true, check); inner = offsetSolid(shape, -t / 2, vIn, false, check);
+      outer = offsetSolid(shape, t / 2, vIn, true, check, !fresh); inner = offsetSolid(shape, -t / 2, vIn, false, check, !fresh);
       if (!outer || !inner) return null;
       walls = outer.cut(inner);
     }
     if (!walls || !(safeVolume(walls) > 1e-6)) return null;
-    if (!open.size && !check) {
+    if (fresh && !open.size && !check) {
       const want = safeVolume(outer || shape) - safeVolume(inner || shape);
       if (Math.abs(safeVolume(walls) - want) > Math.abs(want) * 0.05) return null;
     }
@@ -4246,7 +4339,10 @@ function shellSolidOffset(shape, t, open, dir, vIn, check = false) {
       if (!clear) return null;
     }
     // end jumpstart-3d
-    if (!open.size) { const w = sane(walls); walls = null; return w; }
+    // jumpstart-3d: a cut can "work" and leave a broken wall: loose pieces the body didn't have, or far more or less than the kept surface times the thickness
+    const solidN = (sh) => { const l = solidsOf(sh), n = l.length; l.forEach((x) => x.delete()); return n; };
+    const whole = (sh) => { if (!fresh) return true; const v = safeVolume(sh); return validSolid(sh) && solidN(sh) <= solidN(shape) && (dir !== "both" || (v > keptArea * t * 0.6 && v < keptArea * t * 1.4)); };
+    if (!open.size) { if (!fresh) { const w = walls; walls = null; return w; } if (!whole(walls)) return null; const w = sane(walls); walls = null; return w; }
     // the hollow inside, which each opening reaches
     const cavity = dir === "out" ? shape : inner;
     const tools = [];
@@ -4257,7 +4353,7 @@ function shellSolidOffset(shape, t, open, dir, vIn, check = false) {
     }
     const cut = tools.length ? cutAll(walls, tools) : null;
     tools.forEach((x) => x && x.delete && x.delete());
-    if (cut && ok(cut)) { walls.delete(); walls = null; return cut; }
+    if (cut && ok(cut) && whole(cut)) { walls.delete(); walls = null; return cut; }
     if (cut) cut.delete();
     return null;
   } catch (e) {
@@ -4639,8 +4735,9 @@ function thickSolid(shape, d, openHashes, vIn, grows) {
 function validSolid(sh) {
   try { const a = new OC.BRepCheck_Analyzer(sh.wrapped, true, false); const v = a.IsValid(); a.delete(); return v; } catch (e) { return true; }
 }
-// The whole body grown (d > 0) or shrunk (d < 0) by |d|, as a solid. (jumpstart-3d: firstOnly = only the two Arc joins and the simple offset, not the Intersection join)
-function offsetSolid(shape, d, vIn, grows, firstOnly = false) {
+// The whole body grown (d > 0) or shrunk (d < 0) by |d|, as a solid. (jumpstart-3d: firstOnly = only the two Arc joins and the simple offset, not the Intersection join;
+// old = a step from before build 45: the shape first, its merged copy last, and only the simple volume check, so it gets the solid it was saved with)
+function offsetSolid(shape, d, vIn, grows, firstOnly = false, old = false) {
   // the volume an offset adds or takes is about (surface area) x distance: OpenCascade sometimes
   // "succeeds" with a piece of the body (a filleted, joined block came back missing a sliver
   // instead of a whole skin), which made a hollow that wasn't hollow and looked bent out of shape
@@ -4654,7 +4751,7 @@ function offsetSolid(shape, d, vIn, grows, firstOnly = false) {
   const good = (sh) => {
     const v = vol = safeVolume(sh); // jumpstart-3d: vol
     if (!(v > 1e-6 && (grows ? v > vIn * 1.0005 : v < vIn * 0.9995))) return false;
-    if (!(span > 0)) return true;
+    if (old || !(span > 0)) return true;
     const ch = Math.abs(v - vIn) / span;
     return grows ? ch > 0.5 && (ch < 3 || v <= boxMax) : ch > 0.3 && ch < 1.6;
   };
@@ -4669,11 +4766,14 @@ function offsetSolid(shape, d, vIn, grows, firstOnly = false) {
   // jumpstart-3d: a merged copy with a face that has no edges left (a whole torus becomes one) is not used: OpenCascade cuts nothing with it
   const nFaces = (sh) => { let n = 0; for (const f of sh.faces) { n++; const es = f.edges; if (!es.length) n = Infinity; es.forEach((e) => e.delete()); f.delete(); } return n; };
   // jumpstart-3d: firstOnly (the checked first try of a free-form hollow) stops before the merged copy and the Intersection join (20+ s to fail on lofts)
-  const u = firstOnly ? null : unified(shape);
-  const srcs = u && nFaces(u) < nFaces(shape) ? [u, shape] : [shape];
+  let u = firstOnly || old ? null : unified(shape);
   const runs = firstOnly ? [attempts[0], attempts[1], attempts[3]] : attempts;
+  const plan = (u && nFaces(u) < nFaces(shape) ? [u, shape] : [shape]).flatMap((src) => runs.map((run) => [src, run]));
+  if (old && !firstOnly) plan.push([null, (b, w) => b.PerformByJoin(w, d, 1e-2, OC.BRepOffset_Mode.BRepOffset_Skin, true, false, OC.GeomAbs_JoinType.GeomAbs_Arc, false)]); // jumpstart-3d: the merged copy, made only when it is needed
   try {
-    for (const src of srcs) for (const run of runs) {
+    for (const [from, run] of plan) {
+      const src = from || (u = unified(shape));
+      if (!src) continue;
       const b = new OC.BRepOffsetAPI_MakeOffsetShape();
       let res = null;
       try {
@@ -5229,7 +5329,9 @@ function insideAt(shape, p, e = 0.01) {
   return v > 1e-9;
 }
 // Axis, radius, axial range and material side of the cylinder a thread goes on.
-export function cylinderInfo(shape, q) {
+// jumpstart-3d: touching: a thread made from build 45 on (isNew) or by a maker (it gives the radius) goes only on the faces that run on from the picked one;
+// an older thread goes on every face of that cylinder, through a slot or both ears of a bracket, as it did
+export function cylinderInfo(shape, q, touching = q.r > 0) {
   const faces = shape.faces;
   try {
     let best = null, bd = Infinity;
@@ -5247,8 +5349,8 @@ export function cylinderInfo(shape, q) {
     const o = sig.o, d = sig.d;
     let t0 = Infinity, t1 = -Infinity, side = 0;
     const P = (p) => [p.X(), p.Y(), p.Z()];
-    // each face's span along the axis; only the faces that run on from the picked one count (a
-    // spigot and a socket of the same size on one axis, far apart, are two threads, not one)
+    // each face's span along the axis; touching: only the faces that run on from the picked one count
+    // (a spigot and a socket of the same size on one axis, far apart, are two threads, not one)
     const spans = [];
     for (const f of group) {
       const ad = new OC.BRepAdaptor_Surface(f.wrapped, true);
@@ -5261,11 +5363,12 @@ export function cylinderInfo(shape, q) {
         let a0 = Infinity, a1 = -Infinity;
         for (const v of [uv.VMin, uv.VMax]) { const t = base + v * k; a0 = Math.min(a0, t); a1 = Math.max(a1, t); }
         spans.push({ f, a0, a1 });
+        t0 = Math.min(t0, a0); t1 = Math.max(t1, a1); // jumpstart-3d
         const reversed = f.wrapped.Orientation() === OC.TopAbs_Orientation.TopAbs_REVERSED;
         if (f === best) side = (pos.Direct() ? 1 : -1) * (reversed ? -1 : 1);
       } finally { ad.delete(); }
     }
-    {
+    if (touching) {
       const b0 = spans.find((s) => s.f === best);
       t0 = b0.a0; t1 = b0.a1;
       const tol = 1e-4;
@@ -5343,9 +5446,9 @@ function picGlyphs(pic, size) {
 function glyphDrawings(t) {
   const str = String(t.str || "");
   if (!str.trim()) throw new Error("Type some text first");
-  const fontName = KNOWN_FONTS.has(t.font) ? t.font : "sans";
+  const fontName = fontFor(t.font); // jumpstart-3d
   const font = R.getFont(fontName);
-  const cap = (font.tables.os2 && font.tables.os2.sCapHeight) || font.unitsPerEm * 0.7;
+  const cap = capHeight(font, fontName); // jumpstart-3d
   const fontSize = clampPos(t.size || 10) * font.unitsPerEm / cap;
   const total = font.getAdvanceWidth(str, fontSize);
   const out = [];
@@ -5477,7 +5580,8 @@ function embossTool(m, body = null) {
   // other curved faces (a cone, an oval or stretched cylinder, a curved surface): each letter goes
   // on the surface where it lands, facing straight out from it, walking along the surface from the
   // point clicked (so the words wrap round it instead of floating off its sides)
-  if (m.kind === "other" && body) {
+  // jumpstart-3d: isNew; raised text saved before is pushed straight on, as it was
+  if (m.kind === "other" && body && isNew(m)) {
     try {
       let glyphs = m.pic ? picGlyphs(m.pic, size) : glyphDrawings({ str: m.str, size, font: m.font });
       if (m.mirror) glyphs = glyphs.map((g) => ({ ...g, d: flipX(g.d), u: -g.u }));
@@ -6789,7 +6893,7 @@ function buildCoil(node) {
 // The helical groove of a modeled ISO-style 60° thread: a 60° V profile swept along
 // a helix on the cylinder, starting past the free end of the face.
 function threadGroove(shape, mod) {
-  const ci = cylinderInfo(shape, mod.face || {});
+  const ci = cylinderInfo(shape, mod.face || {}, isNew(mod) || !!(mod.face && mod.face.r > 0)); // jumpstart-3d: isNew
   const p = mod.pitch;
   if (!(p > 0.05)) throw new Error("Thread pitch must be at least 0.05 mm");
   const { o, d, x, r, t0, t1, external } = ci;
@@ -6979,10 +7083,13 @@ function paperHoneycomb(shape, mod) {
     }
   } finally { pieces.forEach((x) => { try { x.delete(); } catch (e) {} }); keep.forEach((k) => { try { k.delete(); } catch (e) {} }); }
   if (!(safeVolume(out) > 1e-6)) { out.delete(); throw new Error("Paper honeycomb: nothing was left of the shape. Try thicker walls or bigger cells."); }
-  // jumpstart-3d: bits of wall cut loose at the shape's corners (under 1 mm³ and a thousandth of the body) go; a body that had several solids keeps them
+  // jumpstart-3d: bits of wall cut loose at the shape's corners (under 1 mm³ and a thousandth of the body) go, but not what is left of a solid that was that small before
   {
-    const parts = solidsOf(out), vols = parts.map((x) => Math.abs(safeVolume(x)) || 0), vmax = Math.max(...vols);
-    const good = parts.filter((_, i) => vols[i] >= Math.min(1, vmax * 1e-3));
+    const parts = solidsOf(out), vols = parts.map((x) => Math.abs(safeVolume(x)) || 0), least = Math.min(1, Math.max(...vols) * 1e-3);
+    const had = solidsOf(shape), tiny = had.length > 1 ? had.filter((x) => Math.abs(safeVolume(x)) < least).map(bboxOf) : [];
+    had.forEach((x) => x.delete());
+    const was = (x) => { const b = bboxOf(x); return tiny.some((k) => [0, 1, 2].every((i) => b.min[i] >= k.min[i] - 1e-3 && b.max[i] <= k.max[i] + 1e-3)); };
+    const good = parts.filter((x, i) => vols[i] >= least || (tiny.length && was(x)));
     if (good.length < parts.length) { const c = good.length === 1 ? good[0].clone() : compoundOf(good); out.delete(); out = c; }
     parts.forEach((x) => x.delete());
   }
@@ -7299,15 +7406,30 @@ export function setAsset(id, kind, bytes) {
     const name = id.replace(/^font:/, "");
     if (BASE_FONTS.has(name)) return; // jumpstart-3d: a font from a design never replaces a built-in one
     registerFont(name, bytes);
-    fontWait = fontWait.then(() => R.loadFont(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), name, true)).then(() => KNOWN_FONTS.add(name)).catch((e) => console.warn("font", name, e));
+    SENT_FONTS.set(name, bytes);
+    // jumpstart-3d: only while these are still the font's bytes (it may be dropped, or sent again, before it is read); and text already made in Rounded sans
+    // because the font was not here is made again
+    fontWait = fontWait.then(() => R.loadFont(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), name, true)).then(() => {
+      if (SENT_FONTS.get(name) !== bytes) return;
+      KNOWN_FONTS.add(name);
+      if (STOOD_IN.delete(name)) clearCache();
+    }).catch((e) => console.warn("font", name, e));
     return;
   }
   assets.set(id, { kind, bytes });
   retryMissingMeshOperands();
 }
-export function dropAsset(id) { assets.delete(id); clearCache(); } // jumpstart-3d: release cached geometry for dropped assets
+// jumpstart-3d: release cached geometry for dropped assets; a dropped font is forgotten too, so a design that names it without bringing it gets Rounded sans here as in a fresh engine
+export function dropAsset(id) {
+  const font = /^font:/.test(id) && id.slice(5);
+  if (font && !BASE_FONTS.has(font)) { SENT_FONTS.delete(font); KNOWN_FONTS.delete(font); dropFont(font); }
+  assets.delete(id); clearCache();
+}
 const BASE_FONTS = new Set(["sans", "serif", "mono"]); // jumpstart-3d
 const KNOWN_FONTS = new Set(BASE_FONTS);
+// jumpstart-3d: the font to draw a text in: its own when it is here, else Rounded sans (and that it stood in is remembered)
+const STOOD_IN = new Set(), SENT_FONTS = new Map(); // SENT_FONTS: name -> the bytes sent last
+function fontFor(name) { if (KNOWN_FONTS.has(name)) return name; if (name) STOOD_IN.add(name); return "sans"; }
 let fontWait = Promise.resolve();
 export const fontsReady = () => fontWait;
 export function hasAsset(id) { return assets.has(id); }
@@ -7538,12 +7660,15 @@ function evalNodeIn(node, probeKey) {
     if (run >= 2 && !cache.has(stableKey(prefixNode) + qualityKey(prefixNode))) { // jumpstart-3d: our cache keys carry the mesh detail too
       const before = evalNode({ ...node, mods: mods.slice(0, k) });
       const featRun = featClock && mods.slice(k).every((m) => featClock.mods.has(m)), featStart = featRun && performance.now(); // jumpstart-3d: perf panel
-      const out = cutMany(before, mods.slice(k));
-      if (out) {
-        shape = solidsOnly(out);
-        // (the thin slivers the cuts can leave, as for one cut at a time)
-        const c = node.crumbs ? null : dropCrumbs(shape, before); before.delete(); if (c) { shape.delete(); shape = c; } // jumpstart-3d: node.crumbs, see keeppiece
+      let out = cutMany(before, mods.slice(k));
+      // jumpstart-3d: a step that drops its crumbs (isNew) drops them right after its own cut, so a run that leaves a piece small enough to be one (dropCrumbs:
+      // under a hundredth of the body) is made cut by cut: the same solid as when the first cuts were built before
+      if (out && mods.slice(k).some(isNew)) {
+        const small = CRUMB_SHARE * safeVolume(before), l = solidsOf(out), risky = l.some((x) => Math.abs(safeVolume(x)) < small);
+        l.forEach((x) => x.delete());
+        if (risky) { out.delete(); out = null; }
       }
+      if (out) { before.delete(); shape = solidsOnly(out); }
       else shape = runMods(before, mods.slice(k), node);
       if (featRun) { const ms = (performance.now() - featStart) / run; for (const m of mods.slice(k)) featClock.out.push({ id: m.id, t: m.t, ms, shared: true }); } // jumpstart-3d: perf panel
     } else {
@@ -7584,7 +7709,7 @@ function evalNodeIn(node, probeKey) {
 }
 
 // the cuts one after another (when they can't all be done in one go)
-// jumpstart-3d: node: the body the run ends (for node.crumbs), and a cut that can't be made is skipped and marked like any other step, unless it is the last one
+// jumpstart-3d: node: the body the run ends, and a cut that can't be made is skipped and marked like any other step, unless it is the last one
 function runMods(shape, list, node) {
   list.forEach((m, i) => {
     if (NO_SKIP || (i === list.length - 1 && EVAL_DEPTH <= 1)) { shape = solidsOnly(applyMod(shape, m, node)); return; }
@@ -7657,7 +7782,7 @@ function buildGroup(node) {
 function buildEmbossed(node) {
   const base = evalNode(node.src);
   try {
-    const tools = (node.items || []).flatMap((m) => embossTool({ kind: "other", mode: "emboss", ...m }, base)); // jumpstart-3d: flatMap, letters on a cylinder come as separate tools
+    const tools = (node.items || []).flatMap((m) => embossTool({ kind: "other", mode: "emboss", ...m, g: 90 }, base)); // jumpstart-3d: flatMap, letters on a cylinder come as separate tools
     if (!tools.length) throw new Error("No words");
     if (tools.length === 1) return tools[0];
     const f = fuseAllTools(tools[0], tools.slice(1));
@@ -7766,6 +7891,7 @@ function areaOf(x) { const pr = new OC.GProp_GProps(); try { OC.BRepGProp.Surfac
 // jumpstart-3d: only pieces under 0.1 mm thick on average (less on a tiny body) go. The JumpStart original's limits (0.25 mm, or
 // under a millionth of the body's volume) also took a 0.2 mm one-layer label, a 0.4 mm pin and a 3 mm cube cut from a big plate.
 const CRUMB_THICKNESS = 0.1; // mm
+const CRUMB_SHARE = 0.01; // jumpstart-3d: of the biggest piece: a piece this big is never a crumb
 // before: the shape that was cut; a solid that was already in it, and that the cut left alone, is never a crumb
 function dropCrumbs(shape, before) {
   try {
@@ -7775,7 +7901,7 @@ function dropCrumbs(shape, before) {
     const limit = Math.min(CRUMB_THICKNESS, Math.cbrt(vmax) * 0.02); // jumpstart-3d
     const crumb = parts.map((x, i) => {
       const v = vols[i];
-      if (v >= vmax * 0.01) return false;
+      if (v >= vmax * CRUMB_SHARE) return false;
       let a = 0;
       try { a = areaOf(x); } catch (e) { return false; }
       // average thickness of a thin plate: 2 V / A
@@ -8277,6 +8403,8 @@ function markNoMulticolor(node, mesh) { // jumpstart-3d: the whole function is o
   if (mesh.indexed || mesh.meshEngine === "manifold" || (node.multi && !mesh.faceKids)) mesh.noMulticolor = true;
 }
 
+// jumpstart-3d: a Split face step on this body or on one it is made of
+const hasSplitFace = (n) => !!n && typeof n === "object" && ((n.mods || []).some((m) => m && (m.t === "splitface" || hasSplitFace(m.tool))) || (n.children || []).some((c) => c && hasSplitFace(c.node)) || hasSplitFace(n.src));
 export function buildBodies(bodies, quality = 1, options = {}) {
   setMeshQuality(quality); // jumpstart-3d: Manifold results are made at this mesh detail, including the B-reps built from them
   const out = [];
@@ -8327,6 +8455,7 @@ export function buildBodies(bodies, quality = 1, options = {}) {
       const faces = new OC.TopExp_Explorer(shape.wrapped, OC.TopAbs_ShapeEnum.TopAbs_FACE, OC.TopAbs_ShapeEnum.TopAbs_SOLID);
       try { mesh.hasNonSolidFaces = faces.More(); }
       finally { faces.delete(); }
+      if (hasSplitFace(b.node)) mesh.splitFaces = true; // jumpstart-3d: texture.js
       if (b.node.t === "group" && b.node.multi) { try { const kids = faceKidsOf(b.node, mesh); if (kids) mesh.faceKids = kids; } catch (e) {} } // jumpstart-3d: the JumpStart original 3.0.8.5 multicolor groups, on the OpenCascade route (our shape is freed in finally)
       markNoMulticolor(b.node, mesh); // jumpstart-3d
       // the triangles are copied out: take them off the shape. They're kept alive by edges the
@@ -8340,7 +8469,9 @@ export function buildBodies(bodies, quality = 1, options = {}) {
     } catch (e) {
       // jumpstart-3d: broken: the engine itself trapped (friendly() hides that), so the page starts a fresh one
       const said = friendly(e), gone = said !== OUT_OF_MEMORY && (e instanceof WebAssembly.RuntimeError || /memory access out of bounds|null function|function signature mismatch|table index is out of bounds/i.test(errorText(e)));
-      out.push({ id: b.id, rev: b.rev, ok: false, error: said, ...(gone ? { broken: true } : {}) });
+      // the browser refused more memory although the engine is far from its own 4 GB limit: kernelClient.js runs fewer engines and tries again
+      const short = said !== OUT_OF_MEMORY && /Standard_OutOfMemory|bad_alloc|malloc failed|cannot enlarge memory/i.test(errorText(e));
+      out.push({ id: b.id, rev: b.rev, ok: false, error: said, ...(gone || short ? { broken: true } : {}), ...(short && { noMemory: true }) });
     } finally {
       try { shape?.delete(); } catch (e) {}
       if (probeKey) {
@@ -8632,6 +8763,7 @@ export const _test = { faceKidsOf /* jumpstart-3d: node tests (test/bendmath.tes
 
 // jumpstart-3d: fill openings
 Object.assign(_test, { fixSolid, scaleMod });
+Object.assign(_test, { validSolid });
 Object.assign(_test, { tightestRadius }); // jumpstart-3d: the Auto hollow's curvature gate, for the node tests
 // (tests) how many separate solids a node makes
 export function countSolids(node) { const sh = evalNode(node); const l = solidsOf(sh); const n = l.length; l.forEach((x) => x.delete()); sh.delete(); return n; }

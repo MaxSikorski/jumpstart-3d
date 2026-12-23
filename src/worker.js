@@ -102,6 +102,7 @@ self.onmessage = async (ev) => {
     } else if (msg.type === "step") {
       await ready;
       await manifoldReady(); // jumpstart-3d: Manifold
+      await fontsReady(); // jumpstart-3d: text in a loaded font
       const failed = []; // jumpstart-3d: bodies that could not be built and so are not in the file
       const buf = exportStep(msg.bodies, failed).buffer; // jumpstart-3d: the engine's file bytes (a fresh buffer of exactly the file), not a Blob, which Safari cannot read here in the single file
       self.postMessage({ type: "step", req: msg.req, data: buf, failed }, [buf]);

@@ -421,7 +421,8 @@ export function resolveNode(node, doc, chain = [], work = { left: MAX_NODES }) {
         const c = !dir && resolveSketch(sk).find((c) => c.id === node.axis);
         if (c && c.t === "line") spec.axisLine = { a: c.a, b: c.b };
         if (!dir && !gap) n.axis = spec.axisLine || null;
-        else { n.axisWorld = dir || spec.axisLine ? revolveAxis(sk.plane, spec, regionPoints(n.regions)) : null; n.axis = null; }
+        // jumpstart-3d: words have no outline here, only their box (as the dialog uses). A step without the mark g: 90 keeps the axis it was saved with
+        else { n.axisWorld = dir || spec.axisLine ? revolveAxis(sk.plane, spec, [...regionPoints(n.regions), ...(node.g === 90 ? picked.flatMap((r) => (r.text ? r.poly : [])) : [])]) : null; n.axis = null; }
         delete n.axisAt; delete n.axisGap; delete n.axisAngle; delete n.axisEdge;
       }
     } else if (!(node.regions && node.regions.length)) {

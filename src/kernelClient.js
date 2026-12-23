@@ -1,8 +1,9 @@
 // Talks to the geometry worker; caches meshes by body key.
+import { fontAssetKey } from "./fontguard.js"; // jumpstart-3d: the fonts a design carries
 import { diskGet, diskPut, looseKey } from "./meshcache.js";
 import { VERSION as UP_VERSION, BUILD } from "./version.js";
 import { fullMeshAssets, MISSING_IMPORTED_ASSET } from "./fullmesh.js"; // jumpstart-3d: full meshes already have a reloadable source
-import { hasPendingAssetKey, isPlainMesh, nodeAssets } from "./meshstore.js"; // jumpstart-3d: plain imports already have a stored asset
+import { hasPendingAssetKey, isPlainMesh, nodeAssets, ownFontIds } from "./meshstore.js"; // jumpstart-3d: plain imports already have a stored asset
 // jumpstart-3d: saved meshes belong to one community build (his VERSION stays the same across our builds, while our kernel changes)
 const VERSION = UP_VERSION + "+" + BUILD;
 // jumpstart-3d: a built mesh from a project file or the browser's saved meshes is used only when it has the shape the view draws
@@ -93,8 +94,9 @@ const LEARNED_MS = 7 * 86400000; // jumpstart-3d: a memory shortage is remembere
 // trap, so its results also say broken: true. (A model over the engine's 4 GB has its own message, and is final: it matches neither.)
 const TRAP = /memory access out of bounds|null function|function signature mismatch|table index is out of bounds|unreachable|remainder by zero|divide by zero|Aborted\(/i;
 const NO_MEMORY = /out of memory|enlarge memory|allocation failed|bad_alloc|Aborted\(OOM/i;
-const noMemory = (r) => !r.ok && NO_MEMORY.test(String(r.error || ""));
-const engineGone = (r) => !r.ok && (r.broken === true || TRAP.test(String(r.error || "")) || noMemory(r));
+const noMemory = (r) => !r.ok && (r.noMemory === true || NO_MEMORY.test(String(r.error || ""))); // jumpstart-3d: noMemory: true from kernel.js, whose friendly words hide the reason
+// (Manifold, the mesh library, is a second engine with its own memory: when it stops, its own message is what helps, and a fresh geometry engine would not)
+const engineGone = (r) => !r.ok && !/\bManifold\b/.test(String(r.error || "")) && (r.broken === true || TRAP.test(String(r.error || "")) || noMemory(r));
 const ENGINE_GONE = "The geometry engine stopped while building this shape. Undo the last change or try slightly different sizes.";
 export function deviceInfo() {
   const n = typeof navigator !== "undefined" ? navigator : {};
@@ -117,6 +119,8 @@ export class KernelClient {
     this.solo = new Set(); // jumpstart-3d: keys of bodies a timed-out batch is retrying one at a time
     this.req = 0;
     this.stepWaiters = new Map();
+    this.readyWaiters = []; // jumpstart-3d: questions (ask) that came while the main engine was starting: { go, fail }
+    this.crashes = 0; // jumpstart-3d: times the main engine stopped since it last answered
     this.assets = new Map(); // reloadable source for imported files
     this.sentAssets = new WeakMap(); // jumpstart-3d: each worker receives only the assets it uses
     this.probes = new Map(); // jumpstart-3d: Code CAD. key -> function that takes the answer for a one-off build
@@ -152,6 +156,11 @@ export class KernelClient {
   }
   // ---- more engines
   enginesWanted() { return this.oneEngine ? 1 : planEngines({ ...this.dev, battery: this.battery, speed: this.speed, learned: this.learned }); }
+  // jumpstart-3d: no room for an engine of its own for very slow bodies (iPhone, iPad, little memory, Save memory): the main engine builds them, last.
+  // The number of cores and the battery do not count here: a slow body is built either way, and beside the main engine it holds nothing up.
+  get single() { return this.oneEngine || planEngines({ ...this.dev, cores: Math.max(3, this.dev.cores), speed: this.speed, learned: this.learned }) < 2; }
+  // jumpstart-3d: how many may run now
+  mostEngines() { return Math.max(this.enginesWanted(), this.slow.worker && !this.single ? 2 : 1); }
   enginesRunning() { return 1 + this.helpers.length + (this.slow.worker ? 1 : 0); } // jumpstart-3d: the engine for very slow bodies counts too
   // jumpstart-3d: every engine that is running, for whatever must reach all of them (assets, fonts, "clear")
   engines() { return [this, this.slow, ...this.helpers].filter((e) => e.worker); }
@@ -167,7 +176,9 @@ export class KernelClient {
   }
   // fewer wanted: idle extra engines close now, busy ones when they finish
   closeExtra() { // jumpstart-3d: also when the engine for very slow bodies starts, and after memory ran short
-    while (this.enginesRunning() > this.enginesWanted()) { const h = this.helpers.find((x) => !x.inflight); if (!h) break; this.closeHelper(h); }
+    while (this.enginesRunning() > this.mostEngines()) { const h = this.helpers.find((x) => !x.inflight); if (!h) break; this.closeHelper(h); }
+    const L = this.slow;
+    if (L.worker && this.single && !L.inflight && !L.queue.size) { try { L.worker.terminate(); } catch (e) {} L.worker = null; L.ready = false; this.mem.delete("slow"); }
   }
   savePref() { try { localStorage.setItem("jumpstart3d.engines", JSON.stringify({ speed: this.speed, learned: this.learned, at: this.learnedAt })); } catch (e) {} } // jumpstart-3d: at
   learnLimit() { this.learned = this.enginesRunning(); this.learnedAt = Date.now(); this.savePref(); this.closeExtra(); } // jumpstart-3d: how many engines this device managed
@@ -232,12 +243,18 @@ export class KernelClient {
     this.perf && items.length && this.perf.drop(h.name); // jumpstart-3d: perf panel
     this.closeHelper(h);
     if (memory) this.learnLimit(); // remember how many engines this device managed
-    for (const it of items) if (this.wanted(it)) { this.healed.add(it.key); it.mainOnly = true; }
-    this.requeue(items);
+    for (const it of items) if (this.wanted(it)) this.healed.add(it.key);
+    this.retryInMain(items);
     this.pump();
   }
-  // jumpstart-3d: is this body still part of the design (or a one-off build, or the stand-in of one that is)?
-  wanted(it) { return !this.needed || it.pinned || this.needed.has(it.key) || (it.key.startsWith("pre:") && this.needed.has(it.key.slice(4))); }
+  // jumpstart-3d: nothing that goes wrong in an extra engine is final (it may be short of memory, or slowed by the others): the main engine builds
+  // the body once more, and only its answer counts
+  retryInMain(items) {
+    for (const it of items) it.mainOnly = true;
+    this.requeue(items);
+  }
+  // jumpstart-3d: is this body still part of the design (or a one-off build, one feature shown by itself, or the stand-in of one that is)?
+  wanted(it) { return !this.needed || it.pinned || it.key.startsWith("feat:") || this.needed.has(it.key) || (it.key.startsWith("pre:") && this.needed.has(it.key.slice(4))); }
   // jumpstart-3d: back to the front of the queue, each to be built on its own; bodies a newer edit replaced are dropped
   requeue(items) {
     const again = items.filter((it) => this.wanted(it));
@@ -263,7 +280,9 @@ export class KernelClient {
     clearTimeout(h.watchdog); clearTimeout(h.noteTimer);
     const items = h.inflight || [];
     h.inflight = null; h.idleSince = Date.now();
-    this.settle(this.resultsOf(msg, items), items, h.name);
+    const results = this.resultsOf(msg, items), failed = new Set(results.filter((r) => !r.ok).map((r) => r.key)); // jumpstart-3d: retryInMain
+    this.retryInMain(items.filter((it) => failed.has(it.key)));
+    this.settle(results.filter((r) => r.ok), items, h.name);
     if (this.enginesRunning() > this.enginesWanted() && !h.inflight) this.closeHelper(h); // jumpstart-3d
     this.pump();
   }
@@ -310,6 +329,9 @@ export class KernelClient {
     this.assets.set(id, { kind, bytes });
     if (kind === "font") {
       for (const e of this.engines()) if (e.ready) this.sendAsset(id, e.worker); // jumpstart-3d
+      // jumpstart-3d: text being built in it may come out in Rounded sans: not kept. (Text built before is told apart by its mesh key, meshstore.js
+      // assetKeySuffix, and the engine forgets its own stand-ins, kernel.js setAsset. The fonts of the app's own list: morefonts.js forget.)
+      if (fontAssetKey(id)) this.markAssetChanges(new Set([id]));
     } else {
       for (const [key, result] of this.meshes) if (result.missingAssets?.has(id)) this.meshes.delete(key);
       this.markAssetChanges(new Set([id]));
@@ -318,6 +340,7 @@ export class KernelClient {
   // jumpstart-3d: Code CAD. forget a file nothing in the open design uses any more (an undo that needs it sends it again)
   dropAsset(id) {
     if (!this.assets.delete(id)) return;
+    if (fontAssetKey(id)) this.markAssetChanges(new Set([id])); // jumpstart-3d: text being built in it may come out with or without it: not kept
     for (const { worker } of this.engines()) {
       if (this.sentAssets.get(worker)?.delete(id)) worker.postMessage({ type: "dropasset", id });
     }
@@ -329,7 +352,7 @@ export class KernelClient {
   }
   markAssetChanges(replaced) {
     for (const it of [...this.buildingNames(), ...(this.slow.inflight || [])]) {
-      if ([...nodeAssets(it.node)].some((id) => replaced.has(id))) it.assetChanged = true;
+      if ([...nodeAssets(it.node), ...ownFontIds(it.node)].some((id) => replaced.has(id))) it.assetChanged = true; // jumpstart-3d: fonts
     }
   }
   cacheResult(result, items) {
@@ -407,22 +430,40 @@ export class KernelClient {
     if (msg.type === "module") { this.wasmModule = this.wasmModule || msg.module; return; }
     if (msg.mem) this.mem.set("slow", msg.mem);
     if (msg.type === "error" && /memory|out of bounds|abort|RangeError/i.test(msg.error || "")) { this.slowFailed(msg.error); return; }
-    if (msg.type === "ready") { L.ready = true; this.sendFonts(L.worker); this.pumpSlow(); }
+    if (msg.type === "built" && msg.results.some(noMemory)) { this.slowFailed("out of memory"); return; } // jumpstart-3d: as above: the main engine builds it
+    if (msg.type === "ready") { L.ready = true; this.sendFonts(L.worker); this.pump(); } // jumpstart-3d: pump, not pumpSlow (also below)
     else if (msg.type === "built" || msg.type === "error") {
       clearTimeout(L.watchdog);
       const items = L.inflight || [];
       L.inflight = null;
       if (msg.type === "built" && msg.results.some(engineGone)) { try { L.worker.terminate(); } catch (e) {} L.worker = null; L.ready = false; } // jumpstart-3d: a broken engine builds nothing more (no second try: this took minutes)
       this.settle(this.resultsOf(msg, items), items, "slow"); // jumpstart-3d
+      this.closeExtra(); // jumpstart-3d: Save memory was chosen meanwhile
       this.pump(); // jumpstart-3d: extra fonts (a body put back in the main queue)
-      this.pumpSlow();
       this.onBusy && this.onBusy(true);
     }
   }
-  pumpSlow() {
+  // jumpstart-3d: may the engine for very slow bodies start? It counts under the same limits as every other one. An idle extra engine makes
+  // room for it, a busy one when it is done ("wait"); where there never is room the main engine does the work ("main").
+  roomForSlow() {
+    for (;;) {
+      if (this.single) return "main";
+      if (this.enginesRunning() < Math.max(2, this.enginesWanted()) && this.memUsed() + ENGINE_MB <= engineMemBudget(this.dev.mem, this.dev.ios)) return "yes";
+      const idle = this.helpers.find((h) => !h.inflight);
+      if (!idle) return this.helpers.length ? "wait" : "main";
+      this.closeHelper(idle);
+    }
+  }
+  pumpSlow() { // jumpstart-3d: only from pump(), which then sends what this puts in the main queue
     const L = this.slow;
     if (!L.queue.size) return;
-    if (!L.worker) { this.startSlow(); return; }
+    const room = L.worker && !this.single ? "yes" : this.roomForSlow();
+    if (room === "main") { // after its stand-in and everything else
+      for (const [k, it] of L.queue) { it.verySlow = true; this.queue.set(k, it); }
+      L.queue.clear();
+      return;
+    }
+    if (!L.worker) { if (room === "yes") this.startSlow(); return; }
     if (!L.ready || L.inflight) return;
     const [k, it] = L.queue.entries().next().value;
     L.queue.delete(k);
@@ -441,7 +482,7 @@ export class KernelClient {
       this.perf && this.perf.done([r], "slow"); // jumpstart-3d: perf panel
       this.settleProbes([r]); // jumpstart-3d: Code CAD
       this.onResults && this.onResults([r]);
-      this.pumpSlow();
+      this.pump(); // jumpstart-3d
     }, 7200000);
     this.onBusy && this.onBusy(true);
   }
@@ -450,7 +491,7 @@ export class KernelClient {
   stopSlow() {
     const L = this.slow;
     // one engine (iPad): stop the very slow body it is building; the engine starts again
-    if (this.oneEngine && this.inflight && this.inflight.some((it) => it.verySlow)) {
+    if (this.inflight && this.inflight.some((it) => it.verySlow)) {
       clearTimeout(this.watchdog); clearTimeout(this.noteTimer);
       const items = [...this.inflight, ...[...this.queue.values()].filter((it) => it.verySlow)];
       for (const it of items) this.queue.delete(it.key);
@@ -481,11 +522,15 @@ export class KernelClient {
   // body, and the engine is started fresh then too (the bodies after it must not be built in a broken one)
   engineBroken(results) {
     if (!this.inflight || !results.some(engineGone)) return false;
+    this.recover(results.some(noMemory));
+    return true;
+  }
+  recover(memory = false) {
     clearTimeout(this.watchdog); clearTimeout(this.noteTimer);
-    const items = this.inflight;
+    const items = this.inflight || [];
     this.inflight = null;
-    this.perf && this.perf.drop("main"); // jumpstart-3d: perf panel
-    if (this.helpers.length && results.some(noMemory)) this.learnLimit();
+    this.perf && items.length && this.perf.drop("main"); // jumpstart-3d: perf panel
+    if (this.helpers.length && memory) this.learnLimit();
     const lost = items.filter((it) => this.healed.has(it.key)), again = items.filter((it) => !this.healed.has(it.key));
     for (const it of again) this.healed.add(it.key);
     this.requeue(again);
@@ -495,7 +540,25 @@ export class KernelClient {
       this.settle(lost.map((it) => ({ id: it.id, key: it.key, ok: false, error: ENGINE_GONE })), lost);
     }
     this.pump();
-    return true;
+  }
+  // jumpstart-3d: the main engine stopped by itself. Once it had been running that is recovered from like a broken build, also when only an export
+  // was waiting (it is told). Three times without an answer in between, or while starting: it does not work here, and everybody waiting is told.
+  crashed(why) {
+    if (this.ready && ++this.crashes <= 3) { this.recover(); return; }
+    this.ready = false;
+    clearTimeout(this.watchdog); clearTimeout(this.noteTimer);
+    const items = this.inflight || [];
+    this.inflight = null;
+    this.requeue(items);
+    this.cannotStart(why);
+  }
+  cannotStart(why) {
+    this.failed = why || "The geometry engine failed to start";
+    const e = new Error(this.failed);
+    for (const w of [...this.stepWaiters.values()]) w.reject(e);
+    this.stepWaiters.clear();
+    for (const w of this.readyWaiters.splice(0)) w.fail(e);
+    this.onFail && this.onFail(this.failed);
   }
   // jumpstart-3d: the main engine again from nothing
   restart() {
@@ -510,7 +573,7 @@ export class KernelClient {
     this.mem.delete("main"); // jumpstart-3d
     const w = (this.worker = new Worker(this.workerUrl, this.workerType === "classic" ? {} : { type: "module" })); // jumpstart-3d: w
     this.worker.onmessage = (ev) => w === this.worker && this.handle(ev.data); // jumpstart-3d: ignore a late reply from a terminated worker
-    this.worker.onerror = (e) => { const why = e.message || "The geometry engine failed to start"; if (!this.ready) this.failed = why; this.onFail && this.onFail(why); }; // jumpstart-3d: failed (only while starting)
+    this.worker.onerror = (e) => w === this.worker && this.crashed(e.message); // jumpstart-3d
     this.initWorker(this.worker);
   }
   handle(msg) {
@@ -525,11 +588,12 @@ export class KernelClient {
         }
       } else this.onProgress?.(msg);
     }
-    else if (msg.type === "ready") { this.ready = true; this.failed = null; this.sendFonts(this.worker); this.onReady && this.onReady(); this.pump(); } // jumpstart-3d: failed
+    else if (msg.type === "ready") { this.ready = true; this.failed = null; this.sendFonts(this.worker); for (const q of this.readyWaiters.splice(0)) q.go(); this.onReady && this.onReady(); this.pump(); } // jumpstart-3d: failed; questions after the fonts
     else if (msg.type === "built") {
       // jumpstart-3d: late results cannot complete a newer batch.
       if (msg.req !== undefined && (msg.req !== this.inflightReq || !this.inflight)) return;
       if (this.engineBroken(msg.results)) return; // jumpstart-3d: after the check above: a late answer must not stop a newer batch
+      this.crashes = 0; // jumpstart-3d
       clearTimeout(this.watchdog);
       clearTimeout(this.noteTimer); // jumpstart-3d: clear the long-build note when results arrive
       const items = this.inflight || [];
@@ -539,13 +603,18 @@ export class KernelClient {
     } else if (msg.type === "step" || msg.type === "exportMesh" || msg.type === "contacts" || msg.type === "puzzleInfo" || msg.type === "storageInfo") {
       const w = this.stepWaiters.get(msg.req);
       this.stepWaiters.delete(msg.req);
+      this.crashes = 0; // jumpstart-3d
       w && w.resolve(msg.type === "step" ? { data: msg.data, failed: msg.failed || [] } : msg.results); // jumpstart-3d: failed: bodies that are not in the file
     } else if (msg.type === "error") {
       const w = this.stepWaiters.get(msg.req);
-      if (w) { this.stepWaiters.delete(msg.req); w.reject(new Error(msg.error)); return; }
+      if (w) {
+        this.stepWaiters.delete(msg.req); w.reject(new Error(msg.error));
+        if (engineGone({ ok: false, error: msg.error })) this.recover(noMemory({ ok: false, error: msg.error })); // jumpstart-3d: the export broke the engine: nothing more is built in it
+        return;
+      }
       // jumpstart-3d: scoped errors must also belong to the current batch.
       if (msg.req !== undefined && this.ready && (msg.req !== this.inflightReq || !this.inflight)) return;
-      if (!this.ready) { this.failed = msg.error || "The geometry engine failed to start"; this.onFail && this.onFail(msg.error); return; } // jumpstart-3d: failed
+      if (!this.ready) { this.cannotStart(msg.error); return; } // jumpstart-3d: failed
       if (this.engineBroken([msg])) return;
       clearTimeout(this.watchdog);
       clearTimeout(this.noteTimer); // jumpstart-3d: clear the long-build note when results arrive
@@ -634,9 +703,10 @@ export class KernelClient {
     }, () => { this.looking.delete(it.key); this.queue.set(it.key, it); this.pump(); this.perf && this.perf.finish(); }); // jumpstart-3d: perf panel
   }
   // the built meshes of bodies that took at least minMs to build (to go in a project file)
+  // jumpstart-3d: not text in Rounded sans because its font was missing: the file would show it so where the font is there (fontless)
   slowMeshes(keys, minMs = 10000) {
     const out = [];
-    for (const k of keys) { const r = this.meshes.get(k); if (r && r.ok && !r.mesh.indexed && (this.buildMs.get(k) || 0) >= minMs) out.push({ key: k, mesh: r.mesh, ms: this.buildMs.get(k) }); }
+    for (const k of keys) { const r = this.meshes.get(k); if (r && r.ok && !r.mesh.indexed && !this.fontless(k) && (this.buildMs.get(k) || 0) >= minMs) out.push({ key: k, mesh: r.mesh, ms: this.buildMs.get(k) }); }
     return out;
   }
   // meshes that came in a project file: used instead of building those bodies again
@@ -677,14 +747,7 @@ export class KernelClient {
         if (this.held(it)) continue; // jumpstart-3d: extra fonts (the second engine never builds text before the fonts are in)
         const pre = standInNode(it.node), pk = "pre:" + k;
         const wantPre = pre && !this.meshes.has(pk) && !this.queue.has(pk);
-        if (this.oneEngine) {
-          // one engine: the stand-in first, then the body itself, last in the queue
-          this.queue.delete(k);
-          if (wantPre) this.queue.set(pk, { id: it.id, key: pk, node: pre });
-          it.verySlow = true;
-          this.queue.set(k, it);
-          continue;
-        }
+        // (one engine: pumpSlow puts it back, last in the queue)
         this.queue.delete(k); this.slow.queue.set(k, it);
         if (wantPre) this.queue.set(pk, { id: it.id, key: pk, node: pre });
       }
@@ -767,14 +830,13 @@ export class KernelClient {
   }
   // jumpstart-3d: h: the extra engine it was in (none: the main engine). That one is closed, the main engine is started again.
   stalled(batch, h = null) {
-    const limitMs = h ? h.limitMs : this.buildLimitMs, stage = h ? h.stage : this.lastBuildStage;
-    // jumpstart-3d: perf panel (abort is the main engine's; an extra engine's lone body gets its error row below)
-    if (this.perf) { if (!h) this.perf.abort(batch); else if (batch.length > 1) this.perf.drop(h.name); }
+    const limitMs = this.buildLimitMs, stage = this.lastBuildStage;
+    if (this.perf) { if (h) this.perf.drop(h.name); else this.perf.abort(batch); } // jumpstart-3d: perf panel
     // OpenCascade occasionally loops forever on extreme fillets; restart the worker.
     if (h) { h.inflight = null; this.closeHelper(h); } else { clearTimeout(this.noteTimer); this.inflight = null; }
-    // jumpstart-3d: a slow device or busy runner can push a healthy batch of several bodies past the limit. Retry each body alone with its own full limit; only a body that stalls alone is marked bad.
-    if (batch.length > 1) {
-      this.requeue(batch); // replaced bodies are dropped, not marked bad
+    // jumpstart-3d: a slow device or busy runner can push a healthy batch of several bodies past the limit. Retry each body alone with its own full limit; only a body that stalls alone is marked bad, and only in the main engine (retryInMain).
+    if (batch.length > 1 || h) {
+      if (batch.length > 1) this.requeue(batch); else this.retryInMain(batch); // replaced bodies are dropped, not marked bad
       if (!h) this.restart();
       this.pump();
       return;
@@ -788,8 +850,7 @@ export class KernelClient {
       if (!this.isProbeKey(r.key)) this.bad.set(r.key, r);
       this.meshes.set(r.key, r);
     });
-    if (!h) this.restart(); // jumpstart-3d: before anything is told, so nothing is sent to the stopped engine
-    if (h && this.perf) this.perf.done(res, h.name); // jumpstart-3d: perf panel
+    this.restart(); // jumpstart-3d: before anything is told, so nothing is sent to the stopped engine
     this.settleProbes(res); // jumpstart-3d: Code CAD
     this.onResults && this.onResults(res);
     this.pump();
@@ -797,7 +858,8 @@ export class KernelClient {
   // STL / 3MF: fine meshes of the exact shapes (level: standard, fine, extra)
   exportMesh(bodies, level) { return this.ask({ type: "exportMesh", level, bodies, quality: this.quality || 1 }, bodies.map((b) => b.node)); } // jumpstart-3d: ask
   // jumpstart-3d: one question for the main engine about these nodes. The extra fonts their text uses come in first, as for a build
-  // (else the text would be measured or exported in Rounded sans), then the files they use, then the question. ms: an optional limit,
+  // (else the text would be measured or exported in Rounded sans), then the files they use, then the question. An engine that is
+  // still starting (or starting again) has no fonts yet: the question waits for it. ms: an optional limit,
   // the wait for a font included; the answer of a timed-out question is ignored.
   ask(msg, nodes, ms = 0) {
     return new Promise((resolve, reject) => {
@@ -808,6 +870,10 @@ export class KernelClient {
         if (over) return;
         const wait = this.waitFor && nodes.map((node) => this.waitFor({ node })).find(Boolean);
         if (wait) { Promise.resolve(wait).catch(() => {}).then(send).catch(end(reject)); return; }
+        if (!this.ready) {
+          if (this.failed) end(reject)(new Error(this.failed)); else this.readyWaiters.push({ go: send, fail: end(reject) });
+          return;
+        }
         req = ++this.req;
         this.stepWaiters.set(req, { resolve: end(resolve), reject: end(reject) });
         this.sendNodeAssets(nodes); // only the assets used here
