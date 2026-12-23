@@ -15,8 +15,8 @@ const FONT_FIELDS = new Set(["font", "artFont", "textFont"]);
 export function fontsUsed(value, fonts = new Set()) {
   if (!value || typeof value !== "object") return fonts;
   for (const [key, v] of Object.entries(value)) {
-    if (v && typeof v === "object") fontsUsed(v, fonts);
-    else if (v != null && FONT_FIELDS.has(key)) fonts.add(v);
+    if (v != null && FONT_FIELDS.has(key)) fonts.add(v); // whatever it is: share links refuse a font that is no name
+    else if (v && typeof v === "object") fontsUsed(v, fonts);
   }
   return fonts;
 }

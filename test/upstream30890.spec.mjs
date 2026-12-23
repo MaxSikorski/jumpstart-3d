@@ -44,7 +44,7 @@ async function accept(page) {
 const volumeOf = (page, id) => page.evaluate((id) => window.__app.scene.views.get(id).data.volume, id);
 const worldBox = (page, id) => page.evaluate((id) => { const b = window.__app.scene.bodyTightBox(id), p = [b.min.toArray(), b.max.toArray()]; return { size: p[1].map((v, k) => v - p[0][k]), mid: p[1].map((v, k) => (v + p[0][k]) / 2) }; }, id);
 // where a world point is on the screen
-const onScreen = (page, p) => page.evaluate(([x, y, z]) => { const a = window.__app, q = a.vp.project(new a.THREE.Vector3(x, y, z)), r = a.vp.canvas.getBoundingClientRect(); return [r.left + q[0], r.top + q[1]]; }, p);
+const onScreen = (page, p) => page.evaluate(([x, y, z]) => { const a = window.__app, q = a.vp.project(a.vp.camera.position.clone().set(x, y, z)), r = a.vp.canvas.getBoundingClientRect(); return [r.left + q[0], r.top + q[1]]; }, p);
 // the view has stopped turning or zooming (entering a sketch and Fit animate it)
 const stillView = (page) => page.waitForFunction(() => {
   const v = window.__app.vp.view, now = [v.az, v.el, v.dist].map((n) => n.toFixed(5)).join(), t = window.__still || (window.__still = { at: "", n: 0 });
@@ -76,7 +76,9 @@ test.beforeEach(async ({ page }, info) => {
   errors = watchErrors(page);
   await boot(page, info);
 });
-test.afterEach(async ({}, info) => { if (info.status === "passed") expect(errors).toEqual([]); });
+test.afterEach(async ({}, info) => { if (info.status === "passed") expect(errors.filter((e) => !BLOCKED_SW.test(e))).toEqual([]); });
+// playwright.config.mjs blocks service workers with a script of Playwright's own in every frame; in the Forge's sandboxed page that script throws this
+const BLOCKED_SW = /Service worker is disabled because the context is sandboxed/;
 
 test("the new makers, the shape outlines and the new fonts are not fetched at startup", async ({ page }, info) => {
   test.skip(buildOf(info) !== "site", "the single file has everything inside");
@@ -360,7 +362,7 @@ test("finger sketch: press, drag and lift draws a rectangle and puts the tool aw
   await recordToasts(page);
   await page.evaluate(() => window.__app.enterSketch("s1"));
   await stillView(page);
-  const spot = (x, y) => page.evaluate(([x, y]) => { const a = window.__app, q = a.vp.project(new a.THREE.Vector3(x, y, 0).applyMatrix4(a.sketcher.mat)), r = a.vp.canvas.getBoundingClientRect(); return [r.left + q[0], r.top + q[1]]; }, [x, y]);
+  const spot = (x, y) => page.evaluate(([x, y]) => { const a = window.__app, q = a.vp.project(a.vp.camera.position.clone().set(x, y, 0).applyMatrix4(a.sketcher.mat)), r = a.vp.canvas.getBoundingClientRect(); return [r.left + q[0], r.top + q[1]]; }, [x, y]);
   const finger = (type, [x, y]) => page.evaluate(([type, x, y]) => window.__app.vp.canvas.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === "pointerup" ? 0 : 1 })), [type, x, y]);
   const drag = async (a, b) => { await finger("pointerdown", a); for (let i = 1; i <= 8; i++) await finger("pointermove", a.map((v, k) => v + (b[k] - v) * i / 8)); await finger("pointerup", b); };
   const state = () => page.evaluate(() => { const s = window.__store.doc.sketches[0], w = window.__app.vp.view, span = (c) => Math.max(...s.pts.map((q) => q[c])) - Math.min(...s.pts.map((q) => q[c])); return { tool: window.__app.sketcher.tool, lines: s.ents.length, w: span("x"), h: span("y"), view: [w.az, w.el].map((v) => v.toFixed(3)).join() }; });

@@ -109,6 +109,7 @@ export function initGameboard(app, { vp, scene, panel, openCmd, closeCmd, commit
           ti.oninput = () => { o.title = ti.value; clearTimeout(st.typing); st.typing = setTimeout(() => upd(false), 450); };
           body.append(row("Title", ti, "gb-title"));
           const fs = fontSelect("gb-font", o.font || "sans"); fs.onchange = () => { o.font = fs.value; upd(false); };
+          body.append(row("Font", fs, "gb-font")); // jumpstart-3d: the JumpStart original 3.0.8.90 made this picker but never showed it
           body.append(row("Words", seg([["raise", "Raised (own colour)"], ["engrave", "Engraved"]], o.textMode, (v) => { o.textMode = v; upd(false); }, "gb-textMode")));
           body.append(sub("Fold for storage"));
           body.append(row("Panels", seg([["none", "One piece"], ["two", "Folds in half"], ["four", "Folds in four"]], o.fold, (v) => { o.fold = v; if (v !== "none" && o.thick < 8) o.thick = 8; upd(true); }, "gb-fold")));

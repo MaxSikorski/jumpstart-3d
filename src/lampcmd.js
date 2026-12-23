@@ -108,12 +108,13 @@ export function initLamp(app, { vp, scene, panel, openCmd, closeCmd, commit, sch
           body.append(row("Switch", seg([["none", "None"], ["rocker", "Rocker"], ["round", "Round"]], o.switchKind, (v) => { o.switchKind = v; upd(true); }, "lm-switch")));
           if (o.switchKind !== "none") body.append(r3(o.switchKind === "round" ? num("Switch hole", "switchD", { min: 5, step: 0.5 }) : el("span", { class: "hint" }, "19.2 × 13 mm"), num("Switch at", "switchAngle", { angle: true, min: -360, max: 360, len: false }), el("span")));
           if (o.baseShape !== "dome") {
+            const more = el("div", { hidden: !o.baseText }); // jumpstart-3d: the text's settings appear as soon as there are words
             const ti = el("input", { type: "text", class: "num", id: "lm-text", value: o.baseText || "", maxlength: 40, placeholder: "Words on the base (optional)", style: { width: "100%" } });
-            ti.oninput = () => { o.baseText = ti.value; clearTimeout(st.typing); st.typing = setTimeout(() => upd(false), 450); };
+            ti.oninput = () => { o.baseText = ti.value; more.hidden = !ti.value; clearTimeout(st.typing); st.typing = setTimeout(() => upd(false), 450); };
             body.append(row("Words", ti, "lm-text"));
-            if (o.baseText) {
+            {
               const fs = fontSelect("lm-font", o.textFont || "sans"); fs.onchange = () => { o.textFont = fs.value; upd(false); };
-              body.append(row("Font", fs, "lm-font"), r3(num("Text size", "textSize", { min: 3 }), el("label", {}, "Made", seg([["engrave", "Engraved"], ["raise", "Raised"]], o.textMode, (v) => { o.textMode = v; upd(true); }, "lm-textMode")), num("Depth", "textDepth", { min: 0.3, step: 0.1 })));
+              body.append(more); more.append(row("Font", fs, "lm-font"), r3(num("Text size", "textSize", { min: 3 }), el("label", {}, "Made", seg([["engrave", "Engraved"], ["raise", "Raised"]], o.textMode, (v) => { o.textMode = v; upd(true); }, "lm-textMode")), num("Depth", "textDepth", { min: 0.3, step: 0.1 })));
             }
           }
         } else if (o.mount === "clamp") {

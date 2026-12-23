@@ -580,7 +580,7 @@ function boardBody(o, L, tiles, add, warn) {
     else if (o.title) warn.push("There isn't room for the title in the middle of this board.");
   }
   const raise = o.textMode !== "engrave";
-  const textKids = words.map((w) => kid(text(w.s, w.size, raise ? 0.8 : 0.8 + 1), mul(T(w.x, w.y, raise ? w.z - 0.01 : w.z - 0.8), Rz(w.rot))));
+  const textKids = words.map((w) => kid(text(w.s, w.size, raise ? 0.8 : 0.8 + 1, o.font), mul(T(w.x, w.y, raise ? w.z - 0.01 : w.z - 0.8), Rz(w.rot))));
   // ---- each panel: a base part, a part per tile colour, and the words
   const colorsUsed = [...new Set(tiles.map((t) => t.color))];
   panels.forEach((p, pi) => {

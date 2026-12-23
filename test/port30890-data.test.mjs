@@ -284,6 +284,7 @@ test("your own fonts and the Chat Builder's messages never travel in a link", as
   assert.deepEqual([link.ok, link.reason], [false, "unsupported"]);
   assert.match(link.message, /a font of your own.*Use a project file/);
   refused(shape(text("user-abc123")), "unsupported", /font of your own/); // without its data too: the letters would change
+  refused(shape(text({ bad: 1 })), "damaged", /font name/); // a font that is no name at all
   refused(shape(boxNode(), { lamp: { textFont: "user-abc123" } }), "unsupported");
   for (const font of ["constructor()", "x".repeat(33), "", 5]) refused(shape(text(font)), "damaged");
   const chat = { ...shape(text("bangers")), chatBuilder: { v: 1, msgs: [{ r: "u", t: "secret" }] } };
