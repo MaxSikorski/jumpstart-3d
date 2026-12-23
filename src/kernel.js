@@ -8676,6 +8676,7 @@ export function exportMeshes(bodies, level = "fine", quality = meshQuality()) {
       const fused = printableSolid(shape);
       if (fused) { shape.delete(); shape = fused; }
       const mesh = meshForExport(shape, level);
+      if (hasSplitFace(b.node)) mesh.splitFaces = true; // jumpstart-3d: as in buildBodies: the file gets the texture the view shows
       shape.delete();
       out.push({ id: b.id, ok: true, mesh });
     } catch (e) {

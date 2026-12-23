@@ -764,7 +764,7 @@ export function initAdvanced(app) {
   function pieceCount(mesh) { return Math.max(1, mesh ? (mesh.pieces ? realPieces(mesh).length : mesh.solidCount || 1) : 1); }
   // jumpstart-3d: how a body looks, in a few letters: everything but its shape, place and folder, and its print paint. A piece step notes it
   // (look), so a piece that was recoloured, renamed or painted after Separate is known as changed (see siblingPieces)
-  function pieceLook(doc, { id, seq, node, m, folder, locked, ...look }) {
+  function pieceLook(doc, { id, seq, node, m, folder, locked, _key, ...look }) { // (_key: scene.js's own note)
     const paint = doc.printPaint || {}, text = JSON.stringify([Object.entries(look).filter(([, v]) => v).sort(([a], [b]) => (a < b ? -1 : 1)), paint.of?.[id] || 0, paint.faces?.[id] || 0]);
     let h = 0; for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) >>> 0;
     return h.toString(36) + text.length.toString(36);

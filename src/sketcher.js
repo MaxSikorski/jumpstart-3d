@@ -168,12 +168,15 @@ export class Sketcher {
       let center = new THREE.Vector3(...sk.plane.o);
       // keep the zoom the user had (zooming in on a face made the camera jump); only back off
       // when the sketch wouldn't fit on screen
-      let dist = this.vp.view.dist;
+      // jumpstart-3d: that is for a sketch on a body's face. One on a plane comes closer or fits, as before the JumpStart original 3.0.8.81: at
+      // the unchanged distance the grid snapped to 5 mm
+      const onFace = !!sk.onBody;
+      let dist = onFace ? this.vp.view.dist : Math.max(120, this.vp.view.dist * 0.8);
       if (sk.pts.length) {
         const b = new THREE.Box3();
         for (const p of sk.pts) b.expandByPoint(new THREE.Vector3(p.x, p.y, 0).applyMatrix4(this.mat));
         const fp = this.vp.fitParams(b);
-        center = fp.target; dist = Math.max(60, fp.dist, this.vp.view.dist);
+        center = fp.target; dist = Math.max(60, fp.dist, onFace ? this.vp.view.dist : 0);
       } else {
         // keep looking at the area the user was viewing, projected onto the plane
         const t = this.vp.view.target.clone();
