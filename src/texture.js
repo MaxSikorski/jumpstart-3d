@@ -606,6 +606,28 @@ function computeFrames(B, po, P, layers) {
       pt.bins[Math.min(35, Math.floor(((Math.atan2(y, x) + Math.PI) / TAU) * 36))] = 1;
     }
     for (const p of cylList) { const pt = P[p]; pt.R = Math.max(1e-3, pt.rS / pt.area); pt.full = pt.bins.every((b) => b); }
+    // part of a cylinder: measure angles from the middle of the face, so a picture shown once
+    // lands on the face (not at a fixed side of the cylinder, maybe off the face)
+    const mid = new Map();
+    for (let t = 0; t < B.nT; t++) {
+      const p = po[t]; if (p < 0) continue; const pt = P[p]; if (pt.kind !== "cyl" || pt.full || !isNew(layers[pt.layer])) continue; // jumpstart-3d: isNew
+      const dx = B.triC[t * 3] - pt.c[0], dy = B.triC[t * 3 + 1] - pt.c[1], dz = B.triC[t * 3 + 2] - pt.c[2];
+      const h = dx * pt.a[0] + dy * pt.a[1] + dz * pt.a[2], r = [dx - pt.a[0] * h, dy - pt.a[1] * h, dz - pt.a[2] * h], l = Math.hypot(...r) || 1, A = B.triA[t];
+      let m = mid.get(p); if (!m) mid.set(p, (m = [0, 0, 0])); for (let k = 0; k < 3; k++) m[k] += (A * r[k]) / l;
+    }
+    for (const [p, m] of mid) { const l = Math.hypot(...m); if (l > 1e-9) { const pt = P[p]; pt.r0 = m.map((x) => x / l); pt.r1 = cross3(pt.a, pt.r0); } }
+  }
+  // how far each face reaches in the picture's directions (for Picture fit: fit / fill the face)
+  if (layers.some((L) => L.once && L.fit && L.fit !== "size")) {
+    for (const pt of P) pt.ext = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let t = 0; t < B.nT; t++) {
+      const p = po[t]; if (p < 0) continue; const pt = P[p];
+      for (let k = 0; k < 3; k++) {
+        const v = B.idx[t * 3 + k], x = B.pos[v * 3], y = B.pos[v * 3 + 1], z = B.pos[v * 3 + 2];
+        const uv = frameUV(pt, x, y, z); if (!uv) continue;
+        const e = pt.ext; if (uv[0] < e[0]) e[0] = uv[0]; if (uv[0] > e[1]) e[1] = uv[0]; if (uv[1] < e[2]) e[2] = uv[1]; if (uv[1] > e[3]) e[3] = uv[1];
+      }
+    }
   }
   layers.forEach((L, li) => {
     let A = 0; const c = [0, 0, 0];
@@ -757,8 +779,33 @@ function sampleTile(R, x, y, W, H) {
   }
   return hmSample(R.hm, xr / W, yr / H);
 }
+// a point in a face's picture coordinates (planar and cylindrical faces)
+function frameUV(pt, px, py, pz) {
+  const dx = px - pt.c[0], dy = py - pt.c[1], dz = pz - pt.c[2];
+  if (pt.kind === "planar") return [dx * pt.u[0] + dy * pt.u[1] + dz * pt.u[2], dx * pt.v[0] + dy * pt.v[1] + dz * pt.v[2]];
+  if (pt.kind === "cyl") { const x = dx * pt.r0[0] + dy * pt.r0[1] + dz * pt.r0[2], y = dx * pt.r1[0] + dy * pt.r1[1] + dz * pt.r1[2]; return [Math.atan2(y, x) * pt.R, dx * pt.a[0] + dy * pt.a[1] + dz * pt.a[2]]; }
+  return null;
+}
+// Picture fit: one picture sized to the face. "fill" stretches it over the whole face, "fit"
+// makes it as big as fits, keeping its shape (the rest of the face stays flat)
+function fitSample(R, pt, uv) {
+  const e = pt.ext, L = R.L;
+  if (!e || !(e[1] > e[0]) || !(e[3] > e[2])) return null;
+  const cu = (e[0] + e[1]) / 2, cv = (e[2] + e[3]) / 2;
+  let x = uv[0] - cu, y = uv[1] - cv;
+  const q = ((((L.rot || 0) % 360) + 360) % 360) % 180;
+  const turned = q > 45 && q < 135; // a quarter turn swaps the picture's width and height
+  let W = e[1] - e[0], H = e[3] - e[2];
+  if (turned) [W, H] = [H, W];
+  const xr = x * R.cr + y * R.sr, yr = -x * R.sr + y * R.cr;
+  if (L.fit === "fit" && R.hm.aspect) { const ar = R.hm.h / R.hm.w; if (H / W > ar) H = W * ar; else W = H / ar; }
+  const u = xr / W + 0.5, v = yr / H + 0.5;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return R.base;
+  return hmSample(R.hm, Math.min(u, 0.9999), Math.min(v, 0.9999));
+}
 function heightAt(R, pt, px, py, pz, nx, ny, nz) {
   const L = R.L, S = L.size || 4;
+  if (L.once && L.fit && L.fit !== "size" && pt.ext) { const uv = frameUV(pt, px, py, pz); if (uv) { const h = fitSample(R, pt, uv); if (h != null) return h; } }
   if (pt.kind === "planar") {
     const dx = px - pt.c[0], dy = py - pt.c[1], dz = pz - pt.c[2];
     return sampleTile(R, dx * pt.u[0] + dy * pt.u[1] + dz * pt.u[2], dx * pt.v[0] + dy * pt.v[1] + dz * pt.v[2], S, S);
@@ -781,6 +828,38 @@ function heightAt(R, pt, px, py, pz, nx, ny, nz) {
   return h;
 }
 
+// faces that meet smoothly and are the same kind of surface, as groups (group id per face)
+function smoothGroups(B, faceOfBase, nF, info) {
+  const par = new Int32Array(nF); for (let f = 0; f < nF; f++) par[f] = f;
+  const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  const acc = new Map(); // vertex*nF+face -> normal sum
+  for (let t = 0; t < B.nT; t++) {
+    const f = faceOfBase[t], A = B.triA[t];
+    for (let k = 0; k < 3; k++) {
+      const key = B.idx[t * 3 + k] * nF + f;
+      let a = acc.get(key); if (!a) { a = [0, 0, 0]; acc.set(key, a); }
+      a[0] += B.triN[t * 3] * A; a[1] += B.triN[t * 3 + 1] * A; a[2] += B.triN[t * 3 + 2] * A;
+    }
+  }
+  const at = new Map(); // vertex -> [[face, n]...] (only vertices where faces meet)
+  for (const [key, n] of acc) { const v = Math.floor(key / nF), f = key - v * nF; let l = at.get(v); if (!l) at.set(v, (l = [])); l.push([f, n]); }
+  const kind = (f) => (info[f] && info[f].t) || "";
+  for (const l of at.values()) {
+    if (l.length < 2) continue;
+    for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+      const [f, a] = l[i], [g, b] = l[j];
+      if (find(f) === find(g) || kind(f) !== kind(g) || !kind(f)) continue;
+      const la = Math.hypot(...a), lb = Math.hypot(...b); if (!la || !lb) continue;
+      const d = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb);
+      // flat faces only when they lie in one plane; curved ones when they meet without a crease
+      if (d > (kind(f) === "PLANE" ? 0.9995 : 0.8)) par[find(f)] = find(g);
+    }
+  }
+  const out = new Int32Array(nF); for (let f = 0; f < nF; f++) out[f] = find(f);
+  return out;
+}
+// jumpstart-3d: a texture applied from build 45 on (the dialog writes g: 90 on it)
+const isNew = (L) => !!L && L.g === 90;
 // Returns a new mesh (same layout as a kernel mesh) with the texture layers applied.
 export function applyTextures(data, layers0, budget = 1.2e6) {
   const layers = layers0.map((L) => ({ ...L })); // frames get cached on these copies
@@ -789,15 +868,29 @@ export function applyTextures(data, layers0, budget = 1.2e6) {
   const faceOfTri = new Int32Array(T0.length / 3);
   data.faceGroups.forEach(([s, c], f) => { for (let t = s / 3; t < (s + c) / 3; t++) faceOfTri[t] = f; });
   const layerOfFace = new Int16Array(nF).fill(-1);
-  layers.forEach((L, li) => { for (const f of matchTextureFaces(data, L.faces)) layerOfFace[f] = li; });
-  // one patch (projection frame) per textured face
-  const patchOfFace = new Int32Array(nF).fill(-1), P = [];
-  for (let f = 0; f < nF; f++) if (layerOfFace[f] >= 0) { patchOfFace[f] = P.length; P.push({ layer: layerOfFace[f], face: f }); }
-  if (!P.length) return { ...data, texInfo: { faces: 0 } };
+  const picked = layers.map((L) => matchTextureFaces(data, L.faces));
+  if (!picked.some((f) => f.length)) return { ...data, texInfo: { faces: 0 } };
   const W = weldTris(data.vertices, T0);
   const B = makeBase(W.pos, W.idx);
   const faceOfBase = new Int32Array(B.nT);
   for (let t = 0; t < B.nT; t++) faceOfBase[t] = faceOfTri[W.src[t]];
+  // one surface split into several faces by modelling (a cylinder extruded on top of a cylinder,
+  // the two halves of an extruded circle) is textured as one: a picked face brings its smooth
+  // neighbours of the same kind, and they share one projection, so a picture covers the
+  // whole surface and textures line up across the seams
+  // jumpstart-3d: only for a texture applied from build 45 on (isNew); an older design keeps its look. A face picked itself always keeps its own texture, and
+  // a body with a Split face step (data.splitFaces, from the engine) doesn't spread at all: its faces were divided to be told apart
+  picked.forEach((list, li) => { for (const f of list) layerOfFace[f] = li; });
+  const group = layers.some(isNew) && !data.splitFaces ? smoothGroups(B, faceOfBase, nF, data.faceInfo || []) : Int32Array.from({ length: nF }, (_, f) => f);
+  const own = Int16Array.from(layerOfFace);
+  layers.forEach((L, li) => { if (!isNew(L)) return; const gs = new Set(picked[li].filter((f) => own[f] === li).map((f) => group[f])); for (let f = 0; f < nF; f++) if (own[f] < 0 && gs.has(group[f])) layerOfFace[f] = li; });
+  // one patch (projection frame) per textured surface
+  const patchOfFace = new Int32Array(nF).fill(-1), P = [], patchOfGroup = new Map();
+  for (let f = 0; f < nF; f++) if (layerOfFace[f] >= 0) {
+    const li = layerOfFace[f], k = (isNew(layers[li]) ? group[f] : f) * layers.length + li; // jumpstart-3d: an older layer keeps one patch per face
+    if (!patchOfGroup.has(k)) { patchOfGroup.set(k, P.length); P.push({ layer: li, face: f }); }
+    patchOfFace[f] = patchOfGroup.get(k);
+  }
   const po = new Int32Array(B.nT);
   for (let t = 0; t < B.nT; t++) po[t] = patchOfFace[faceOfBase[t]];
   computeFrames(B, po, P, layers);
@@ -884,5 +977,5 @@ export function applyTextures(data, layers0, budget = 1.2e6) {
     const l = Math.hypot(normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]) || 1;
     for (let k = 0; k < 3; k++) { normals[v * 3 + k] /= l; const x = vertices[v * 3 + k]; if (x < min[k]) min[k] = x; if (x > max[k]) max[k] = x; }
   }
-  return { ...data, vertices, normals, triangles: tris, faceGroups, bbox: { min, max }, kbbox: data.kbbox || data.bbox, texInfo: { faces: P.length, triangles: nT, limited: res.limited, edge: target } };
+  return { ...data, vertices, normals, triangles: tris, faceGroups, bbox: { min, max }, kbbox: data.kbbox || data.bbox, texInfo: { faces: P.length, surfaceFaces: Array.from(layerOfFace).filter((x) => x >= 0).length, triangles: nT, limited: res.limited, edge: target } };
 }

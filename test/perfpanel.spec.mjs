@@ -26,6 +26,7 @@ test.beforeAll(async ({ browser }, info) => {
     };
   });
   await boot(page, info);
+  await page.evaluate(() => window.__app.kernel.setSpeed("save")); // one engine: the tests count its workers and batches (3.0.8.90 can run several)
   await page.evaluate(() => { window.__app.kernel.disk = false; }); // keep saved-shape lookups from splitting batches
 });
 test.afterAll(async () => { await page.close(); });
@@ -131,7 +132,12 @@ test("Rebuild all builds every body again: it skips the browser's saved meshes a
   expect(r).toEqual({ rows: ["Ball", "Block", "Post", "Rounded", "Tall box"], lookups: 0, seeded: 0, disk: true });
 });
 
+// "Save memory" means one engine, so the tests of the second engine ask for more; the next test goes back
+const twoEngines = () => page.evaluate(() => { const k = window.__app.kernel; Object.assign(k.dev, { cores: 4, mem: 8 }); k.setSpeed("auto"); });
+test.afterEach(() => page.evaluate(() => window.__app.kernel.setSpeed("save")).catch(() => {}));
+
 test("a body built in the second engine is recorded too, and the record waits for it", async () => {
+  await twoEngines();
   await populatePanel();
   await page.evaluate(() => {
     const k = window.__app.kernel;
@@ -153,6 +159,7 @@ test("a body built in the second engine is recorded too, and the record waits fo
 });
 
 test("edits while the second engine is busy are each their own record; the slow body lands on its own when it ends", async () => {
+  await twoEngines();
   await page.evaluate(() => JS3D.newDesign("beginner"));
   await page.evaluate(() => {
     window.__slow = { delay: { match: "41.7", ms: 8000 } }; // the second engine takes 8 s over this body
@@ -191,6 +198,7 @@ test("Close removes the panel and its style", async () => {
 test("?perf opens it on load and a design edit lands as the new last rebuild", async ({}, info) => {
   await page.goto(info.project.use.baseURL + "?perf");
   await page.waitForFunction(() => window.__app && window.__app.kernel && window.__app.kernel.ready, null, { timeout: 90_000 });
+  await page.evaluate(() => window.__app.kernel.setSpeed("save")); // a new page: one engine again
   await expect(page.locator("#perfpanel")).toBeVisible();
   await page.waitForFunction(() => window.__app.projects.started === true, null, { timeout: 20_000 });
   await loadDoc(page, doc());

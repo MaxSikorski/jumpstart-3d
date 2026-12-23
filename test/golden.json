@@ -27,7 +27,7 @@
     "stl": "72339ae24d6c0bb271ecc25b7cecb46aa4e210f4f1650258d2eed3e70cc47c0d",
     "obj": "c9a54ada9cf30ea2be49a1ad90e75b9092e09a1c2b2a6c5bc72eca1013e0bf2d",
     "3mf": "4676126ec62f6accfc1947bb9ca0c607872871c14a0f14e9676fab2a93f66a24",
-    "step": "a471383bbc79c22b21fdb3fd514be9d42fcf4d3d9b455dae97052f9d6c6d4226"
+    "step": "12e4e1fe72bb5054b23961ddf8dbf17dbb2a3f6ec0bbdc5ee9fcdd9b49dd2fd8"
   },
   "advanced-hole.json": {
     "volumes": {
@@ -142,10 +142,10 @@
       "b1 b1": 404.6
     },
     "stlTriangles": 2000,
-    "stl": "6eda7ea95506f27f48e327a8d7a3d2ba93248d0bc13b9840bdc3c76aa4a81872",
-    "obj": "85b6824dced7182dd30b2b585872a3e6e295d14d8792bc6bc00bc6f5588170da",
-    "3mf": "e1df2de0d1da581a519a63a6f40962f53937c9744dd50ecaa036e434b19c7971",
-    "step": "39ca791c346f0cb3229593a258dec1c78c5245385b6797c41f0f918c584ff58a"
+    "stl": "8b48e106e3acfd009a440f064c134d9ff017405a04513fc99b48157cc0a0f668",
+    "obj": "9851e9c74e22b931e409201fc383e0a6c8e65ac941102619358e5ba108d0ce42",
+    "3mf": "39bb6e26ecb35525730f46663cad867bee2f3f39f7094156a701c2c0ae5f39f6",
+    "step": "f73ef132551e559d1711d1cc845bc27f9a8ea1dacb1931d2bf1d12ec709815d3"
   },
   "advanced-thread.json": {
     "volumes": {

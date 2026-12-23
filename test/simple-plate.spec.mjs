@@ -18,7 +18,7 @@ test("rail proxies every ribbon tool and mirrors state", async ({ page }, info) 
   await expect(page.locator("#simple-rail")).toBeVisible();
   const ids = await page.locator("#simple-rail > button").evaluateAll((bs) => bs.map((b) => b.id));
   expect(ids).toEqual(["sr-shapes", "sr-sketch", "sr-import", "sr-move", "sr-hole", "sr-group", "sr-align", "sr-fillet", "sr-measure", "sr-more"]);
-  const missing = await page.evaluate(() => [...document.querySelectorAll('#ribbon .bbar button[id^="bb-"]')].map((b) => b.id).filter((id) => !document.querySelector(`#simple-rail [data-for="${id}"], #simple-shapes [data-for="${id}"], #simple-more [data-for="${id}"]`)));
+  const missing = await page.evaluate(() => [...document.querySelectorAll('#ribbon .bbar button[id^="bb-"]')].map((b) => b.id).filter((id) => id !== "bb-sketchnow" && !document.querySelector(`#simple-rail [data-for="${id}"], #simple-shapes [data-for="${id}"], #simple-more [data-for="${id}"]`)));
   expect(missing).toEqual([]);
   await page.click("#sr-more");
   await expect(page.locator('#simple-more [data-for="bb-dup"]')).toBeDisabled();
@@ -100,9 +100,9 @@ test("switching from Original shows every rail tool at once, without waiting for
 test("Find a tool hands over to Search tools (Ctrl+K) when More has no match; / still focuses Find in More", async ({ page }) => {
   await page.click("#sr-more"); await page.locator("#sr-more").focus(); await page.keyboard.press("/");
   await expect(page.locator("#simple-find")).toBeFocused(); await expect(page.locator("#ts-pal")).toHaveCount(0);
-  await page.fill("#simple-find", "stretch"); await expect(page.locator("#simple-empty")).toBeVisible();
+  await page.fill("#simple-find", "collapsible"); await expect(page.locator("#simple-empty")).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.locator("#simple-more")).toBeHidden(); await expect(page.locator("#ts-input")).toHaveValue("stretch");
+  await expect(page.locator("#simple-more")).toBeHidden(); await expect(page.locator("#ts-input")).toHaveValue("collapsible");
   await expect(page.locator("#ts-list .ts-item .ts-l").first()).toHaveText(/Expandable/);
   await page.keyboard.press("Escape"); await expect(page.locator("#ts-pal")).toHaveCount(0);
   await page.locator("#viewport").click({ position: { x: 5, y: 5 } }); await page.keyboard.press("Control+k");

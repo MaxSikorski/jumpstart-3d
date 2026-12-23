@@ -3,8 +3,9 @@ import * as THREE from "three";
 import { isSafeMediaSrc, warnUnsafeMedia } from "./safeurl.js"; // jumpstart-3d: project pictures cannot fetch URLs
 import { theme, sketchColor, sketchScaled } from "./theme.js";
 import { thickLines } from "./thickline.js";
-import { assetPayload, equalBytes, nodeAssets } from "./meshstore.js"; // jumpstart-3d: detect changed imported bytes
+import { assetPayload, equalBytes, nodeAssets, ownFontIds, tooManyCopies, TOO_MANY } from "./meshstore.js"; // jumpstart-3d: detect changed imported bytes; mark bodies that repeat too much
 import { store, resolveNode, bodyKey, regionsFor, sketchTexts } from "./store.js"; // jumpstart-3d: store, for the load count
+import { fontAssetKey } from "./fontguard.js"; // jumpstart-3d
 import { textContours } from "./textgeo.js";
 import { resolveSketch, sampleCurve } from "./regions.js";
 import { applyTextures, matchTextureFaces } from "./texture.js";
@@ -27,6 +28,8 @@ export function texturedMesh(key, mesh, textures) {
   while (texCache.size > 8) texCache.delete(texCache.keys().next().value);
   return out;
 }
+// jumpstart-3d: is the textured copy of this very mesh ready (an entry for the same key can be of an earlier mesh)?
+const hasTextured = (key, mesh, textures) => texCache.get(key + "|" + JSON.stringify(textures))?.src === mesh;
 export const textureSig = (b) => (!b.hole && b.textures && b.textures.length ? JSON.stringify(b.textures) : "");
 
 const ACCENT = new THREE.Color("#1f4fa8");
@@ -348,6 +351,7 @@ export class SceneSync {
     const replaced = new Set(), pending = new Map();
     for (const [id, a] of Object.entries(doc.assets || {})) {
       if (a.kind === "sculpt") continue;
+      if (a.kind === "font" && !fontAssetKey(id)) continue; // jumpstart-3d: only a font of your own; "font:sans" in a file would replace the app's letters in every design
       const held = this.kernel.assets.get(id);
       const payload = assetPayload(a);
       if (payload.pending) pending.set(id, payload.pending);
@@ -375,19 +379,21 @@ export class SceneSync {
     if (replaced.size) this.kernel.clearAssetCaches(replaced);
     const want = [];
     const keys = new Set();
+    const tooMany = tooManyCopies(doc); // jumpstart-3d
     for (const b of doc.bodies) {
       let resolved, key;
       try {
+        if (tooMany.has(b.id)) throw Object.assign(new Error(TOO_MANY), { tooMany: true }); // jumpstart-3d
         resolved = resolveNode(b.node, doc);
         key = bodyKey(resolved, doc) + (this.kernel.quality > 1 ? "@q" + this.kernel.quality : "");
       } catch (e) {
-        this.errors.set(b.id, "Couldn't read this body's sketch");
+        this.errors.set(b.id, e.tooMany ? e.message : "Couldn't read this body's sketch"); // jumpstart-3d: tooMany
         delete b._key; // jumpstart-3d: rf5-key-stl. a body whose recipe can't be read has no key, so refresh never reads a cached mesh for it
         continue;
       }
       b._key = key;
       keys.add(key);
-      const assets = replaced.size || pending.size ? [...nodeAssets(resolved)] : [];
+      const assets = replaced.size || pending.size ? [...nodeAssets(resolved), ...ownFontIds(resolved)] : []; // jumpstart-3d: fonts
       const view = this.views.get(b.id);
       if (view && assets.some((id) => replaced.has(id))) { disposePreview(view); view.previewBad = null; }
       // The hash callback resyncs the scene. Wait for the final cache key before building.
@@ -418,11 +424,16 @@ export class SceneSync {
             if (!this.noted.has(b._key)) { this.noted.add(b._key); this.onNotes && this.onNotes(b, res.notes); }
           }
           const tsig = !res.mesh.indexed && textureSig(b); // jumpstart-3d: keep the full-detail view indexed
+          // a tool previewing a new shape (Extrude dragged, Fillet…) shows a textured body without
+          // its texture until OK: texturing a big body takes a second or two each time, and the
+          // preview would lag behind (the Texture tool itself previews the texture as usual)
+          const plain = tsig && this.isPreview && this.isPreview() && !hasTextured(b._key, res.mesh, b.textures) && v.key && (v.key !== b._key || v.tsig === "plain:" + tsig); // jumpstart-3d: hasTextured; and it stays plain when another body's result refreshes the scene
+          const sig = plain ? "plain:" + tsig : tsig;
           // jumpstart-3d: v.src: the result's own mesh. The same key can get another mesh (a file's built shape is forgotten when
           // another design loads, and the engine builds that recipe for real), so the key alone would keep the first one on screen
-          if (v.key !== b._key || v.tsig !== tsig || v.src !== res.mesh) {
-            v.setData(tsig ? texturedMesh(b._key, res.mesh, b.textures) : res.mesh, b, this.styleFor(b));
-            v.key = b._key; v.tsig = tsig; v.src = res.mesh; v.shownNode = JSON.parse(JSON.stringify(b.node)); // jumpstart-3d: v.src
+          if (v.key !== b._key || v.tsig !== sig || v.src !== res.mesh) {
+            v.setData(tsig && !plain ? texturedMesh(b._key, res.mesh, b.textures) : res.mesh, b, this.styleFor(b));
+            v.key = b._key; v.tsig = sig; v.src = res.mesh; v.shownNode = JSON.parse(JSON.stringify(b.node)); // jumpstart-3d: v.src
           }
         } else this.errors.set(b.id, res.error);
         v.standIn = false;
@@ -587,14 +598,17 @@ export class SceneSync {
       if (!v.data || !v.group.visible || (filter && !filter(v.body))) continue;
       const L = v.data.lines;
       const m = v.group.matrix;
-      const proj = new Float32Array((L.length / 3) * 3);
+      // screen position and depth along the view (for perspective-correct depth between points)
+      const proj = new Float32Array((L.length / 3) * 3), W = new Float32Array(L.length);
+      const fwd = new THREE.Vector3(); cam.getWorldDirection(fwd);
       for (let i = 0; i < L.length / 3; i++) {
         tmp.set(L[i * 3], L[i * 3 + 1], L[i * 3 + 2]).applyMatrix4(m);
-        const d = tmp.distanceTo(cam.position);
+        W[i * 3] = tmp.x; W[i * 3 + 1] = tmp.y; W[i * 3 + 2] = tmp.z;
+        const vz = Math.max(1e-6, tmp.clone().sub(cam.position).dot(fwd));
         tmp.project(cam);
         proj[i * 3] = ((tmp.x + 1) / 2) * this.vp.w;
         proj[i * 3 + 1] = ((1 - tmp.y) / 2) * this.vp.h;
-        proj[i * 3 + 2] = d;
+        proj[i * 3 + 2] = cam.isOrthographicCamera ? 1 : vz;
       }
       v.data.edgeGroups.forEach(([s, c], ei) => {
         for (let i = s; i < s + c - 1; i++) {
@@ -603,7 +617,12 @@ export class SceneSync {
           const t = Math.max(0, Math.min(1, ((mx - ax) * dx + (my - ay) * dy) / (dx * dx + dy * dy || 1)));
           const d = Math.hypot(ax + dx * t - mx, ay + dy * t - my);
           if (d < bd) {
-            const depth = proj[i * 3 + 2] + (proj[i * 3 + 5] - proj[i * 3 + 2]) * t;
+            // the point of the edge under the pointer, and how far it is: (a straight line between
+            // the ends' distances made the middle of a long edge look farther than it is, hidden
+            // behind its own face, so it couldn't be picked and the face was picked instead)
+            const za = proj[i * 3 + 2], zb = proj[i * 3 + 5], tw = (t / zb) / ((1 - t) / za + t / zb || 1);
+            const P = new THREE.Vector3(W[i * 3] + (W[i * 3 + 3] - W[i * 3]) * tw, W[i * 3 + 1] + (W[i * 3 + 4] - W[i * 3 + 1]) * tw, W[i * 3 + 2] + (W[i * 3 + 5] - W[i * 3 + 2]) * tw);
+            const depth = P.distanceTo(cam.position);
             // hidden edges behind the picked face don't count
             if (faceHit && depth > faceHit.distance + Math.max(0.5, faceHit.distance * 0.004)) continue;
             // nor edges of walls faded by X-Ray

@@ -818,21 +818,30 @@ export function initProjects(app) {
     if (await handOff(app, exportName() + ".3mf", await bytes, offerModel)) app.onExport && app.onExport("3mf"); // jumpstart-3d: send to slicer
   }
   // jumpstart-3d: scripting bridge. the STEP bytes of a list of bodies, split out of exportSTEP
+  // .failed on the result: the bodies that could not be built and are not in the file (from the engine's reply, when it says so)
   async function stepBytes(bodies) {
-    return new Uint8Array(await app.kernel.step(bodies.map((b) => ({ node: resolveNode(b.node, store.doc), m: b.m }))));
+    const r = await app.kernel.step(bodies.map((b) => ({ id: b.id, node: resolveNode(b.node, store.doc), m: b.m })));
+    const out = new Uint8Array(r.data || r);
+    out.failed = Array.isArray(r.failed) ? r.failed : [];
+    return out;
   }
   async function exportSTEP() {
     const bodies = exportBodies();
     if (!bodies.length) { app.toast("Nothing to export yet."); return; }
     try {
-      const cad = bodies.filter(b => !fullMeshAssets(resolveNode(b.node, store.doc)).size);
-      const omitted = bodies.length - cad.length;
+      let unreadable = 0; // bodies whose recipe can't even be read (a sketch that is gone, too many copies): the rest still goes in the file
+      const readable = bodies.filter((b) => { try { resolveNode(b.node, store.doc); return true; } catch (e) { unreadable++; return false; } });
+      if (!readable.length) throw new Error("none of these bodies could be built");
+      const cad = readable.filter(b => !fullMeshAssets(resolveNode(b.node, store.doc)).size);
+      const omitted = readable.length - cad.length;
       const warning = omitted === 1 ? "One body containing a full-detail mesh was omitted from the STEP export."
         : `${omitted} bodies containing full-detail meshes were omitted from the STEP export.`;
       if (!cad.length) { app.toast(warning + " Create a CAD copy to export as STEP.", "err"); return; }
       app.toast("Preparing STEP file…");
-      const saved = await offerModel(exportName() + ".step", await stepBytes(cad));
-      if (saved && omitted) app.toast(warning);
+      const bytes = await stepBytes(cad), failed = bytes.failed.length + unreadable;
+      const saved = await offerModel(exportName() + ".step", bytes);
+      const missing = failed ? `${failed} ${failed === 1 ? "body" : "bodies"} could not be built and ${failed === 1 ? "is" : "are"} not in this file.` : "";
+      if (saved && (omitted || failed)) app.toast([missing, omitted ? warning : ""].filter(Boolean).join(" "), failed ? "err" : undefined);
     } catch (e) { app.toast("STEP export failed: " + e.message, "err"); }
   }
   async function exportJSON() {
@@ -855,6 +864,8 @@ export function initProjects(app) {
         const doc = j.doc || j;
         if (!Array.isArray(doc.bodies) || !Array.isArray(doc.sketches)) throw new Error("not a JumpStart 3D project");
         if (meshRefs(doc).size) throw new Error("project file is missing embedded mesh data"); // jumpstart-3d: local refs cannot be opened as files
+        const bad = bodyProblem(doc); // jumpstart-3d: as convert does: refused before anything loads
+        if (bad) { app.toast("That project file isn't well formed: " + bad + ".", "err"); return; }
         // built shapes saved with the file: those bodies don't need building again
         const built = await unpackBuilt(j, "open"); // jumpstart-3d: capped (meshpack.js LIMITS), seeded below for this design only
         doc.id = uid("d");
@@ -1025,7 +1036,7 @@ export function initProjects(app) {
     const t0 = Date.now(); let calm = 0;
     while (Date.now() - t0 < 300000) {
       await new Promise((r) => setTimeout(r, 250));
-      const busy = app.scene.busy() || app.kernel.inflight || app.kernel.queue.size || (app.kernel.slowBusy && app.kernel.slowBusy()) || (app.kernel.looking && app.kernel.looking.size); // jumpstart-3d: and the mesh cache lookups
+      const busy = app.scene.busy() || app.kernel.building?.() || app.kernel.queue.size || (app.kernel.slowBusy && app.kernel.slowBusy()) || (app.kernel.looking && app.kernel.looking.size); // jumpstart-3d: and the mesh cache lookups
       const done = allSolids().every((b) => stateOf(b) !== "pending"); // jumpstart-3d: stateOf
       calm = !busy && done ? calm + 1 : 0;
       if (calm >= 3) break;
@@ -1063,7 +1074,7 @@ export function initProjects(app) {
   // jumpstart-3d: an Export clicked while a rebuild runs waits for it (browser test F4: a click during Group found no mesh).
   // One export waits at a time: a later click replaces the format (latest wins); the Selected / All choice is kept from the click.
   let pendingExport = null;
-  const buildingNow = () => app.scene.busy() || app.kernel.inflight || app.kernel.queue.size;
+  const buildingNow = () => app.scene.busy() || app.kernel.building?.() || app.kernel.queue.size;
   // jumpstart-3d: body drawing
   function exportBodyDrawing() {
     const bodies = exportBodies();

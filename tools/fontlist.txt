@@ -40,3 +40,101 @@ rye|ofl/rye/Rye-Regular.ttf|Rye|Wild West|Old style
 typewriter|apache/specialelite/SpecialElite-Regular.ttf|Special Elite|Typewriter|Old style
 graduate|ofl/graduate/Graduate-Regular.ttf|Graduate|College|Serif and slab
 staatliches|ofl/staatliches/Staatliches-Regular.ttf|Staatliches|Narrow caps|Bold sans
+poppins|ofl/poppins/Poppins-Black.ttf|Poppins|Geometric black|Bold sans
+roboto|ofl/roboto/Roboto[wdth,wght].ttf@900|Roboto|Everyday bold|Bold sans
+opensans|ofl/opensans/OpenSans[wdth,wght].ttf@800|Open Sans|Friendly bold|Bold sans
+raleway|ofl/raleway/Raleway[wght].ttf@900|Raleway|Elegant heavy|Bold sans
+worksans|ofl/worksans/WorkSans[wght].ttf@900|Work Sans|Workshop heavy|Bold sans
+rubik|ofl/rubik/Rubik[wght].ttf@900|Rubik|Soft corners|Bold sans
+exo2|ofl/exo2/Exo2[wght].ttf@900|Exo 2|Techno bold|Tech and games
+kanit|ofl/kanit/Kanit-Black.ttf|Kanit|Wide heavy|Bold sans
+barlow|ofl/barlow/Barlow-Black.ttf|Barlow|Road sign|Bold sans
+inter|ofl/inter/Inter[opsz,wght].ttf@900|Inter|Screen bold|Bold sans
+firasans|ofl/firasans/FiraSans-Black.ttf|Fira Sans|Humanist heavy|Bold sans
+josefinsans|ofl/josefinsans/JosefinSans[wght].ttf@700|Josefin Sans|Vintage geometric|Bold sans
+passionone|ofl/passionone/PassionOne-Bold.ttf|Passion One|Headline|Bold sans
+paytoneone|ofl/paytoneone/PaytoneOne-Regular.ttf|Paytone One|Soft heavy|Bold sans
+bowlbyone|ofl/bowlbyone/BowlbyOne-Regular.ttf|Bowlby One|Extra fat|Bold sans
+teko|ofl/teko/Teko[wght].ttf@700|Teko|Scoreboard|Tech and games
+rajdhani|ofl/rajdhani/Rajdhani-Bold.ttf|Rajdhani|Squared|Tech and games
+saira|ofl/saira/Saira[wdth,wght].ttf@800|Saira|Racing|Tech and games
+chakrapetch|ofl/chakrapetch/ChakraPetch-Bold.ttf|Chakra Petch|Cut corners|Tech and games
+racingsans|ofl/racingsansone/RacingSansOne-Regular.ttf|Racing Sans One|Speed|Tech and games
+fugaz|ofl/fugazone/FugazOne-Regular.ttf|Fugaz One|Fast italic|Tech and games
+changa|ofl/changaone/ChangaOne-Regular.ttf|Changa One|Team jersey|Bold sans
+quicksand|ofl/quicksand/Quicksand[wght].ttf@700|Quicksand|Light rounded|Rounded
+comfortaa|ofl/comfortaa/Comfortaa[wght].ttf@700|Comfortaa|Round geometric|Rounded
+mplusround|ofl/mplusrounded1c/MPLUSRounded1c-Black.ttf|M PLUS Rounded 1c|Round black|Rounded
+sniglet|ofl/sniglet/Sniglet-ExtraBold.ttf|Sniglet|Puffy|Rounded
+dynapuff|ofl/dynapuff/DynaPuff[wdth,wght].ttf@700|DynaPuff|Puffy cartoon|Rounded
+grandstander|ofl/grandstander/Grandstander[wght].ttf@900|Grandstander|Kid bold|Rounded
+gluten|ofl/gluten/Gluten[slnt,wght].ttf@800|Gluten|Doughy|Rounded
+coiny|ofl/coiny/Coiny-Regular.ttf|Coiny|Coin round|Rounded
+mochiy|ofl/mochiypopone/MochiyPopOne-Regular.ttf|Mochiy Pop One|Pop round|Rounded
+concert|ofl/concertone/ConcertOne-Regular.ttf|Concert One|Concert poster|Rounded
+gorditas|ofl/gorditas/Gorditas-Bold.ttf|Gorditas|Chubby|Rounded
+bubblegum|ofl/bubblegumsans/BubblegumSans-Regular.ttf|Bubblegum Sans|Bubblegum|Rounded
+satisfy|apache/satisfy/Satisfy-Regular.ttf|Satisfy|Signature|Script and handwriting
+greatvibes|ofl/greatvibes/GreatVibes-Regular.ttf|Great Vibes|Wedding script|Script and handwriting
+kaushan|ofl/kaushanscript/KaushanScript-Regular.ttf|Kaushan Script|Brush script|Script and handwriting
+yellowtail|apache/yellowtail/Yellowtail-Regular.ttf|Yellowtail|Retro script|Script and handwriting
+cookie|ofl/cookie/Cookie-Regular.ttf|Cookie|Bakery script|Script and handwriting
+courgette|ofl/courgette/Courgette-Regular.ttf|Courgette|Neat script|Script and handwriting
+indieflower|ofl/indieflower/IndieFlower-Regular.ttf|Indie Flower|Doodle|Script and handwriting
+gochihand|ofl/gochihand/GochiHand-Regular.ttf|Gochi Hand|Kid handwriting|Script and handwriting
+patrickhand|ofl/patrickhand/PatrickHand-Regular.ttf|Patrick Hand|Neat handwriting|Script and handwriting
+comicneue|ofl/comicneue/ComicNeue-Bold.ttf|Comic Neue|Comic lettering|Script and handwriting
+gloria|ofl/gloriahallelujah/GloriaHallelujah.ttf|Gloria Hallelujah|Notebook|Script and handwriting
+amatic|ofl/amaticsc/AmaticSC-Bold.ttf|Amatic SC|Tall hand caps|Script and handwriting
+architect|ofl/architectsdaughter/ArchitectsDaughter-Regular.ttf|Architects Daughter|Blueprint hand|Script and handwriting
+schoolbell|apache/schoolbell/Schoolbell-Regular.ttf|Schoolbell|Chalkboard|Script and handwriting
+justhand|apache/justanotherhand/JustAnotherHand-Regular.ttf|Just Another Hand|Quick note|Script and handwriting
+rocksalt|apache/rocksalt/RockSalt-Regular.ttf|Rock Salt|Rough marker|Script and handwriting
+chicle|ofl/chicle/Chicle-Regular.ttf|Chicle|Candy wrapper|Fun and cartoon
+freckle|ofl/freckleface/FreckleFace-Regular.ttf|Freckle Face|Freckles|Fun and cartoon
+merriweather|ofl/merriweather/Merriweather[opsz,wdth,wght].ttf@900|Merriweather|Book serif|Serif and slab
+playfair|ofl/playfairdisplay/PlayfairDisplay[wght].ttf@900|Playfair Display|Magazine serif|Serif and slab
+lora|ofl/lora/Lora[wght].ttf@700|Lora|Story serif|Serif and slab
+bitter|ofl/bitter/Bitter[wght].ttf@900|Bitter|Sturdy slab|Serif and slab
+zillaslab|ofl/zillaslab/ZillaSlab-Bold.ttf|Zilla Slab|Newspaper slab|Serif and slab
+arvo|ofl/arvo/Arvo-Bold.ttf|Arvo|Geometric slab|Serif and slab
+garamond|ofl/ebgaramond/EBGaramond[wght].ttf@800|EB Garamond|Classic book|Serif and slab
+oldstandard|ofl/oldstandardtt/OldStandard-Bold.ttf|Old Standard TT|Victorian|Old style
+bevan|ofl/bevan/Bevan-Regular.ttf|Bevan|Heavy poster serif|Serif and slab
+yeseva|ofl/yesevaone/YesevaOne-Regular.ttf|Yeseva One|Fashion serif|Serif and slab
+diplomata|ofl/diplomata/Diplomata-Regular.ttf|Diplomata|Wide fancy|Old style
+holtwood|ofl/holtwoodonesc/HoltwoodOneSC-Regular.ttf|Holtwood One SC|Woodtype|Old style
+patua|ofl/patuaone/PatuaOne-Regular.ttf|Patua One|Friendly slab|Serif and slab
+spacemono|ofl/spacemono/SpaceMono-Bold.ttf|Space Mono|Space code|Tech and games
+robotomono|ofl/robotomono/RobotoMono[wght].ttf@700|Roboto Mono|Code|Tech and games
+sharetech|ofl/sharetechmono/ShareTechMono-Regular.ttf|Share Tech Mono|Terminal|Tech and games
+vt323|ofl/vt323/VT323-Regular.ttf|VT323|Retro computer|Tech and games
+silkscreen|ofl/silkscreen/Silkscreen-Bold.ttf|Silkscreen|Tiny pixels|Tech and games
+majormono|ofl/majormonodisplay/MajorMonoDisplay-Regular.ttf|Major Mono Display|Display mono|Tech and games
+wallpoet|ofl/wallpoet/Wallpoet-Regular.ttf|Wallpoet|Digital stencil|Stencil
+iceland|ofl/iceland/Iceland-Regular.ttf|Iceland|Ice digital|Tech and games
+gugi|ofl/gugi/Gugi-Regular.ttf|Gugi|Robot|Tech and games
+shrikhand|ofl/shrikhand/Shrikhand-Regular.ttf|Shrikhand|Retro bold italic|Fun and cartoon
+righteous|ofl/righteous/Righteous-Regular.ttf|Righteous|Retro arcade|Fun and cartoon
+fascinate|ofl/fascinate/Fascinate-Regular.ttf|Fascinate|Art deco|Fun and cartoon
+faster|ofl/fasterone/FasterOne-Regular.ttf|Faster One|Speed lines|Fun and cartoon
+knewave|ofl/knewave/Knewave-Regular.ttf|Knewave|Paint brush|Fun and cartoon
+sigmar|ofl/sigmar/Sigmar-Regular.ttf|Sigmar|Super heavy|Fun and cartoon
+bagelfat|ofl/bagelfatone/BagelFatOne-Regular.ttf|Bagel Fat One|Bagel|Fun and cartoon
+rubikbubbles|ofl/rubikbubbles/RubikBubbles-Regular.ttf|Rubik Bubbles|Bubbles|Fun and cartoon
+rubikmono|ofl/rubikmonoone/RubikMonoOne-Regular.ttf|Rubik Mono One|Block caps|Bold sans
+nosifer|ofl/nosifer/Nosifer-Regular.ttf|Nosifer|Dripping|Fun and cartoon
+eater|ofl/eater/Eater-Regular.ttf|Eater|Monster bite|Fun and cartoon
+butcherman|ofl/butcherman/Butcherman-Regular.ttf|Butcherman|Horror|Fun and cartoon
+bigshot|ofl/bigshotone/BigshotOne-Regular.ttf|Bigshot One|Circus|Old style
+lemon|ofl/lemon/Lemon-Regular.ttf|Lemon|Lemonade|Fun and cartoon
+boogaloo|ofl/boogaloo/Boogaloo-Regular.ttf|Boogaloo|Groovy|Fun and cartoon
+londrina|ofl/londrinasolid/LondrinaSolid-Black.ttf|Londrina Solid|Hand-cut|Fun and cartoon
+mysteryquest|ofl/mysteryquest/MysteryQuest-Regular.ttf|Mystery Quest|Mystery|Fun and cartoon
+jollylodger|ofl/jollylodger/JollyLodger-Regular.ttf|Jolly Lodger|Pirate|Old style
+swanky|apache/fontdinerswanky/FontdinerSwanky-Regular.ttf|Fontdiner Swanky|Diner|Fun and cartoon
+sancreek|ofl/sancreek/Sancreek-Regular.ttf|Sancreek|Saloon|Old style
+ewert|ofl/ewert/Ewert-Regular.ttf|Ewert|Wanted poster|Old style
+smokum|apache/smokum/Smokum-Regular.ttf|Smokum|Cowboy|Old style
+protestguer|ofl/protestguerrilla/ProtestGuerrilla-Regular.ttf|Protest Guerrilla|Spray stencil|Stencil
+grenze|ofl/grenze/Grenze[wght].ttf@800|Grenze|Gothic serif|Old style

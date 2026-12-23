@@ -11,10 +11,10 @@ import { KIT_CATS, MORE_SHAPES } from "./kits.js";
 // a few extra words people use for tools, so a search finds them
 const ALIASES = {
   fillet: "round edges radius smooth corner", chamfer: "bevel edge angle", shell: "hollow wall thickness", extrude: "pull push height", revolve: "lathe spin turn",
-  combine: "boolean join union cut subtract intersect merge", "pattern": "array repeat copy row circular", lattice: "honeycomb hex mesh grid infill holes lightweight screen triangles circles",
+  combine: "boolean join union cut subtract intersect merge", "pattern": "array repeat copy row circular", lattice: "honeycomb hex mesh grid infill holes lightweight screen triangles circles", "paper honeycomb": "paper tissue honeycomb ball decoration lantern party hexagon cells fan folded",
   expandable: "expand stretch telescope collapsible slide rings ghost flexi spring", "pattern on face": "hexagon knurl diamond texture grip",
-  "helmet maker": "helmet cosplay visor space military armor", cosforge: "cosplay costume armor", "storage from shape": "bins drawers organiser", "bin & box maker": "bins boxes organiser carousel honeycomb",
-  hole: "drill screw bore counterbore countersink tapped", thread: "screw bolt nut", "split body": "cut slice divide", mirror: "symmetry flip", scale: "resize bigger smaller",
+  "helmet maker": "helmet cosplay visor space military armor", cosforge: "cosplay costume armor", "storage from shape": "bins drawers organiser", "fitted case maker": "snug fit foam insert tool tray case pockets cutout organizer gridfinity holder cradle shadow board", "bin & box maker": "bins boxes organiser carousel honeycomb",
+  hole: "drill screw bore counterbore countersink tapped", thread: "screw bolt nut", "split body": "cut slice divide", "separate pieces": "loose parts disconnected islands split apart bodies", mirror: "symmetry flip", scale: "resize bigger smaller",
   "move/copy": "translate rotate duplicate", align: "line up center", sketch: "draw 2d profile", text: "letters words font", "3d text": "letters words font",
   printer: "bambu lab h3c h2d h2s x1c p1s p2s a1 mini prusa mk3 mk3s mk3.5 mk3.9 mk4 creality flsun qq-s qqs delta machine swaptek", "send to 3d print sim": "flower print sim slice", "export 3mf": "flower export stl 3mf pieces peg socket print", "flower studio": "flowers bouquet vase arrangement bloom petals garden robot mechanical wreath snap-in snap in petals clip",
   "marble run maker": "marble run track race roller coaster ball rolling maze chute lanes", "marble run": "marble run track race roller coaster ball rolling maze chute lanes",
@@ -25,6 +25,11 @@ const ALIASES = {
   "scan studio": "3d scan scanner photogrammetry webcam photos phone kinect realsense lidar mat", bender: "bend fold curve sheet metal arc ring autoform vacuum form thermoform",
   ruler: "measure distance dimension size workplane", "jumpstart academy": "academy profile xp badges grade course lessons qr teacher check my work",
   "send to class quest": "teacher class quest beam qr send design academy",
+  // jumpstart-3d: the JumpStart original 3.0.8.63-3.0.8.90 tools (Beginner's short names too: aliases go by the exact label)
+  "trophy maker": "award cup medal topper prize winner podium", "lamp maker": "light bulb shade lantern desk pendant led e26 e27", "gameboard maker": "board game tiles pawns dice chess checkers spinner hex",
+  "dowel connector forge": "dowel rod pipe joint connector dome frame hub geodesic", "dowel forge": "dowel rod pipe joint connector dome frame hub geodesic",
+  "fitted case": "snug fit foam insert tool tray pockets cutout organizer gridfinity holder cradle shadow board", "shape storage": "bins drawers organiser",
+  "sketch shapes": "heart star animal arrow outline icon cookie cutter", "freehand drawing": "draw scribble pencil finger", "building speed": "faster slow engine cores cpu memory performance", "chat builder": "ai type words describe talk offline",
 };
 
 export function initToolSearch(app) {
@@ -121,6 +126,8 @@ export function initToolSearch(app) {
       { id: "app-ruler", label: "Ruler", title: "Lay a ruler on the workplane: the selected shape shows how far it is from it and its sizes", group: "Beginner", run: () => inBeginner(() => document.getElementById("bb-ruler")?.click()) },
       { id: "app-academy", label: "JumpStart Academy", title: "Your profile, your grade's course, XP, badges and QR codes for your teacher", group: "Tutorials", run: () => app.academy && app.academy.open() },
       { id: "app-classquest", label: "Send to Class Quest", title: "Send your design (STL, 3MF or the project) to your teacher's Class Quest as codes on the screen", group: "Tutorials", run: () => app.beamSend && app.beamSend.open() },
+      { id: "app-chatbuilder", label: "Chat Builder", title: "Type what you want made and it is built for you, offline: this turns the Chat Builder on and opens it", group: "Customize", run: () => { const c = app.chatBuilder; if (c) { if (!c.enabled) c.setEnabled(true); c.open(); } } },
+      { id: "app-buildspeed", label: "Building speed", title: "How many geometry engines build at once: Auto, Save memory or Maximum, in the Customize menu", group: "Customize", run: () => { const m = document.getElementById("menu-theme"); if (!m) return; if (m.hidden) document.getElementById("btn-theme")?.click(); const b = m.querySelector('button[data-engines][aria-checked="true"]') || m.querySelector("button[data-engines]"); if (b) { b.scrollIntoView({ block: "center" }); b.focus(); } } },
     ]) if (!labels.has(norm(t.label))) { labels.add(norm(t.label)); list.push(t); }
     // the modes themselves
     for (const [m, label] of [["beginner", "Beginner mode"], ["advanced", "Advanced mode"], ["chisel", "Chisel mode (sculpting)"], ["arch", "Architect mode"]]) if (m !== mode) list.push({ id: "mode-" + m, label, title: "Switch to " + label, group: "Modes", run: () => app.switchMode(m) });
@@ -204,5 +211,11 @@ export function initToolSearch(app) {
   };
   window.addEventListener("blur", () => setTimeout(() => { const a = document.activeElement; if (a && a.tagName === "IFRAME") hookFrame(a); }, 0));
   setInterval(() => { for (const f of document.querySelectorAll("iframe")) hookFrame(f); }, 1500);
-  return { open, close, tools: () => allTools() };
+  // (the Chat Builder) the tools that best match some words, best first
+  function find(q, n = 5) {
+    const words = norm(q).trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    return allTools().map((t) => ({ t, s: score(t, words) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.t.label.length - b.t.label.length).slice(0, n).map((x) => x.t);
+  }
+  return { open, close, tools: () => allTools(), find };
 }

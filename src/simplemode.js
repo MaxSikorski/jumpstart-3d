@@ -20,6 +20,10 @@ const TOOLS = {
 const PARTS = ["fastener", "gear", "nameplate", "knurl", "spring", "hinge"];
 const MAKERS = ["bins", "neon", "cosforge"];
 TOOLS.layerscape = ["Layerscape", "layerscape"]; MAKERS.push("layerscape"); // the JumpStart original 2.9.8.9.x: its new Beginner maker
+// jumpstart-3d: Beginner's new tools from the JumpStart original 3.0.8.63 to 3.0.8.90. They are in More only: the Shapes panel keeps its short list.
+Object.assign(TOOLS, { fitcase: ["Fitted Case", "box"], lamp: ["Lamp Maker", "bulb"], gameboard: ["Gameboard Maker", "gameboard"], trophy: ["Trophy Maker", "trophy"], dowel: ["Dowel Forge", "dowel"],
+  freehand: ["Freehand drawing", "freehand"], shapes: ["Sketch shapes", "shapes"], honeycomb: ["Paper honeycomb", "honeycomb"], emboss: ["Emboss text", "emboss"] });
+const NEW_MAKERS = ["fitcase", "lamp", "gameboard", "trophy", "dowel"];
 
 function initPlate(app) {
   const $ = (id) => document.getElementById(id);
@@ -63,9 +67,9 @@ function initPlate(app) {
   }
   const ai = group(more, "AI", [], "simple-ai");
   group(more, "Arrange", ["align", "fillet", "measure"], "simple-arrange");
-  group(more, "Shape it", ["sketch3d", "extrude", "facebox", "pattern", "mirror", "shell"]);
+  group(more, "Shape it", ["sketch3d", "freehand", "shapes", "extrude", "facebox", "pattern", "mirror", "shell"]);
   group(more, "Edit", ["dup", "del", "copy", "paste", "ungroup", "solid", "lock", "multi"]);
-  group(more, "Print", ["drop", "printsim"]); group(more, "Surfaces", ["texture", "facepat", "fillopen"]); group(more, "Parts and makers", [...PARTS, ...MAKERS]);
+  group(more, "Print", ["drop", "printsim"]); group(more, "Surfaces", ["texture", "facepat", "honeycomb", "emboss", "fillopen"]); group(more, "Parts and makers", [...PARTS, ...MAKERS, ...NEW_MAKERS]);
   const other = group(more, "Other", []); other.hidden = true;
   const appGroup = group(more, "App", []);
   for (const [id, label, phone] of [["btn-projects", "Designs"], ["btn-autosave", "Autosave"], ["btn-chat", "AI chat"], ["btn-keys", "Keyboard shortcuts"], ["btn-full", "Full screen"], ["mode-chisel", "Chisel"], ["mode-arch", "Architect"], ["btn-about", "Original app info"], ["btn-game", "Game Studio"], ["btn-toolsearch", "Search tools"], ["btn-tutorials", "Learn", true], ["mode-beginner", "Beginner", true], ["mode-advanced", "Advanced", true]]) {
@@ -155,7 +159,7 @@ function initPlate(app) {
     // jumpstart-3d: Beginner dropdown menus live under body, so include their tools in Simple and tutorial proxies.
     for (const original of document.querySelectorAll('#ribbon .bbar button[id^="bb-"], .bb-menu[id^="bb-dd-"] button[id^="bb-"]')) {
       const key = original.id.slice(3);
-      if (key === "marble") continue; // jumpstart-3d: the More entry above serves both workspaces
+      if (key === "marble" || key === "sketchnow") continue; // jumpstart-3d: Marble Run: the More entry above serves both workspaces. Sketch (3.0.8.81's quick one): the rail's Sketch is already there
       if (!TOOLS[key]) { TOOLS[key] = [original.getAttribute("aria-label") || original.textContent.trim(), ""]; other.querySelector(".simple-grid").append(proxy(key)); }
     }
     for (const b of work.querySelectorAll('button[data-for^="bb-"]')) {

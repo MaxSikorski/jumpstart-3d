@@ -24,7 +24,7 @@ export const CREDITS = [
  },
  {
   "name": "Open CASCADE Technology (OCCT), as replicad-opencascadejs",
-  "ver": "1.1.0 (built with opencascade.js)",
+  "ver": "1.2.1 (built with opencascade.js)",
   "use": "The geometry engine (the WebAssembly file the app loads at start).",
   "copy": "Copyright © Open CASCADE SAS; opencascade.js © Sebastian Alff; build configuration © Steve Genoud",
   "lic": "LGPL-2.1 (OCCT: LGPL-2.1 with the Open CASCADE Exception)",
@@ -445,6 +445,888 @@ export const CREDITS = [
   "lic": "SIL Open Font License 1.1",
   "text": "ofl",
   "url": "https://github.com/google/fonts/tree/main/ofl/staatliches"
+ },
+ {
+  "name": "Poppins (font, subset)",
+  "ver": "",
+  "use": "The \"Geometric black\" font of the Text tool (a subset, renamed JumpStart Geometric black).",
+  "copy": "Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/poppins"
+ },
+ {
+  "name": "Roboto (font, subset)",
+  "ver": "",
+  "use": "The \"Everyday bold\" font of the Text tool (a subset, renamed JumpStart Everyday bold).",
+  "copy": "Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/roboto"
+ },
+ {
+  "name": "Open Sans (font, subset)",
+  "ver": "",
+  "use": "The \"Friendly bold\" font of the Text tool (a subset, renamed JumpStart Friendly bold).",
+  "copy": "Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/opensans"
+ },
+ {
+  "name": "Raleway (font, subset)",
+  "ver": "",
+  "use": "The \"Elegant heavy\" font of the Text tool (a subset, renamed JumpStart Elegant heavy).",
+  "copy": "Copyright 2010 The Raleway Project Authors (impallari@gmail.com), with Reserved Font Name \"Raleway\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/raleway"
+ },
+ {
+  "name": "Work Sans (font, subset)",
+  "ver": "",
+  "use": "The \"Workshop heavy\" font of the Text tool (a subset, renamed JumpStart Workshop heavy).",
+  "copy": "Copyright 2019 The Work Sans Project Authors (https://github.com/weiweihuanghuang/Work-Sans)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/worksans"
+ },
+ {
+  "name": "Rubik (font, subset)",
+  "ver": "",
+  "use": "The \"Soft corners\" font of the Text tool (a subset, renamed JumpStart Soft corners).",
+  "copy": "Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/rubik"
+ },
+ {
+  "name": "Exo 2 (font, subset)",
+  "ver": "",
+  "use": "The \"Techno bold\" font of the Text tool (a subset, renamed JumpStart Techno bold).",
+  "copy": "Copyright 2013 The Exo 2 Project Authors (https://github.com/googlefonts/Exo-2.0)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/exo2"
+ },
+ {
+  "name": "Kanit (font, subset)",
+  "ver": "",
+  "use": "The \"Wide heavy\" font of the Text tool (a subset, renamed JumpStart Wide heavy).",
+  "copy": "Copyright 2020 The Kanit Project Authors (https://github.com/cadsondemak/kanit)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/kanit"
+ },
+ {
+  "name": "Barlow (font, subset)",
+  "ver": "",
+  "use": "The \"Road sign\" font of the Text tool (a subset, renamed JumpStart Road sign).",
+  "copy": "Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/barlow"
+ },
+ {
+  "name": "Inter (font, subset)",
+  "ver": "",
+  "use": "The \"Screen bold\" font of the Text tool (a subset, renamed JumpStart Screen bold).",
+  "copy": "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/inter"
+ },
+ {
+  "name": "Fira Sans (font, subset)",
+  "ver": "",
+  "use": "The \"Humanist heavy\" font of the Text tool (a subset, renamed JumpStart Humanist heavy).",
+  "copy": "Digitized data copyright 2012-2016, The Mozilla Foundation and Telefonica S.A.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/firasans"
+ },
+ {
+  "name": "Josefin Sans (font, subset)",
+  "ver": "",
+  "use": "The \"Vintage geometric\" font of the Text tool (a subset, renamed JumpStart Vintage geometric).",
+  "copy": "Copyright 2010 The Josefin Sans Project Authors (https://github.com/ThomasJockin/JosefinSansFont-master), with Reserved Font Name \"Josefin Sans\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/josefinsans"
+ },
+ {
+  "name": "Passion One (font, subset)",
+  "ver": "",
+  "use": "The \"Headline\" font of the Text tool (a subset, renamed JumpStart Headline).",
+  "copy": "Copyright (c) 2011 Fontstage (info@fontstage.com), with Reserved Font Name \"Passion\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/passionone"
+ },
+ {
+  "name": "Paytone One (font, subset)",
+  "ver": "",
+  "use": "The \"Soft heavy\" font of the Text tool (a subset, renamed JumpStart Soft heavy).",
+  "copy": "Copyright 2011 The Paytone Project Authors (https://github.com/googlefonts/paytoneFont)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/paytoneone"
+ },
+ {
+  "name": "Bowlby One (font, subset)",
+  "ver": "",
+  "use": "The \"Extra fat\" font of the Text tool (a subset, renamed JumpStart Extra fat).",
+  "copy": "Copyright (c) 2011 by vernon adams (vern@newtypography.co.uk), with Reserved Font Names \"Bowlby\" \"Bowlby One\" and \"Bowlby One SC\". This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: http://scripts.sil.org/OFL",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/bowlbyone"
+ },
+ {
+  "name": "Teko (font, subset)",
+  "ver": "",
+  "use": "The \"Scoreboard\" font of the Text tool (a subset, renamed JumpStart Scoreboard).",
+  "copy": "Copyright 2023 The Teko Project Authors (https://www.github.com/googlefonts/teko)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/teko"
+ },
+ {
+  "name": "Rajdhani (font, subset)",
+  "ver": "",
+  "use": "The \"Squared\" font of the Text tool (a subset, renamed JumpStart Squared).",
+  "copy": "Copyright (c) 2014 Indian Type Foundry (info@indiantypefoundry.com)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/rajdhani"
+ },
+ {
+  "name": "Saira (font, subset)",
+  "ver": "",
+  "use": "The \"Racing\" font of the Text tool (a subset, renamed JumpStart Racing).",
+  "copy": "Copyright 2020 The Saira Project Authors (https://github.com/Omnibus-Type/Saira)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/saira"
+ },
+ {
+  "name": "Chakra Petch (font, subset)",
+  "ver": "",
+  "use": "The \"Cut corners\" font of the Text tool (a subset, renamed JumpStart Cut corners).",
+  "copy": "Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/chakrapetch"
+ },
+ {
+  "name": "Racing Sans One (font, subset)",
+  "ver": "",
+  "use": "The \"Speed\" font of the Text tool (a subset, renamed JumpStart Speed).",
+  "copy": "Copyright (c) 2012, Pablo Impallari (www.impallari.com|impallari@gmail.com) and Rodrigo Fuenzalida (www.rfuenzalida.com), with Reserved Font Name Racing Sans.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/racingsansone"
+ },
+ {
+  "name": "Fugaz One (font, subset)",
+  "ver": "",
+  "use": "The \"Fast italic\" font of the Text tool (a subset, renamed JumpStart Fast italic).",
+  "copy": "Copyright (c) 2011 by LatinoType Limitada (info@latinotype.com),  with Reserved Font Names \"Fugaz\" and \"Fugaz One\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/fugazone"
+ },
+ {
+  "name": "Changa One (font, subset)",
+  "ver": "",
+  "use": "The \"Team jersey\" font of the Text tool (a subset, renamed JumpStart Team jersey).",
+  "copy": "Copyright (c) 2011, Eduardo Tunni (http://www.tipo.net.ar), with Reserved Font Name \"Changa\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/changaone"
+ },
+ {
+  "name": "Quicksand (font, subset)",
+  "ver": "",
+  "use": "The \"Light rounded\" font of the Text tool (a subset, renamed JumpStart Light rounded).",
+  "copy": "Copyright 2019 The Quicksand Project Authors (https://github.com/andrew-paglinawan/QuicksandFamily.git), with Reserved Font Name \"Quicksand\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/quicksand"
+ },
+ {
+  "name": "Comfortaa (font, subset)",
+  "ver": "",
+  "use": "The \"Round geometric\" font of the Text tool (a subset, renamed JumpStart Round geometric).",
+  "copy": "Copyright 2011 The Comfortaa Project Authors (https://github.com/alexeiva/comfortaa), with Reserved Font Name \"Comfortaa\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/comfortaa"
+ },
+ {
+  "name": "M PLUS Rounded 1c (font, subset)",
+  "ver": "",
+  "use": "The \"Round black\" font of the Text tool (a subset, renamed JumpStart Round black).",
+  "copy": "Copyright 2016 The Rounded M+ Project Authors.",
+  "lic": "Apache License 2.0",
+  "text": "apache",
+  "url": "https://github.com/google/fonts/tree/main/ofl/mplusrounded1c"
+ },
+ {
+  "name": "Sniglet (font, subset)",
+  "ver": "",
+  "use": "The \"Puffy\" font of the Text tool (a subset, renamed JumpStart Puffy).",
+  "copy": "Copyright (c) 2008, Haley Fiege (haley@kingdomofawesome.com),  Copyright (c) 2012, Brenda Gallo (gbrenda1987@gmail.com) Copyright (c) 2013, Pablo Impallari (www.impallari.com|impallari@gmail.com),  with no Reserved Font Name.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/sniglet"
+ },
+ {
+  "name": "DynaPuff (font, subset)",
+  "ver": "",
+  "use": "The \"Puffy cartoon\" font of the Text tool (a subset, renamed JumpStart Puffy cartoon).",
+  "copy": "Copyright 2021 The DynaPuff Project Authors (https://github.com/googlefonts/dynapuff)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/dynapuff"
+ },
+ {
+  "name": "Grandstander (font, subset)",
+  "ver": "",
+  "use": "The \"Kid bold\" font of the Text tool (a subset, renamed JumpStart Kid bold).",
+  "copy": "Copyright 2020 The Grandstander Project Authors (https://github.com/Etcetera-Type-Co/Grandstander)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/grandstander"
+ },
+ {
+  "name": "Gluten (font, subset)",
+  "ver": "",
+  "use": "The \"Doughy\" font of the Text tool (a subset, renamed JumpStart Doughy).",
+  "copy": "Copyright 2020 The Gluten Project Authors (https://github.com/Etcetera-Type-Co/Gluten)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/gluten"
+ },
+ {
+  "name": "Coiny (font, subset)",
+  "ver": "",
+  "use": "The \"Coin round\" font of the Text tool (a subset, renamed JumpStart Coin round).",
+  "copy": "Copyright (c) 2015, Marcelo Magalhaes",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/coiny"
+ },
+ {
+  "name": "Mochiy Pop One (font, subset)",
+  "ver": "",
+  "use": "The \"Pop round\" font of the Text tool (a subset, renamed JumpStart Pop round).",
+  "copy": "Copyright 2020 The MochiyPop Project Authors (https://github.com/fontdasu/Mochiypop)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/mochiypopone"
+ },
+ {
+  "name": "Concert One (font, subset)",
+  "ver": "",
+  "use": "The \"Concert poster\" font of the Text tool (a subset, renamed JumpStart Concert poster).",
+  "copy": "Copyright (c) 2011, 2011 Johan Kallas (johankallas@gmail.com), Copyright (c) 2011, 2011 Mihkel Virkus (mihkelvirkus@gmail.com), with Reserved Font Name Concert.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/concertone"
+ },
+ {
+  "name": "Gorditas (font, subset)",
+  "ver": "",
+  "use": "The \"Chubby\" font of the Text tool (a subset, renamed JumpStart Chubby).",
+  "copy": "Copyright (c) 2011, Gustavo Dipre (gbrenda1987@gmail.com), with Reserved Font Name \"Gorditas\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/gorditas"
+ },
+ {
+  "name": "Bubblegum Sans (font, subset)",
+  "ver": "",
+  "use": "The \"Bubblegum\" font of the Text tool (a subset, renamed JumpStart Bubblegum).",
+  "copy": "Copyright (c) 2011 Angel Koziupa (sudtipos@sudtipos.com), Copyright (c) 2011 Alejandro Paul (sudtipos@sudtipos.com), with Reserved Font Name \"Bubblegum Sans\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/bubblegumsans"
+ },
+ {
+  "name": "Satisfy (font, subset)",
+  "ver": "",
+  "use": "The \"Signature\" font of the Text tool (a subset, renamed JumpStart Signature).",
+  "copy": "Copyright (c) 2011 by Font Diner, Inc. All rights reserved.",
+  "lic": "Apache License 2.0",
+  "text": "apache",
+  "url": "https://github.com/google/fonts/tree/main/apache/satisfy"
+ },
+ {
+  "name": "Great Vibes (font, subset)",
+  "ver": "",
+  "use": "The \"Wedding script\" font of the Text tool (a subset, renamed JumpStart Wedding script).",
+  "copy": "Copyright 2010 The Great Vibes Pro Project Authors (https://github.com/googlefonts/great-vibes)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/greatvibes"
+ },
+ {
+  "name": "Kaushan Script (font, subset)",
+  "ver": "",
+  "use": "The \"Brush script\" font of the Text tool (a subset, renamed JumpStart Brush script).",
+  "copy": "Copyright (c) 2011, Pablo Impallari (www.impallari.com|impallari@gmail.com), Copyright (c) 2011, Igino Marini. (www.ikern.com|mail@iginomarini.com), with Reserved Font Name Kaushan Script.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/kaushanscript"
+ },
+ {
+  "name": "Yellowtail (font, subset)",
+  "ver": "",
+  "use": "The \"Retro script\" font of the Text tool (a subset, renamed JumpStart Retro script).",
+  "copy": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.\nhttp://www.apache.org/licenses/LICENSE-2.0.html",
+  "lic": "Apache License 2.0",
+  "text": "apache",
+  "url": "https://github.com/google/fonts/tree/main/apache/yellowtail"
+ },
+ {
+  "name": "Cookie (font, subset)",
+  "ver": "",
+  "use": "The \"Bakery script\" font of the Text tool (a subset, renamed JumpStart Bakery script).",
+  "copy": "Copyright (c) 2011 by Ania Kruk (hello@aniakruk.com), with Reserved Font Name Cookie.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/cookie"
+ },
+ {
+  "name": "Courgette (font, subset)",
+  "ver": "",
+  "use": "The \"Neat script\" font of the Text tool (a subset, renamed JumpStart Neat script).",
+  "copy": "Copyright (c) 2012, Sorkin Type Co (www.sorkintype.com) with Reserved Font Name \"Courgette\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/courgette"
+ },
+ {
+  "name": "Indie Flower (font, subset)",
+  "ver": "",
+  "use": "The \"Doodle\" font of the Text tool (a subset, renamed JumpStart Doodle).",
+  "copy": "Copyright 2010 The Indie Flower Authors (kimberlygeswein.com)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/indieflower"
+ },
+ {
+  "name": "Gochi Hand (font, subset)",
+  "ver": "",
+  "use": "The \"Kid handwriting\" font of the Text tool (a subset, renamed JumpStart Kid handwriting).",
+  "copy": "Copyright (c) 2011, Huerta Tipografica (www.huertatipografica.com.ar),  with Reserved Font Names \"Gochi\" and \"Gochi Hand\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/gochihand"
+ },
+ {
+  "name": "Patrick Hand (font, subset)",
+  "ver": "",
+  "use": "The \"Neat handwriting\" font of the Text tool (a subset, renamed JumpStart Neat handwriting).",
+  "copy": "Copyright (c) 2012 Patrick Wagesreiter (mail@patrickwagesreiter.at)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/patrickhand"
+ },
+ {
+  "name": "Comic Neue (font, subset)",
+  "ver": "",
+  "use": "The \"Comic lettering\" font of the Text tool (a subset, renamed JumpStart Comic lettering).",
+  "copy": "Copyright 2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/comicneue"
+ },
+ {
+  "name": "Gloria Hallelujah (font, subset)",
+  "ver": "",
+  "use": "The \"Notebook\" font of the Text tool (a subset, renamed JumpStart Notebook).",
+  "copy": "Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/gloriahallelujah"
+ },
+ {
+  "name": "Amatic SC (font, subset)",
+  "ver": "",
+  "use": "The \"Tall hand caps\" font of the Text tool (a subset, renamed JumpStart Tall hand caps).",
+  "copy": "Copyright 2015 The Amatic SC Project Authors (https://github.com/googlefonts/AmaticSC)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/amaticsc"
+ },
+ {
+  "name": "Architects Daughter (font, subset)",
+  "ver": "",
+  "use": "The \"Blueprint hand\" font of the Text tool (a subset, renamed JumpStart Blueprint hand).",
+  "copy": "Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/architectsdaughter"
+ },
+ {
+  "name": "Schoolbell (font, subset)",
+  "ver": "",
+  "use": "The \"Chalkboard\" font of the Text tool (a subset, renamed JumpStart Chalkboard).",
+  "copy": "Copyright (c) 2010 by Font Diner, Inc. All rights reserved.",
+  "lic": "Apache License 2.0",
+  "text": "apache",
+  "url": "https://github.com/google/fonts/tree/main/apache/schoolbell"
+ },
+ {
+  "name": "Just Another Hand (font, subset)",
+  "ver": "",
+  "use": "The \"Quick note\" font of the Text tool (a subset, renamed JumpStart Quick note).",
+  "copy": "Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence. http://www.apache.org/licenses/LICENSE-2.0.html",
+  "lic": "Apache License 2.0",
+  "text": "apache",
+  "url": "https://github.com/google/fonts/tree/main/apache/justanotherhand"
+ },
+ {
+  "name": "Rock Salt (font, subset)",
+  "ver": "",
+  "use": "The \"Rough marker\" font of the Text tool (a subset, renamed JumpStart Rough marker).",
+  "copy": "Copyright (c) 2010 by Font Diner, Inc DBA Sideshow. All rights reserved.",
+  "lic": "Apache License 2.0",
+  "text": "apache",
+  "url": "https://github.com/google/fonts/tree/main/apache/rocksalt"
+ },
+ {
+  "name": "Chicle (font, subset)",
+  "ver": "",
+  "use": "The \"Candy wrapper\" font of the Text tool (a subset, renamed JumpStart Candy wrapper).",
+  "copy": "Copyright (c) 2007 Angel Koziupa (sudtipos@sudtipos.com), Copyright (c) 2007 Alejandro Paul (sudtipos@sudtipos.com), with Reserved Font Name \"Chicle\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/chicle"
+ },
+ {
+  "name": "Freckle Face (font, subset)",
+  "ver": "",
+  "use": "The \"Freckles\" font of the Text tool (a subset, renamed JumpStart Freckles).",
+  "copy": "Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Name \"Freckle Face\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/freckleface"
+ },
+ {
+  "name": "Merriweather (font, subset)",
+  "ver": "",
+  "use": "The \"Book serif\" font of the Text tool (a subset, renamed JumpStart Book serif).",
+  "copy": "Copyright 2024 The Merriweather Project Authors (https://github.com/EbenSorkin/Merriweather4) with Reserved Font Name \"Merriweather\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/merriweather"
+ },
+ {
+  "name": "Playfair Display (font, subset)",
+  "ver": "",
+  "use": "The \"Magazine serif\" font of the Text tool (a subset, renamed JumpStart Magazine serif).",
+  "copy": "Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name \"Playfair Display\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/playfairdisplay"
+ },
+ {
+  "name": "Lora (font, subset)",
+  "ver": "",
+  "use": "The \"Story serif\" font of the Text tool (a subset, renamed JumpStart Story serif).",
+  "copy": "Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name \"Lora\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/lora"
+ },
+ {
+  "name": "Bitter (font, subset)",
+  "ver": "",
+  "use": "The \"Sturdy slab\" font of the Text tool (a subset, renamed JumpStart Sturdy slab).",
+  "copy": "Copyright 2011 The Bitter Project Authors (https://github.com/solmatas/BitterPro)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/bitter"
+ },
+ {
+  "name": "Zilla Slab (font, subset)",
+  "ver": "",
+  "use": "The \"Newspaper slab\" font of the Text tool (a subset, renamed JumpStart Newspaper slab).",
+  "copy": "Copyright 2017, The Mozilla Foundation",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/zillaslab"
+ },
+ {
+  "name": "Arvo (font, subset)",
+  "ver": "",
+  "use": "The \"Geometric slab\" font of the Text tool (a subset, renamed JumpStart Geometric slab).",
+  "copy": "Copyright (c) 2010 by Anton Koovit.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/arvo"
+ },
+ {
+  "name": "EB Garamond (font, subset)",
+  "ver": "",
+  "use": "The \"Classic book\" font of the Text tool (a subset, renamed JumpStart Classic book).",
+  "copy": "Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/ebgaramond"
+ },
+ {
+  "name": "Old Standard TT (font, subset)",
+  "ver": "",
+  "use": "The \"Victorian\" font of the Text tool (a subset, renamed JumpStart Victorian).",
+  "copy": "Copyright 2011 The Old Standard Project Authors (amkryukov@gmail.com)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/oldstandardtt"
+ },
+ {
+  "name": "Bevan (font, subset)",
+  "ver": "",
+  "use": "The \"Heavy poster serif\" font of the Text tool (a subset, renamed JumpStart Heavy poster serif).",
+  "copy": "Copyright 2016 The Bevan Project Authors (https://github.com/googlefonts/BevanFont)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/bevan"
+ },
+ {
+  "name": "Yeseva One (font, subset)",
+  "ver": "",
+  "use": "The \"Fashion serif\" font of the Text tool (a subset, renamed JumpStart Fashion serif).",
+  "copy": "Copyright 2012 The Yeseva One Project Authors (lemonad@jovanny.ru), with Reserved Font Name \"Yeseva\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/yesevaone"
+ },
+ {
+  "name": "Diplomata (font, subset)",
+  "ver": "",
+  "use": "The \"Wide fancy\" font of the Text tool (a subset, renamed JumpStart Wide fancy).",
+  "copy": "Copyright 2011 The Diplomata Project Authors (https://github.com/etunni/diplomata), with Reserved Font Name \"Diplomata\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/diplomata"
+ },
+ {
+  "name": "Holtwood One SC (font, subset)",
+  "ver": "",
+  "use": "The \"Woodtype\" font of the Text tool (a subset, renamed JumpStart Woodtype).",
+  "copy": "Copyright 2011 The Holtwood Project Authors (https://github.com/googlefonts/HoltwoodFont)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/holtwoodonesc"
+ },
+ {
+  "name": "Patua One (font, subset)",
+  "ver": "",
+  "use": "The \"Friendly slab\" font of the Text tool (a subset, renamed JumpStart Friendly slab).",
+  "copy": "Copyright (c) 2011 by LatinoType Limitada (info@latinotype.com),  with Reserved Font Names \"Patua\" and \"Patua One\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/patuaone"
+ },
+ {
+  "name": "Space Mono (font, subset)",
+  "ver": "",
+  "use": "The \"Space code\" font of the Text tool (a subset, renamed JumpStart Space code).",
+  "copy": "Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/spacemono"
+ },
+ {
+  "name": "Roboto Mono (font, subset)",
+  "ver": "",
+  "use": "The \"Code\" font of the Text tool (a subset, renamed JumpStart Code).",
+  "copy": "Copyright 2015 The Roboto Mono Project Authors (https://github.com/googlefonts/robotomono)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/robotomono"
+ },
+ {
+  "name": "Share Tech Mono (font, subset)",
+  "ver": "",
+  "use": "The \"Terminal\" font of the Text tool (a subset, renamed JumpStart Terminal).",
+  "copy": "Copyright (c) 2012, Carrois Type Design, Ralph du Carrois (post@carrois.com www.carrois.com), with Reserved Font Name 'Share'",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/sharetechmono"
+ },
+ {
+  "name": "VT323 (font, subset)",
+  "ver": "",
+  "use": "The \"Retro computer\" font of the Text tool (a subset, renamed JumpStart Retro computer).",
+  "copy": "Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/vt323"
+ },
+ {
+  "name": "Silkscreen (font, subset)",
+  "ver": "",
+  "use": "The \"Tiny pixels\" font of the Text tool (a subset, renamed JumpStart Tiny pixels).",
+  "copy": "Copyright 2001 The Silkscreen Project Authors (https://github.com/googlefonts/silkscreen)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/silkscreen"
+ },
+ {
+  "name": "Major Mono Display (font, subset)",
+  "ver": "",
+  "use": "The \"Display mono\" font of the Text tool (a subset, renamed JumpStart Display mono).",
+  "copy": "Copyright 2018 The Major Mono Project Authors (https://github.com/googlefonts/majormono)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/majormonodisplay"
+ },
+ {
+  "name": "Wallpoet (font, subset)",
+  "ver": "",
+  "use": "The \"Digital stencil\" font of the Text tool (a subset, renamed JumpStart Digital stencil).",
+  "copy": "Copyright (c) 2011 by Lars Berggren. All rights reserved.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/wallpoet"
+ },
+ {
+  "name": "Iceland (font, subset)",
+  "ver": "",
+  "use": "The \"Ice digital\" font of the Text tool (a subset, renamed JumpStart Ice digital).",
+  "copy": "Copyright (c) 2011, Cyreal (www.cyreal.org) with Reserved Font Name \"Iceland\".  This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: http://scripts.sil.org/OFL",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/iceland"
+ },
+ {
+  "name": "Gugi (font, subset)",
+  "ver": "",
+  "use": "The \"Robot\" font of the Text tool (a subset, renamed JumpStart Robot).",
+  "copy": "Copyright (c) 2017 by TAE System & Typefaces Co.. All rights reserved.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/gugi"
+ },
+ {
+  "name": "Shrikhand (font, subset)",
+  "ver": "",
+  "use": "The \"Retro bold italic\" font of the Text tool (a subset, renamed JumpStart Retro bold italic).",
+  "copy": "Copyright (c) 2015 Jonny Pinhorn (jonpinhorn.typedesign@gmail.com)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/shrikhand"
+ },
+ {
+  "name": "Righteous (font, subset)",
+  "ver": "",
+  "use": "The \"Retro arcade\" font of the Text tool (a subset, renamed JumpStart Retro arcade).",
+  "copy": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Name \"Righteous\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/righteous"
+ },
+ {
+  "name": "Fascinate (font, subset)",
+  "ver": "",
+  "use": "The \"Art deco\" font of the Text tool (a subset, renamed JumpStart Art deco).",
+  "copy": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Name \"Fascinate\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/fascinate"
+ },
+ {
+  "name": "Faster One (font, subset)",
+  "ver": "",
+  "use": "The \"Speed lines\" font of the Text tool (a subset, renamed JumpStart Speed lines).",
+  "copy": "Copyright 2012 The Faster Project Authors (https://github.com/etunni/faster), with Reserved Font Name 'Faster'",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/fasterone"
+ },
+ {
+  "name": "Knewave (font, subset)",
+  "ver": "",
+  "use": "The \"Paint brush\" font of the Text tool (a subset, renamed JumpStart Paint brush).",
+  "copy": "Copyright (c) 2011 by Tyler Finck. All rights reserved.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/knewave"
+ },
+ {
+  "name": "Sigmar (font, subset)",
+  "ver": "",
+  "use": "The \"Super heavy\" font of the Text tool (a subset, renamed JumpStart Super heavy).",
+  "copy": "Copyright 2011 The Sigmar One Project Authors (https://github.com/googlefonts/sigmarone)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/sigmar"
+ },
+ {
+  "name": "Bagel Fat One (font, subset)",
+  "ver": "",
+  "use": "The \"Bagel\" font of the Text tool (a subset, renamed JumpStart Bagel).",
+  "copy": "Copyright 2022 The Bagel Fat Project Authors (https://github.com/JAMO-TYPEFACE/BagelFat)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/bagelfatone"
+ },
+ {
+  "name": "Rubik Bubbles (font, subset)",
+  "ver": "",
+  "use": "The \"Bubbles\" font of the Text tool (a subset, renamed JumpStart Bubbles).",
+  "copy": "Copyright 2020 The Rubik Filtered Project Authors (https://github.com/NaN-xyz/Rubik-Filtered)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/rubikbubbles"
+ },
+ {
+  "name": "Rubik Mono One (font, subset)",
+  "ver": "",
+  "use": "The \"Block caps\" font of the Text tool (a subset, renamed JumpStart Block caps).",
+  "copy": "Copyright 2015 The Rubik Project Authors (mail@hubertfischer.com)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/rubikmonoone"
+ },
+ {
+  "name": "Nosifer (font, subset)",
+  "ver": "",
+  "use": "The \"Dripping\" font of the Text tool (a subset, renamed JumpStart Dripping).",
+  "copy": "Copyright (c) 2011, Typomondo, with Reserved Font Name \"Nosifer\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/nosifer"
+ },
+ {
+  "name": "Eater (font, subset)",
+  "ver": "",
+  "use": "The \"Monster bite\" font of the Text tool (a subset, renamed JumpStart Monster bite).",
+  "copy": "Copyright (c) 2011, Typomondo, with Reserved Font Name \"Eater\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/eater"
+ },
+ {
+  "name": "Butcherman (font, subset)",
+  "ver": "",
+  "use": "The \"Horror\" font of the Text tool (a subset, renamed JumpStart Horror).",
+  "copy": "Copyright (c) 2011, Typomondo, with Reserved Font Name  \"Butcherman\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/butcherman"
+ },
+ {
+  "name": "Bigshot One (font, subset)",
+  "ver": "",
+  "use": "The \"Circus\" font of the Text tool (a subset, renamed JumpStart Circus).",
+  "copy": "Copyright (c) 2011 by Gesine Todt. All rights reserved.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/bigshotone"
+ },
+ {
+  "name": "Lemon (font, subset)",
+  "ver": "",
+  "use": "The \"Lemonade\" font of the Text tool (a subset, renamed JumpStart Lemonade).",
+  "copy": "Copyright 2011 The Lemon Project Authors (https://github.com/etunni/lemon) with Reserved Font Name \"Lemon\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/lemon"
+ },
+ {
+  "name": "Boogaloo (font, subset)",
+  "ver": "",
+  "use": "The \"Groovy\" font of the Text tool (a subset, renamed JumpStart Groovy).",
+  "copy": "Copyright (c) 2011, John Vargas Beltran (www.johnvargasbeltran.com|john.vargasbeltran@gmail.com), with Reserved Font Name \"Boogaloo\".",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/boogaloo"
+ },
+ {
+  "name": "Londrina Solid (font, subset)",
+  "ver": "",
+  "use": "The \"Hand-cut\" font of the Text tool (a subset, renamed JumpStart Hand-cut).",
+  "copy": "Copyright 2011 The Londrina Solid Authors (https://github.com/marcelommp/Londrina-Typeface), with Reserved Font Name \"Londrina Solid\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/londrinasolid"
+ },
+ {
+  "name": "Mystery Quest (font, subset)",
+  "ver": "",
+  "use": "The \"Mystery\" font of the Text tool (a subset, renamed JumpStart Mystery).",
+  "copy": "Copyright (c) 2012 by Font Diner, Inc DBA Sideshow (diner@fontdiner.com) with Reseved Font Name \"Mystery Quest\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/mysteryquest"
+ },
+ {
+  "name": "Jolly Lodger (font, subset)",
+  "ver": "",
+  "use": "The \"Pirate\" font of the Text tool (a subset, renamed JumpStart Pirate).",
+  "copy": "Copyright (c) 2012 by Font Diner, Inc (diner@fontdiner.com) with Reseved Font Name \"Jolly Lodger\"",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/jollylodger"
+ },
+ {
+  "name": "Fontdiner Swanky (font, subset)",
+  "ver": "",
+  "use": "The \"Diner\" font of the Text tool (a subset, renamed JumpStart Diner).",
+  "copy": "Copyright (c) 2010 by Font Diner, Inc. All rights reserved.",
+  "lic": "Apache License 2.0",
+  "text": "apache",
+  "url": "https://github.com/google/fonts/tree/main/apache/fontdinerswanky"
+ },
+ {
+  "name": "Sancreek (font, subset)",
+  "ver": "",
+  "use": "The \"Saloon\" font of the Text tool (a subset, renamed JumpStart Saloon).",
+  "copy": "Copyright 2011 The Sancreek Project Authors (https://github.com/googlefonts/sancreek)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/sancreek"
+ },
+ {
+  "name": "Ewert (font, subset)",
+  "ver": "",
+  "use": "The \"Wanted poster\" font of the Text tool (a subset, renamed JumpStart Wanted poster).",
+  "copy": "Copyright (c) 2011, Johan Kallas (johankallas@gmail.com), Copyright (c) 2011 Mihkel Virkus (mihkelvirkus@gmail.com) with Reserved Font Name Ewert.",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/ewert"
+ },
+ {
+  "name": "Smokum (font, subset)",
+  "ver": "",
+  "use": "The \"Cowboy\" font of the Text tool (a subset, renamed JumpStart Cowboy).",
+  "copy": "Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.\nhttp://www.apache.org/licenses/LICENSE-2.0.html",
+  "lic": "Apache License 2.0",
+  "text": "apache",
+  "url": "https://github.com/google/fonts/tree/main/apache/smokum"
+ },
+ {
+  "name": "Protest Guerrilla (font, subset)",
+  "ver": "",
+  "use": "The \"Spray stencil\" font of the Text tool (a subset, renamed JumpStart Spray stencil).",
+  "copy": "Copyright 2020 The Protest Project Authors (https://github.com/octaviopardo/Protest)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/protestguerrilla"
+ },
+ {
+  "name": "Grenze (font, subset)",
+  "ver": "",
+  "use": "The \"Gothic serif\" font of the Text tool (a subset, renamed JumpStart Gothic serif).",
+  "copy": "Copyright 2019, The Grenze Project Authors (https://github.com/Omnibus-Type/Grenze)",
+  "lic": "SIL Open Font License 1.1",
+  "text": "ofl",
+  "url": "https://github.com/google/fonts/tree/main/ofl/grenze"
  },
  {
   "name": "three.js r128",

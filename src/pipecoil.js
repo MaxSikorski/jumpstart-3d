@@ -62,7 +62,7 @@ export function initPipeCoil(app, X) {
     for (const id of st.op === "join" ? [parts[0]] : parts) {
       const b = findBody(doc, id);
       b.node.mods = b.node.mods || [];
-      b.node.mods.push({ id: uid("f"), seq, t: "bool", op: st.op, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert().multiply(M4(m))) });
+      b.node.mods.push({ id: uid("f"), seq, t: "bool", g: 90, op: st.op, tool: { ...node, mods: [] }, m: arr(M4(b.m).invert().multiply(M4(m))) });
     }
   }
   function existing(editing) {

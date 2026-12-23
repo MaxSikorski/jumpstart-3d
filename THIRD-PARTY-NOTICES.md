@@ -16,7 +16,7 @@ JumpStart 3D includes the open-source software and fonts below. Their full licen
 - License: MIT
 - Project: https://github.com/sgenoud/replicad
 
-## Open CASCADE Technology (OCCT), as replicad-opencascadejs (1.1.0 (built with opencascade.js))
+## Open CASCADE Technology (OCCT), as replicad-opencascadejs (1.2.1 (built with opencascade.js))
 
 - Used for: The geometry engine (the WebAssembly file the app loads at start).
 - Copyright © Open CASCADE SAS; opencascade.js © Sebastian Alff; build configuration © Steve Genoud
@@ -95,11 +95,11 @@ JumpStart 3D includes the open-source software and fonts below. Their full licen
 - License: MIT (`LICENSES/MIT-three.js-r128.txt`)
 - Project: https://github.com/mrdoob/three.js/tree/r128
 
-## The Text tool's 42 extra fonts (subsets)
+## The Text tool's 140 extra fonts (subsets)
 
-- Used for: The extra fonts of the Text tools (Anton, Bebas Neue, Montserrat, Lobster, Orbitron, Roboto Slab and 36 more). Shortened to the letters the tool needs and renamed "JumpStart <style>", since modified versions may not use a Reserved Font Name.
+- Used for: The extra fonts of the Text tools (Anton, Bebas Neue, Montserrat, Lobster, Orbitron, Roboto Slab and 134 more). Shortened to the letters the tool needs and renamed "JumpStart <style>", since modified versions may not use a Reserved Font Name.
 - Copyright: each font's own holders, listed per file in `LICENSES/fonts-more.txt` and in the app under About → Open-source credits.
-- License: SIL Open Font License 1.1 (`LICENSES/OFL-1.1-fonts.txt`), or Apache License 2.0 for the six marked so, such as Roboto Slab and Ultra (`LICENSES/Apache-2.0-fonts.txt`)
+- License: SIL Open Font License 1.1 (`LICENSES/OFL-1.1-fonts.txt`), or Apache License 2.0 for the 14 marked so, such as Roboto Slab and Ultra (`LICENSES/Apache-2.0-fonts.txt`)
 - Project: https://github.com/google/fonts
 
 ## Flatqueue (3.1.0)

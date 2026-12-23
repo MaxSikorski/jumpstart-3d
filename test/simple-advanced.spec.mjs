@@ -134,6 +134,7 @@ async function enterSketch(page) {
   await page.locator('#sar [data-for="ad-sketch"]').click();
   await page.locator('#plane-seg button').filter({ hasText: 'XY' }).click();
   await expect.poll(() => page.evaluate(() => !!window.__app.sketcher.active)).toBe(true);
+  await settle(page); // the view turns to the plane first
 }
 async function settle(page) {
   for (let ok = 0; ok < 2;) {

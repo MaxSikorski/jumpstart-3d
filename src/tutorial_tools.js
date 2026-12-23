@@ -104,7 +104,7 @@ const BEGINNER = [
   B({ id: "b-t-cutter", level: "Proficient", minutes: "8-10", item: "Cookie Cutter", title: "Cookie cutter", blurb: "Draw your own shape and turn it into a cutter. Learn Sketch and Extrude.",
     learn: ["Sketch", "Extrude", "Shell"],
     steps: [nameStep("Cookie Cutter", "Lopez, Maria, Cookie Cutter"),
-      step("Start a sketch", "Sketch", "sketch", S("#bb-sketch", "#bb-dd-draw"), ["Open <b>Draw ▾ → Sketch</b>, then click the workplane."], "A sketch is a flat drawing that becomes a 3D shape.", (t) => t.sketches().length > 0),
+      step("Start a sketch", "Sketch", "sketch", S("#bb-sketch", "#bb-dd-draw"), ["Open <b>Draw ▾ → Sketch on…</b>, then click the workplane."], "A sketch is a flat drawing that becomes a 3D shape.", (t) => t.sketches().length > 0),
       step("Draw the outline", "Line", "line", S("#sk-line, #sk-rect"), ["Pick <b>Line</b> and click two points: that's one side. The Line tool puts itself down after each line.", "Pick <b>Line</b> again (or press <b>L</b>), click the end of the last line and click the next corner. Keep going round a shape about 60 mm across (a tree, a house, a star) and finish on your very first point.", "When the shape fills with colour it's closed. Stay in the sketch for the next step."],
         "The outline must be closed (end where it started) so it becomes a solid.", (t) => t.sketchLines(3)),
       step("Extrude it", "Extrude", "extrude", S("#sk-extrude"), ["In the sketch panel on the right, click <b>Extrude (E)</b>.", "Your shape is picked for you (it's shaded). Don't click it again, or you'll un-pick it. Type <b>Distance 15</b> and click <b>OK</b>."],

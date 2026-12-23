@@ -5,6 +5,7 @@ import { store, findSketch, regionsFor, userLoops, regionOwners } from "./store.
 import { planeMatrix, regionGeometry, textOutlines, sketchImageMesh } from "./scene.js";
 import { sketchTexts } from "./store.js";
 import { textBounds } from "./textgeo.js";
+import { shapesNow, loadShapes } from "./sketchshapesload.js"; // jumpstart-3d: startup weight. the ready-made shapes load when the Shapes tool is first picked
 import {
   resolveSketch, sampleCurve, distToCurve, intersect, curvePairs, trimSpan, curvePoint, d2, normAng, angIn, makeSplineCurve, nearestOnCurve,
 } from "./regions.js";
@@ -12,7 +13,7 @@ import { uid, parseLength, fmt, round, el } from "./util.js";
 import { getUnit } from "./units.js";
 import { CONSTRAINTS, CONSTRAINT_BADGES, solveSketch, normalizeSketch, conKey, editVerdict, pruneConstraints, pickKind, wants, addConstraint, glyphSpots, autoConstrain, isPinned } from "./constraints.js";
 import { buildDim, dimGraphics, measureDim } from "./dims.js";
-import { evalExpr, exprScope } from "./params.js"; // jumpstart-3d: parameters
+import { applyParams, evalExpr, exprScope } from "./params.js"; // jumpstart-3d: parameters
 import * as sketchMirror from "./sketchmirror.js"; // jumpstart-3d: sketch mirror
 import { layoutBadges } from "./badgelayout.js"; // jumpstart-3d: badge layout (F10)
 
@@ -45,6 +46,7 @@ export const SKETCH_TOOLS = {
   arc3: { label: "3-point arc", key: "A", fields: [] },
   arcc: { label: "Center arc", fields: ["Radius", "Sweep"] },
   polygon: { label: "Polygon", key: "P", fields: ["Radius", "Sides"] },
+  shape: { label: "Shapes", fields: ["Size", "Angle"] },
   spline: { label: "Spline", fields: [] },
   freehand: { label: "Freehand", key: "H", fields: [] },
   point: { label: "Point", fields: [] },
@@ -58,6 +60,10 @@ export const SKETCH_TOOLS = {
 
 // ---------------------------------------------------------------- doc ops
 export { normalizeSketch }; // jumpstart-3d: moved to constraints.js so params.js can use it
+// a placed shape's loops into the sketch (see shapeEntities in sketchshapes.js)
+export function addShapeLoops(sk, loops) {
+  sk.ents.push(...shapesNow().shapeEntities(loops, (q) => addPt(sk, q), () => uid("e")));
+}
 // every sketch point an entity uses (splines use a list of fit points)
 export function entPts(e) {
   return [e.a, e.b, e.c, e.p, ...(e.pts || [])].filter(Boolean);
@@ -91,12 +97,15 @@ export class Sketcher {
     this.hover = null;
     this.snapOn = true;
     this.polySides = 6;
+    // Shapes: the ready-made outline to place (sketchshapes.js), its turn and mirror
+    this.shapeKind = "heart"; this.shapeAngle = 0; this.shapeFlip = false;
     this.input = this.makeInput();
     this.vp.container.append(this.input.root);
     // grid drawn on the sketch plane while sketching (spacing follows the zoom)
     this.gridGroup = new THREE.Group();
     this.gridGroup.matrixAutoUpdate = false;
     this.vp.world.add(this.gridGroup);
+    (this.vp.gridHide = this.vp.gridHide || []).push(this.gridGroup);
     this.gridKey = "";
     this.coord = this.vp.addLabel("coord");
     this.coord.hidden = true;
@@ -108,10 +117,31 @@ export class Sketcher {
       hover: (e) => this.move(e),
       dblclick: () => this.finishChain(),
       leave: () => { this.cursor = null; this.coord.hidden = true; this.redraw(); },
-      // on touch, a drag only belongs to the sketch when it grabs geometry with Select
-      wantsTouch: (e) => { if (!this.sketch) return false; if (this.tool === "freehand") return true; if (this.tool !== "select") return false; const raw = this.to2d(e); return !!(raw && this.pickEnt(raw)); },
-      // a second finger came down: a freehand stroke in progress is dropped (that was a pinch)
-      cancel: () => { if (this.free) { this.free = null; this.redraw(); } },
+      // on touch, a drag belongs to the sketch when it grabs geometry with Select, and always
+      // with a drawing tool: a finger draws (press, drag, lift) instead of turning the view
+      wantsTouch: (e) => { if (!this.sketch) return false; if (this.tool === "freehand" || this.fingerDraws()) return true; if (this.tool !== "select") return false; const raw = this.to2d(e); return !!(raw && this.pickEnt(raw)); },
+      // a second finger came down: a freehand stroke in progress is dropped; a shape being drawn
+      // with a finger is finished where it is and picked, so the pinch that follows sizes it
+      cancel: () => {
+        if (this.free) { this.free = null; this.redraw(); }
+        if (this.fdraw) this.fingerLift(null, true);
+        // jumpstart-3d: the first finger of a pinch landed on a line: that is not a drag of the line (it stopped the pinch from sizing the shape), and not a pick
+        // either, so what was picked before stays picked: a pinch sizes that, or zooms the view
+        if (this.drag) {
+          if (this.drag.moved) store.setPreview(null);
+          this.sel = this.drag.selBefore; this.drag = null; this.cursor = null; this.redraw();
+          this.app.onSketchSelection && this.app.onSketchSelection();
+        }
+      },
+      // while a drawing tool is in hand a finger never turns the view (the sketch lies flat facing
+      // you): one finger on empty space slides the view, two fingers pan and zoom, or pinch shapes
+      // picked to size them. With no tool in hand (Select) a finger turns the view as usual.
+      flatNav: () => !!this.sketch && this.tool !== "select",
+      tapPicks: () => !!this.sketch && this.tool === "select", // jumpstart-3d: a quick short finger slide counts as a tap only here (viewport.js)
+      dblTap: () => this.tool === "spline" && !!this.state, // jumpstart-3d: only here do two quick taps mean "finished" (viewport.js); they add no point
+      pinchStart: (c, pts) => this.pinchStart(c, pts),
+      pinch: (k) => this.pinchMove(k),
+      pinchEnd: () => this.pinchEnd(),
     };
   }
 
@@ -136,12 +166,17 @@ export class Sketcher {
       const y = new THREE.Vector3().crossVectors(n, new THREE.Vector3(...sk.plane.x));
       const regs = regionsFor(sk);
       let center = new THREE.Vector3(...sk.plane.o);
-      let dist = Math.max(120, this.vp.view.dist * 0.8);
+      // keep the zoom the user had (zooming in on a face made the camera jump); only back off
+      // when the sketch wouldn't fit on screen
+      // jumpstart-3d: that is for a sketch on a body's face. One on a plane comes closer or fits, as before the JumpStart original 3.0.8.81: at
+      // the unchanged distance the grid snapped to 5 mm
+      const onFace = !!sk.onBody;
+      let dist = onFace ? this.vp.view.dist : Math.max(120, this.vp.view.dist * 0.8);
       if (sk.pts.length) {
         const b = new THREE.Box3();
         for (const p of sk.pts) b.expandByPoint(new THREE.Vector3(p.x, p.y, 0).applyMatrix4(this.mat));
         const fp = this.vp.fitParams(b);
-        center = fp.target; dist = Math.max(60, fp.dist);
+        center = fp.target; dist = Math.max(60, fp.dist, onFace ? this.vp.view.dist : 0);
       } else {
         // keep looking at the area the user was viewing, projected onto the plane
         const t = this.vp.view.target.clone();
@@ -194,6 +229,16 @@ export class Sketcher {
     this.hideInput();
     this.redraw();
     this.app.onSketchTool && this.app.onSketchTool(t);
+    if (t === "shape" && !shapesNow()) this.needShapes(); // jumpstart-3d: startup weight
+  }
+  // jumpstart-3d: startup weight. The Shapes tool was picked before its outlines are here: fetch them once, then redraw the tool's panel. A click made
+  // meanwhile places nothing; after a failed download the message says so, and the next click (or picking Shapes again) tries again.
+  needShapes() {
+    if (this.shapesWait) return;
+    this.shapesWait = loadShapes().then(
+      () => { this.shapesWait = null; if (this.active && this.tool === "shape") { this.app.onSketchTool && this.app.onSketchTool("shape"); this.redraw(); } },
+      (err) => { this.shapesWait = null; console.warn("Sketch shapes did not load", err); if (this.active && this.tool === "shape") this.app.toast && this.app.toast("The shapes could not be loaded: " + ((err && err.message) || "check the connection") + ". Then click in the sketch to try again.", "err"); },
+    );
   }
 
   // ------------------------------------------------------------ coordinates
@@ -209,10 +254,40 @@ export class Sketcher {
   // shape centers), worked out once per version of the sketch rather than on every pointer move.
   // It comes from the saved sketch, which stays put while a drag is previewed; each one lists
   // the points it depends on, so what's being dragged doesn't snap to itself.
+  // A sketch on a face: the face's box in the sketch, from its outline (projected in when the
+  // sketch was made). The grid starts at the face's corner, so grid points line up with its edges,
+  // and its corners, middles, quarters and thirds snap, instead of a grid that starts somewhere
+  // off the face (the world's origin).
+  faceBox(sk) {
+    if (!sk || !sk.faceCenter) return null;
+    const base = (this.active && findSketch(store.doc, this.active)) || sk;
+    if (this._fb && this._fb.sk === base) return this._fb.box;
+    let mn = [Infinity, Infinity], mx = [-Infinity, -Infinity];
+    for (const c of resolveSketch(base)) {
+      if (!c.proj || c.t === "point") continue;
+      for (const q of sampleCurve(c)) { mn = [Math.min(mn[0], q[0]), Math.min(mn[1], q[1])]; mx = [Math.max(mx[0], q[0]), Math.max(mx[1], q[1])]; }
+    }
+    const box = isFinite(mn[0]) && mx[0] - mn[0] > 1e-6 && mx[1] - mn[1] > 1e-6 ? { min: mn, max: mx } : null;
+    this._fb = { sk: base, box };
+    return box;
+  }
+  // where the grid starts: the face's corner (a face sketch) or the sketch's origin
+  gridOrigin(sk) { const b = this.faceBox(sk); return b ? b.min : [0, 0]; }
   snapCands(sk) {
     const base = (this.active && findSketch(store.doc, this.active)) || sk;
     if (this._snapC && this._snapC.sk === base) return this._snapC.list;
     const list = [], curves = resolveSketch(base);
+    // the face's corners, edge middles, quarters and thirds, and its middle lines' ends
+    const fb = this.faceBox(base);
+    if (fb) {
+      const [x0, y0] = fb.min, [x1, y1] = fb.max;
+      for (const fx of [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1]) for (const fy of [0, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4, 1]) {
+        const edge = fx === 0 || fx === 1 || fy === 0 || fy === 1, half = (fx === 1 / 2 && (fy === 0 || fy === 1)) || (fy === 1 / 2 && (fx === 0 || fx === 1));
+        if (!edge) continue; // along the face's edges (its middle is the face center already)
+        const corner = (fx === 0 || fx === 1) && (fy === 0 || fy === 1);
+        list.push({ p: [x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy], kind: corner ? "face corner" : half ? "face middle" : "face edge", pr: corner ? 4 : half ? 3 : 2, deps: [] });
+      }
+    }
     const deps = (c) => (c.src ? entPts(c.src) : []);
     for (const p of base.pts) list.push({ p: [p.x, p.y], kind: "point", pr: 5, pid: p.id, deps: [p.id] });
     for (const c of curves) {
@@ -277,7 +352,7 @@ export class Sketcher {
     const g = this.snapStep();
     let p = [...raw];
     const guides = [];
-    if (g > 0) p = [round(p[0], g), round(p[1], g)];
+    if (g > 0) { const o = this.gridOrigin(sk); p = [o[0] + round(p[0] - o[0], g), o[1] + round(p[1] - o[1], g)]; }
     if (anchor) {
       if (Math.abs(raw[1] - anchor[1]) < tol * 0.7) { p[1] = anchor[1]; guides.push("h"); }
       if (Math.abs(raw[0] - anchor[0]) < tol * 0.7) { p[0] = anchor[0]; guides.push("v"); }
@@ -343,7 +418,8 @@ export class Sketcher {
     const c = this.plane.projectPoint(this.vp.view.target, new THREE.Vector3()).applyMatrix4(this.inv);
     const major = step * 10;
     const ext = Math.ceil((this.px() * Math.max(this.vp.w, this.vp.h) * 0.8) / major) * major;
-    const cx = Math.round(c.x / major) * major, cy = Math.round(c.y / major) * major;
+    const go = this.gridOrigin(sk);
+    const cx = go[0] + Math.round((c.x - go[0]) / major) * major, cy = go[1] + Math.round((c.y - go[1]) / major) * major;
     const key = [step, cx, cy, ext, theme.name, this.app.snapOn].join("|");
     if (key === this.gridKey) return;
     this.clearGrid();
@@ -354,9 +430,9 @@ export class Sketcher {
     const n = Math.round(ext / step);
     for (let i = -n; i <= n; i++) {
       const x = cx + i * step, y = cy + i * step;
-      const arr = Math.round(x / step) % 10 === 0 ? maj : minor;
+      const arr = Math.round((x - go[0]) / step) % 10 === 0 ? maj : minor;
       arr.push(x, cy - ext, 0, x, cy + ext, 0);
-      const arr2 = Math.round(y / step) % 10 === 0 ? maj : minor;
+      const arr2 = Math.round((y - go[1]) / step) % 10 === 0 ? maj : minor;
       arr2.push(cx - ext, y, 0, cx + ext, y, 0);
     }
     const T = this.vp.gridStyle === "workplane" ? theme.c.wp : theme.c.lines;
@@ -378,7 +454,7 @@ export class Sketcher {
     const step = this.snapStep();
     const dp = step && step < 1 ? Math.min(3, Math.ceil(-Math.log10(step))) : 1;
     this.coord.hidden = false;
-    const SNAP_NAMES = { point: "Point", origin: "Origin", "face center": "Face center", center: "Center", mid: "Midpoint", quad: "Quadrant", int: "Intersection", on: "On curve" };
+    const SNAP_NAMES = { point: "Point", origin: "Origin", "face center": "Face center", "face corner": "Face corner", "face middle": "Middle of face edge", "face edge": "Along face edge", center: "Center", mid: "Midpoint", quad: "Quadrant", int: "Intersection", on: "On curve" };
     const what = SNAP_NAMES[cur.kind];
     const ddp = getUnit() === "in" ? 3 : dp;
     this.coord.textContent = (what ? what + " · " : "") + `${skDisp(p[0], ddp)}, ${skDisp(p[1], ddp)} ${getUnit()}`;
@@ -482,6 +558,7 @@ export class Sketcher {
     const raw = this.to2d(e);
     if (!raw) return false;
     this.cursorPx = this.vp.local(e);
+    this.lastTouch = !!(e && e.pointerType === "touch");
     const t = this.tool;
     if (t === "select") return this.selectDown(e, raw);
     if (t === "trim") { this.doTrim(raw); return true; }
@@ -489,10 +566,23 @@ export class Sketcher {
     if (t.startsWith("c-")) { this.constraintPick(this.pickEnt(raw)); return true; }
     if (t === "mirror") return sketchMirror.click(this, raw); // jumpstart-3d: sketch mirror
     if (t === "freehand") { this.freeDown(raw, e); return true; }
-    const s = this.snap(raw, this.state && this.state.anchor);
-    this.click(s, e);
-    this.app.status && this.app.status(); // jumpstart-3d: stale hint. the status line follows every click (after the first corner it asks for the opposite one)
+    if (t === "shape" && !shapesNow()) { this.needShapes(); return true; } // jumpstart-3d: startup weight
+    if (e && e.pointerType && this.vp.touchMode && this.fingerDraws()) {
+      this.fingerDown(e);
+      // jumpstart-3d: the second click and later ones land where the finger lifts, so a pinch to zoom half way through a shape adds nothing to it
+      if (this.state) { this.cursor = this.snap(raw, this.state.anchor); this.preview(); return true; }
+    }
+    this.clickAt(raw, e);
     return true;
+  }
+  clickAt(raw, e) { // jumpstart-3d: one click of a drawing tool (a press, or a finger lifting: see fingerLift)
+    const s = this.snap(raw, this.state && this.state.anchor);
+    const n0 = this.sketch.ents.length, had = !!this.state, tool = this.tool;
+    this.click(s, e);
+    // a shape finished with taps of a finger: the tool is put away (not lines: a chain of lines
+    // goes on until a double tap)
+    if (e && e.pointerType === "touch" && had && !this.state && tool === this.tool && tool !== "line" && (this.sketch?.ents.length || 0) > n0) this.releaseTool(tool);
+    this.app.status && this.app.status(); // jumpstart-3d: stale hint. the status line follows every click (after the first corner it asks for the opposite one)
   }
   move(e) {
     if (!this.sketch) return;
@@ -500,6 +590,10 @@ export class Sketcher {
     if (!raw) return;
     this.cursorPx = this.vp.local(e);
     this.rawCursor = raw;
+    if (this.fdraw && !this.fdraw.moved && Math.hypot(e.clientX - this.fdraw.x, e.clientY - this.fdraw.y) > 12) {
+      this.fdraw.moved = true;
+      if (this.sel.size) { this.sel.clear(); this.app.onSketchSelection && this.app.onSketchSelection(); }
+    }
     if (this.drag) return this.dragMove(raw, e);
     if (this.tool === "mirror") return sketchMirror.hover(this, raw); // jumpstart-3d: sketch mirror
     if (this.tool === "freehand") { this.freeMove(raw, e); return; }
@@ -515,9 +609,146 @@ export class Sketcher {
     this.showCoord();
     this.preview();
   }
-  up() {
+  up(e) {
     if (this.drag) this.dragEnd();
     if (this.free) this.freeUp();
+    if (this.fdraw) this.fingerLift(e, !!e && e.type === "pointercancel"); // jumpstart-3d: a cancelled touch draws nothing
+  }
+
+  // ------------------------------------------------------------ drawing with a finger
+  // On a touch screen a drawing tool takes a finger drag: the press is the first click (a corner,
+  // a center, a line's start), dragging shows the shape and lifting is the second click. Taps
+  // still work click by click (a chain of lines, three-click arcs). The shape just drawn is
+  // picked, and pinching it with two fingers makes it bigger or smaller.
+  fingerDraws() {
+    return !["select", "trim", "dim", "freehand", "text", "point", "mirror"].includes(this.tool) && !this.tool.startsWith("c-");
+  }
+  fingerDown(e) {
+    const sk = this.sketch;
+    // (what's picked stays picked until this finger really draws: it may be the first finger of a
+    // pinch that sizes it)
+    this.fdraw = { x: e.clientX, y: e.clientY, moved: false, fresh: !this.state, before: new Set(sk.ents.map((x) => x.id)), touch: e.pointerType === "touch" };
+    if (!this.fingerTold) {
+      this.fingerTold = true;
+      this.app.toast && this.app.toast("Draw with a finger: press, drag and lift. Pinch a shape you drew to make it bigger or smaller. Two fingers elsewhere move and zoom the view.");
+    }
+  }
+  fingerLift(e, early) {
+    const f = this.fdraw;
+    this.fdraw = null;
+    if (f && !f.fresh) { const q = !early && this.state && e && this.to2d(e); if (q) this.clickAt(q, e); return; } // jumpstart-3d: a later click, where the finger lifts
+    // a second finger came down before the first one moved: that's a pinch, not a shape
+    if (f && early && (!f.moved || e)) { this.state = null; this.hideInput(); this.redraw(); return; }
+    if (!f || !f.moved || !this.state) return;
+    // the second click goes where the finger let go (or where the shape got to, when a second
+    // finger came down)
+    const raw = e ? this.to2d(e) : this.cursor ? this.cursor.p : this.rawCursor;
+    if (!raw) return;
+    const s = e ? this.snap(raw, this.state.anchor) : (this.cursor || { p: raw });
+    const tool = this.tool;
+    this.click(s, e || {});
+    // a line drawn with a finger ends where the finger lifts, and the Line tool stays ready for
+    // the next one (drag after drag)
+    if (tool === "line" && this.state) { this.state = null; this.hideInput(); }
+    if (tool === "line" && this.tool !== "line") this.setTool("line");
+    // pick what was just drawn
+    const sk = this.sketch;
+    if (sk) {
+      const made = sk.ents.filter((x) => !f.before.has(x.id)).map((x) => x.id);
+      // drawn with a finger and finished: the tool is put away, so the next touch turns the view
+      // (tap the tool again, or press its key, to draw another); the shape stays picked
+      if (made.length && !this.state && f.touch) this.releaseTool(tool);
+      if (made.length && !this.state) { this.sel = new Set(made); this.redraw(); this.app.onSketchSelection && this.app.onSketchSelection(); }
+    }
+    this.app.status && this.app.status(); // jumpstart-3d: stale hint
+  }
+
+  // ------------------------------------------------------------ pinch to size
+  // Two fingers on (or around) the picked shapes: spreading them makes the shapes bigger,
+  // pinching smaller, about their middle. Dimensions on them scale along.
+  pinchStart(c, pts) {
+    const sk = this.sketch;
+    if (!sk || !this.sel.size || this.state || this.drag) return false;
+    const ents = sk.ents.filter((x) => this.sel.has(x.id));
+    const P = new Map(sk.pts.map((q) => [q.id, q]));
+    const pids = new Set();
+    for (const x of ents) for (const id of entPts(x)) pids.add(id);
+    // the shapes' box on screen, with room for fingers
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const corners = [];
+    for (const x of ents) {
+      if (x.t === "circle") { const q = P.get(x.c); if (q) corners.push([q.x - x.r, q.y - x.r], [q.x + x.r, q.y + x.r]); }
+      else for (const id of entPts(x)) { const q = P.get(id); if (q) corners.push([q.x, q.y]); }
+      if (x.t === "text") { const q = P.get(x.p), b = q && textBounds({ str: x.str, size: x.size || 10, x: q.x, y: q.y, angle: x.angle || 0, font: x.font || "sans" }); if (b) corners.push([b.minX, b.minY], [b.maxX, b.maxY]); } // jumpstart-3d: a text is as big as its letters, not as its one point
+      if (x.t === "arc") { const cc = P.get(x.c), a = P.get(x.a); if (cc && a) { const r = Math.hypot(a.x - cc.x, a.y - cc.y); corners.push([cc.x - r, cc.y - r], [cc.x + r, cc.y + r]); } }
+    }
+    if (!corners.length) return false;
+    let mx0 = Infinity, my0 = Infinity, mx1 = -Infinity, my1 = -Infinity;
+    for (const [x, y] of corners) {
+      mx0 = Math.min(mx0, x); my0 = Math.min(my0, y); mx1 = Math.max(mx1, x); my1 = Math.max(my1, y);
+      const q = this.vp.project(new THREE.Vector3(x, y, 0).applyMatrix4(this.mat));
+      x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]);
+    }
+    if (!(Math.max(mx1 - mx0, my1 - my0) > 1e-6)) return false; // jumpstart-3d: only a point is picked: it has no size, so the pinch zooms the view
+    const pad = 60;
+    const inside = (p) => { const [lx, ly] = this.vp.local(p); return lx > x0 - pad && lx < x1 + pad && ly > y0 - pad && ly < y1 + pad; };
+    if (!inside(c) && !(pts || []).some(inside)) return false;
+    const mid = [(mx0 + mx1) / 2, (my0 + my1) / 2];
+    // a circle on its own grows about its center
+    if (ents.length === 1 && ents[0].t === "circle") { const q = P.get(ents[0].c); if (q) { mid[0] = q.x; mid[1] = q.y; } }
+    // jumpstart-3d: a point that stays put (on the origin, Fixed, or a face's own edge) is what the shapes grow about; with two of them, or with a
+    // dimension that follows a parameter, sizing by hand would fight the sketch, so the pinch zooms the view instead
+    const held = [...pids].filter((id) => isPinned(sk, id)), eids = new Set(ents.map((x) => x.id));
+    if (held.length > 1 || (sk.cons || []).some((k) => k.t === "dim" && k.expr && k.k !== "ang" && this.dimWithin(k, pids, eids))) return false;
+    if (held.length) { const q = P.get(held[0]); mid[0] = q.x; mid[1] = q.y; }
+    this.pinchSt = {
+      id: this.active, mid, k: 1,
+      orig: new Map([...pids].map((id) => { const q = P.get(id); return [id, [q.x, q.y]]; }).filter((x) => x[1])),
+      ents: new Set(ents.map((x) => x.id)), size0: Math.max(mx1 - mx0, my1 - my0),
+    };
+    this.vp.canvas.style.cursor = "default";
+    return true;
+  }
+  // jumpstart-3d: does this dimension measure only these points and shapes?
+  dimWithin(c, pids, eids) {
+    const refs = [c.p1, c.p2, c.p].filter(Boolean), es = [c.e, c.e1, c.e2].filter(Boolean);
+    return refs.length + es.length > 0 && refs.every((id) => pids.has(id)) && es.every((id) => eids.has(id));
+  }
+  pinchMove(k) {
+    const ps = this.pinchSt;
+    if (!ps) return;
+    // never so small it vanishes; steps of 1% so the sizes come out tidy
+    k = Math.max(0.05, Math.round(k * 100) / 100);
+    k = Math.max(k, Math.min(1, 0.5 / ps.size0)); // jumpstart-3d: a shape already under 0.5 mm does not jump up to it
+    ps.k = k;
+    store.setPreview((doc) => {
+      const sk = findSketch(doc, ps.id);
+      if (!sk) return;
+      for (const q of sk.pts) if (ps.orig.has(q.id)) { const o = ps.orig.get(q.id); q.x = ps.mid[0] + (o[0] - ps.mid[0]) * k; q.y = ps.mid[1] + (o[1] - ps.mid[1]) * k; }
+      const pidsIn = new Set(ps.orig.keys());
+      for (const x of sk.ents) if (ps.ents.has(x.id)) {
+        if (x.t === "circle") x.r *= k;
+        if (x.t === "text" && x.size) x.size *= k;
+      }
+      // a dimension measuring only what's being sized grows along with it
+      for (const c of sk.cons || []) {
+        if (c.t !== "dim" || c.k === "ang") continue;
+        if (this.dimWithin(c, pidsIn, ps.ents)) c.v *= k;
+      }
+      solveSketch(sk, pidsIn);
+      normalizeSketch(sk);
+      applyParams(doc); // jumpstart-3d: parameters. whatever is worked out from a dimension that grew follows in the same step
+    });
+    this.redraw();
+  }
+  pinchEnd() {
+    const ps = this.pinchSt;
+    this.pinchSt = null;
+    if (!ps) return;
+    if (Math.abs(ps.k - 1) < 0.005) { store.setPreview(null); this.redraw(); return; }
+    store.commitPreview("Resize sketch shapes");
+    this.redraw();
+    this.app.toast && this.app.toast(`Sized to ${Math.round(ps.k * 100)}%`);
   }
 
   // ------------------------------------------------------------ freehand
@@ -527,7 +758,7 @@ export class Sketcher {
   // with editable points. Its ends join points already in the sketch when they start or stop on one.
   freeDown(raw, e) {
     const s = this.snap(raw, null);
-    this.free = { pts: [s.pid ? s.p : raw], startPid: s.pid || null, pen: e && e.pointerType === "pen" };
+    this.free = { pts: [s.pid ? s.p : raw], startPid: s.pid || null, pen: e && e.pointerType === "pen", touch: e && e.pointerType === "touch" };
     this.redraw();
   }
   freeMove(raw, e) {
@@ -572,6 +803,8 @@ export class Sketcher {
         sk.ents.push({ id: uid("e"), t: "spline", pts: ids, closed: !!shape.closed && ids.length >= 3 });
       }
     });
+    // drawn with a finger: the tool is put away, so the next touch turns the view
+    if (f.touch) this.releaseTool("freehand");
     this.redraw();
     this.app.status && this.app.status();
   }
@@ -736,6 +969,13 @@ export class Sketcher {
       });
       return this.done();
     }
+    if (t === "shape") {
+      const loops = this.shapeLoops(st.start, p);
+      if (!loops) return;
+      const sh = shapesNow().shapeById(this.shapeKind);
+      this.edit(sh.name, (sk) => addShapeLoops(sk, loops));
+      return this.done();
+    }
     if (t === "arc3") {
       if (st.step === 1) { if (d2(st.start, p) < 1e-6) return; st.end = p; st.step = 2; st.anchor = null; this.preview(); return; }
       const arc = arcFrom3(st.start, st.end, p);
@@ -773,7 +1013,21 @@ export class Sketcher {
     this.redraw();
     this.app.status && this.app.status();
   }
+  // A shape drawn with a finger is finished: put the tool away (the sketch stays open), so a
+  // finger on the screen turns the view again. The tool comes back from the toolbar or its key.
+  releaseTool(tool) {
+    if (this.tool !== tool || this.tool === "select") return;
+    this.setTool("select");
+    if (!this.releaseTold) {
+      this.releaseTold = true;
+      const LABEL = { rect: "Rectangle", rect3: "Rectangle", rectc: "Rectangle", circle: "Circle", arc3: "Arc", arcc: "Arc", polygon: "Polygon", line: "Line", spline: "Spline", shape: "Shapes", freehand: "Freehand" };
+      const KEY = { rect: "R", rect3: "R", rectc: "R", circle: "C", line: "L", arc3: "A", polygon: "P", freehand: "H" };
+      const name = LABEL[tool] || "the tool", key = KEY[tool];
+      this.app.toast && this.app.toast(`Done: ${name} put away, so your finger turns the view. Tap ${name}${key ? ` (or press ${key})` : ""} to draw another.`);
+    }
+  }
   finishChain() {
+    if (this.tool === "line" && this.state && this.lastTouch) { this.done(); this.releaseTool("line"); return; }
     if (this.tool === "line" && this.state) this.done();
     if (this.tool === "spline" && this.state) this.finishSpline();
   }
@@ -837,6 +1091,10 @@ export class Sketcher {
       const ang = Math.atan2(p[1] - st.start[1], p[0] - st.start[0]) || 0;
       return [st.start[0] + (v0 / 2) * Math.cos(ang), st.start[1] + (v0 / 2) * Math.sin(ang)];
     }
+    if (t === "shape" && v0 != null) {
+      const ang = Math.atan2(p[1] - st.start[1], p[0] - st.start[0]) || 0;
+      return [st.start[0] + (v0 / 2) * Math.cos(ang), st.start[1] + (v0 / 2) * Math.sin(ang)];
+    }
     if (t === "polygon" && v0 != null) {
       const ang = Math.atan2(p[1] - st.start[1], p[0] - st.start[0]) || Math.PI / 2;
       return [st.start[0] + v0 * Math.cos(ang), st.start[1] + v0 * Math.sin(ang)];
@@ -871,6 +1129,15 @@ export class Sketcher {
     return [s, p];
   }
   circleR(c, p) { return d2(c, p); }
+  // the shape being placed: centred where you clicked; its size is twice the distance to the
+  // pointer (or typed); upright unless an angle is typed or set
+  shapeLoops(c, p) {
+    const M = shapesNow(); // jumpstart-3d: startup weight
+    const size = this.fieldVal(0) ?? 2 * d2(c, p);
+    if (!M || !(size > 1e-6)) return null;
+    const ang = this.fieldVal(1) ?? this.shapeAngle ?? 0;
+    return M.placeShape(M.shapeById(this.shapeKind), c, size, ang * DEG, this.shapeFlip);
+  }
   polyPts(c, p) {
     const r = d2(c, p);
     if (r < 1e-6) return null;
@@ -934,7 +1201,7 @@ export class Sketcher {
 
   // ------------------------------------------------------------ select & drag
   selectDown(e, raw) {
-    const hit = this.pickEnt(raw);
+    const hit = this.pickEnt(raw), selBefore = new Set(this.sel); // jumpstart-3d: selBefore: put back when a second finger makes it a pinch
     if (!hit) {
       if (!e.shiftKey) this.sel.clear();
       this.redraw();
@@ -957,7 +1224,7 @@ export class Sketcher {
     // jumpstart-3d: fixed constraint. A pinned point (on the origin, or Fixed) stays and the solver moves the rest about it: a drag is refused only when the grabbed point is pinned, or when every point of the shape is
     else if (hit.startsWith("pt:") ? isPinned(sk, pids[0]) : pids.length && pids.every((pid) => isPinned(sk, pid))) pids = [];
     const textEnt = !hit.startsWith("pt:") && sk.ents.find((x) => x.id === hit && x.t === "text");
-    this.drag = { start: raw, pids, orig: new Map(sk.pts.filter((p) => pids.includes(p.id)).map((p) => [p.id, [p.x, p.y]])), moved: false, hit, add: e.shiftKey, text: textEnt ? textEnt.id : null };
+    this.drag = { start: raw, pids, orig: new Map(sk.pts.filter((p) => pids.includes(p.id)).map((p) => [p.id, [p.x, p.y]])), moved: false, hit, add: e.shiftKey, text: textEnt ? textEnt.id : null, selBefore };
     this.redraw();
     return true;
   }
@@ -1567,6 +1834,7 @@ export class Sketcher {
       this.showInput(["Width", "Height"], [fmt(Math.abs(b[0] - a[0]), 2), fmt(Math.abs(b[1] - a[1]), 2)], at);
     } else if (t === "circle") this.showInput(["Diameter"], [fmt(d2(st.start, p) * 2, 2)], at);
     else if (t === "polygon") this.showInput(["Radius", "Sides"], [fmt(d2(st.start, p), 2), String(this.polySides)], at);
+    else if (t === "shape") this.showInput(["Size", "Angle"], [fmt(d2(st.start, p) * 2, 2), fmt(this.shapeAngle || 0, 1)], at);
     else if (t === "arcc") {
       if (st.step === 1) this.showInput(["Radius"], [fmt(d2(st.start, p), 2)], at);
       else {
@@ -1670,6 +1938,7 @@ export class Sketcher {
         pushPoly(dyn.preview, [a, [b[0], a[1]], b, [a[0], b[1]], a]);
       } else if (t === "circle") pushPoly(dyn.preview, sampleCurve({ t: "circle", c: st.start, r: d2(st.start, p) }));
       else if (t === "polygon") { const pts = this.polyPts(st.start, p); if (pts) pushPoly(dyn.preview, [...pts, pts[0]]); }
+      else if (t === "shape") { const L = this.shapeLoops(st.start, p); if (L) for (const l of L) pushPoly(dyn.preview, [...l, l[0]].map((q) => [q[0], q[1]])); }
       else if (t === "arc3") {
         if (st.step === 1) pushPoly(dyn.preview, [st.start, p]);
         else { const a = arcFrom3(st.start, st.end, p); if (a) pushPoly(dyn.preview, sampleCurve({ t: "arc", c: a.c, r: a.r, a0: a.a0, a1: a.a1 })); }

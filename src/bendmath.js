@@ -6,10 +6,11 @@
 //    folded and unfolded again is the same size.
 //  - curve: the whole length (or the part between two lines) is rolled into an arc of the angle
 //    (360° closes it into a ring), centred so the middle stays where it was.
+//  - twist: turned round the length (u) through its middle, up to ten turns, narrowing toward the far end by taper %.
 // Directions: "u" is the axis the bend runs along (x or y, local), "n" the axis it bends toward
 // (z: up or down; or the other flat axis: left or right), sgn +1 or -1 (up / down).
 // Parameters (all in the body's own coordinates, mm and degrees):
-//   { kind: "fold"|"curve", u: 0|1|2, n: 0|1|2, sgn: 1|-1, angle, r (fold: inner radius),
+//   { kind: "fold"|"curve"|"twist", u: 0|1|2, n: 0|1|2, sgn: 1|-1, angle, r (fold: inner radius),
 //     f (fold: bend line, 0-1 along the length) or pos (its coordinate), side: 1|-1 (fold: which side moves), a, b (curve: the range, optional) }
 
 const AX = { x: 0, y: 1, z: 2 };
@@ -23,13 +24,14 @@ const BEND_LIMIT = 1e6; // jumpstart-3d: mm, a kilometre; any real part is far i
 export function checkBendStep(mod) { // jumpstart-3d: the whole function is ours
   const bad = (what) => { throw new Error(`Bend: this step's ${what} is damaged. Edit the bend, or delete it.`); };
   if (!mod || typeof mod !== "object") bad("data");
-  if (mod.kind != null && mod.kind !== "fold" && mod.kind !== "curve") bad("kind");
+  if (mod.kind != null && mod.kind !== "fold" && mod.kind !== "curve" && mod.kind !== "twist") bad("kind");
   const axis = (a) => a == null || a === 0 || a === 1 || a === 2 || a === "x" || a === "y" || a === "z";
   if (!axis(mod.u)) bad("direction (u)");
   if (!axis(mod.n)) bad("direction (n)");
-  if (axisIndex(mod.u) === axisIndex(mod.n)) bad("direction");
+  if (mod.kind !== "twist" && axisIndex(mod.u) === axisIndex(mod.n)) bad("direction"); // a twist turns round u only
   const num = (v, max) => v == null || (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= max);
   if (!num(mod.angle, 3600)) bad("angle");
+  if (!num(mod.taper, 100) || mod.taper < 0) bad("taper"); // the JumpStart original 3.0.8.73's twist: 0 to 95 % in the Bender
   if (!num(mod.r, BEND_LIMIT)) bad("radius");
   if (!num(mod.f, 1e3)) bad("bend line");
   if (!num(mod.pos, BEND_LIMIT)) bad("position");
@@ -52,6 +54,16 @@ function extent(V, k) {
 export function bendSetup(V, P) {
   const u = axisIndex(P.u), n = axisIndex(P.n), sgn = P.sgn < 0 ? -1 : 1;
   const [n0, n1] = extent(V, n), [u0, u1] = extent(V, u);
+  if (P.kind === "twist") {
+    // twist: turned round the length (u) through its middle, from nothing at one end to the
+    // angle at the other (or between a and b)
+    const v = (u + 1) % 3, w = (u + 2) % 3, [v0, v1] = extent(V, v), [w0, w1] = extent(V, w);
+    const th = (Math.min(3600, Math.abs(+P.angle || 0)) * Math.PI) / 180;
+    const a = P.a != null && P.b != null ? Math.min(P.a, P.b) : u0, b = P.a != null && P.b != null ? Math.max(P.a, P.b) : u1;
+    // taper: the shape narrows toward the far end (to taper% smaller), like a soft-serve swirl
+    const taper = Math.max(0, Math.min(0.98, (+P.taper || 0) / 100));
+    return { kind: "twist", u, n, v, w, sgn, th, taper, a, b, cv: (v0 + v1) / 2, cw: (w0 + w1) / 2, u0, u1, n0, n1, t: n1 - n0, zoneLo: a, zoneHi: b };
+  }
   const t = Math.max(1e-6, n1 - n0);
   const th = (Math.min(360, Math.abs(+P.angle || 0)) * Math.PI) / 180;
   if (P.kind === "curve") {
@@ -73,6 +85,14 @@ export function bendPoint(S, p, out) {
   out[0] = p[0]; out[1] = p[1]; out[2] = p[2];
   if (!(S.th > 1e-9)) return out;
   const uu = p[S.u], nn = p[S.n];
+  if (S.kind === "twist") {
+    const f = Math.max(0, Math.min(1, (uu - S.a) / Math.max(1e-9, S.b - S.a))), phi = S.sgn * S.th * f;
+    const sc = 1 - (S.taper || 0) * f;
+    const dv = (p[S.v] - S.cv) * sc, dw = (p[S.w] - S.cw) * sc, c = Math.cos(phi), s = Math.sin(phi);
+    out[S.v] = S.cv + dv * c - dw * s;
+    out[S.w] = S.cw + dv * s + dw * c;
+    return out;
+  }
   if (S.kind === "curve") {
     // around a centre line at the neutral radius, toward +n (sgn 1) or -n
     const s = uu - S.mid, phi = s / S.Rn;
@@ -129,11 +149,14 @@ export function refineForBend(V0, I0, S, maxTris = 600000) {
     }
     return true;
   };
-  let steps = Math.max(12, Math.ceil((S.th * 180) / Math.PI / 4));
+  // (a twist needs more slices: every 3°, at least 24, at most 400 for many turns)
+  const deg = (S.th * 180) / Math.PI;
+  let steps = S.kind === "twist" ? Math.min(400, Math.max(24, Math.ceil(Math.min(720, deg) / 3 + Math.max(0, deg - 720) / 6), S.taper ? 40 : 0)) : Math.max(12, Math.ceil(deg / 4));
+  const least = S.kind === "twist" ? Math.max(1, Math.ceil(deg / 30)) : 1; // jumpstart-3d: over 30° a slice, a twist folds through itself: refused, not made coarse
   if (!fits(steps)) { // jumpstart-3d: the most steps (fewer than wanted) that fit, or none
     let lo = 0, hi = steps - 1;
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (fits(m)) lo = m; else hi = m - 1; }
-    if (lo < 1 || !fits(lo)) return { V: Float32Array.from(V0), I: Uint32Array.from(I0), capped: true };
+    if (lo < least || !fits(lo)) return { V: Float32Array.from(V0), I: Uint32Array.from(I0), capped: true };
     steps = lo;
   }
   const planes = planesFor(steps); // jumpstart-3d: planesFor

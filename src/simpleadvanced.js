@@ -127,10 +127,13 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-clearance","Clearance","ad-advmod","joint","Give moving parts room: finds bodies that touch or overlap and cuts a small gap (0.2-0.5 mm) so they don't print fused"],
       ["ad-combine","Combine","ad-advmod","combine","Combine: group join cut subtract or intersect bodies (B)"],
       ["ad-splitbody","Split body","ad-advmod","splitBody","Cut a body into pieces with a plane, a face or another body"],
+      ["ad-separate","Separate pieces","ad-advmod","splitBody","A body in separate pieces (a cut went right through it): make each piece its own body"], // jumpstart-3d: the JumpStart original 3.0.8.83
       ["ad-splitface","Split face","ad-advmod","splitFace","Divide faces with a plane or sketch curve (the shape stays the same)"],
       ["ad-move","Move/Copy","ad-transform","move","Move / Copy (M)"],
       ["ad-scale","Scale","ad-transform","scale","Scale a body by typed factors (or drag its white handles)"],
-      ["ad-align","Align","ad-transform","align","Align (A)"]
+      ["ad-align","Align","ad-transform","align","Align (A)"],
+      ["ad-group","Group","ad-transform","group","Group the picked bodies (Ctrl+G): they go in a group folder in the Browser and are picked together"], // jumpstart-3d: the JumpStart original 3.0.8.63's groups
+      ["ad-ungroup","Ungroup","ad-transform","ungroup","Take a group apart (Ctrl+Shift+G)"]
     ]],
     ["Decorate", [
       ["ad-texture","Texture","ad-decorate","texture","Surface texture (T)"],
@@ -163,6 +166,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ad-bender","Bender","ad-advmod","bender","Bender: fold a shape like sheet metal, curve it into an arc or a ring, or vacuum form (Autoform) a sheet over shapes"], // jumpstart-3d: the JumpStart original 3.0.8.5's Bender, first in Advanced Modify
       ["ad-router","Freehand Router","ad-advmod",null,"Freehand Router: draw on any face, flat or curved, with a finger, pen or mouse to cut a groove"],
       ["ad-lattice","Lattice","ad-advmod",null,"Turn a solid body into a honeycomb, triangle, circle or screen-mesh lattice inside a solid frame"],
+      ["ad-honeycomb","Paper Honeycomb","ad-advmod","honeycomb","Paper honeycomb: make a shape look like folded tissue-paper honeycomb (a honeycomb ball, a lantern, a paper tree)"], // jumpstart-3d: the JumpStart original 3.0.8.79
       ["ad-expandable","Expandable","ad-advmod",null,"Make a solid shape expandable: a hollow stack of rings that slide, twist or spin out (fidget toys), printed in one piece"],
       ["ad-puzzle","Puzzlefier","ad-advmod",null,"Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL"],
       ["ad-scan","Scan Studio","ad-more-makers","scan","Scan Studio: 3D scan real objects with a webcam or phone photos, or open scans from 3D scanners and LiDAR apps, fix them and print them"], // jumpstart-3d: the JumpStart original 3.0.8.6's Scan Studio, behind More like Marble Run Maker
@@ -190,6 +194,12 @@ export function initSimpleAdvanced(app, plate, collapse) {
     ]],
     ["Studios", [
       ["mk-storage","Storage from Shape","ad-makers","box","Turn any solid into storage that keeps its outside: stacked bins that lock together (with a lid), or a case with drawers"],
+      // jumpstart-3d: the makers of the JumpStart original 3.0.8.64 to 3.0.8.90 (their sim- twins point here, see canonical)
+      ["mk-fitcase","Fitted Case Maker","ad-makers","box","Fitted Case Maker: a case with a snug pocket shaped like each item, or just a size with compartments, with a lift-off, magnet or hinged lid"],
+      ["mk-lamp","Lamp Maker","ad-makers","bulb","Lamp Maker: desk, table, floor, hanging, ceiling and clamp lamps made of parts that screw together, with a Light it up view"],
+      ["mk-gameboard","Gameboard Maker","ad-makers","gameboard","Gameboard Maker: board games to print, with coloured tiles, words, levels, folding panels and the pieces to play with"],
+      ["mk-trophy","Trophy Maker","ad-makers","trophy","Trophy Maker: over 100 ready-made toppers, bases and risers, the words on the front, a light in the base, and toppers that spin, swap or bobble"],
+      ["mk-dowel","Dowel Connector Forge","ad-makers","dowel","Dowel Connector Forge: 3D-printed connectors for dowel, rod and pipe frames, whole frames from a shape library, and cut lists (opens in its own window)"],
       ["mk-flowers","Flower Studio","ad-makers",null,"Flower Studio: build flowers, arrangements, wreaths and miniature trees, lifelike or mechanical, whole or as snap-together kits"],
       ["sim-meshstep","Mesh to STEP","ws-simulate","import","Mesh to STEP Helper: turn an STL or 3MF mesh into an editable STEP solid, then open it here"],
       ["sim-bricks","Jump Brick Builder","ws-simulate","bricks","Rebuild the selected objects (or all) out of stud-and-tube building bricks you can print, press together and take apart"],
@@ -220,6 +230,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
       ["ps-r-strength","Strength",null,"stress","Strong and weak spots of the print"]
     ]],
     ["Sketch", [
+      ["sk-shape","Shapes",null,"shapes","Shapes: over 200 ready-made outlines (hearts, stars, animals, planes, cars, signs) to place and extrude"], // jumpstart-3d: the JumpStart original 3.0.8.86
       ["sk-arcc","Center arc",null,"more","Center arc"],
       ["sk-polygon","Polygon",null,"more","Polygon"],
       ["sk-spline","Spline",null,"more","Spline"],
@@ -266,7 +277,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
   const onrail = section('Main tools','simple-arrange sadv-onrail'); more.insertBefore(onrail, more.querySelector('section'));
   for (const [set,items] of Object.entries(sets)) for (const [id,label,icon,phone,via] of items) { const b = button(id,label,icon,via); b.dataset.set = set; if (phone) b.dataset.phone = 'true'; onrail.lastChild.append(b); }
   const aliases = section('Aliases','sadv-alias');
-  for (const [id,via] of [['ad-hole-m','ad-features'],['ad-fastbtn'],['ad-ins-fast','ad-insert'],['ad-ins-hinge','ad-insert'],['ad-ins-gear','ad-insert'],['ps-r-litho'], ['mk-bins','ad-makers'],['mk-fasteners','ad-makers'],['mk-hinge','ad-makers'],['mk-gears','ad-makers'],['mk-puzzle','ad-makers'],['mk-layerscape','ad-makers'],['mk-flexigen','ad-makers'],['mk-voxel','ad-makers'],['mk-bricks','ad-makers'],['mk-cosforge','ad-makers'],['mk-helmet','ad-makers'],['mk-neon','ad-makers'],['mk-sglass','ad-makers'], ['sim-storage','sim-makers'],['sim-puzzle','sim-makers'],['sim-flowers','sim-makers']]) aliases.lastChild.append(button(id,id,'more',via)); // jumpstart-3d 3.0.6: his Makers menus repeat makers More already lists
+  for (const [id,via] of [['ad-hole-m','ad-features'],['ad-fastbtn'],['ad-ins-fast','ad-insert'],['ad-ins-hinge','ad-insert'],['ad-ins-gear','ad-insert'],['ps-r-litho'], ['mk-bins','ad-makers'],['mk-fasteners','ad-makers'],['mk-hinge','ad-makers'],['mk-gears','ad-makers'],['mk-puzzle','ad-makers'],['mk-layerscape','ad-makers'],['mk-flexigen','ad-makers'],['mk-voxel','ad-makers'],['mk-bricks','ad-makers'],['mk-cosforge','ad-makers'],['mk-helmet','ad-makers'],['mk-neon','ad-makers'],['mk-sglass','ad-makers'], ['sim-storage','sim-makers'],['sim-puzzle','sim-makers'],['sim-flowers','sim-makers'],['sim-fitcase','sim-makers'],['sim-lamp','sim-makers'],['sim-gameboard','sim-makers'],['sim-trophy','sim-makers'],['sim-dowel','sim-makers']]) aliases.lastChild.append(button(id,id,'more',via)); // jumpstart-3d 3.0.6: his Makers menus repeat makers More already lists
   const other = section('Other','sadv-other');
   const titles = Object.fromEntries(groups.flatMap(([, items]) => items.map(([id,, , , title]) => [id, title]))); Object.assign(titles, {'ws-design':'Design: sketch, extrude, pattern and measure','ws-print':'3D Print Sim: orient, arrange, slice and G-code','ws-simulate':'Simulate: joint, motion, stress and voxel', 'ad-edge':'Round (fillet) or bevel (chamfer) edges; switch between them in More › Modify', 'ad-shell':'Shell: hollow out a body, leaving walls', 'ad-prims':'Primitives: shapes box cylinder'});
   let previousSet = '', menuFromRail = null, ignoreClick = false, lastRailFocus = null, restoreSketchFocus = false;
@@ -274,7 +285,7 @@ export function initSimpleAdvanced(app, plate, collapse) {
   document.addEventListener('focusin', e => { if (!rail.contains(e.target)) lastRailFocus = null; });
   document.addEventListener('pointerdown', e => { if (!rail.contains(e.target)) lastRailFocus = null; }, true);
   const proxyFor = plate.proxyFor;
-  const canonical = {'ad-hole-m':'ad-hole', 'ad-fastbtn':'ad-fasteners', 'ad-ins-fast':'ad-fasteners', 'ad-ins-hinge':'ad-hinge', 'ad-ins-gear':'ad-gears', 'ps-r-litho':'simple-run-litho', 'mk-bins':'sim-bins', 'mk-fasteners':'ad-fasteners', 'mk-hinge':'ad-hinge', 'mk-gears':'ad-gears', 'mk-puzzle':'ad-puzzle', 'mk-layerscape':'sim-layerscape', 'mk-flexigen':'sim-flexigen', 'mk-voxel':'sim-voxel', 'mk-bricks':'sim-bricks', 'mk-cosforge':'sim-cosforge', 'mk-helmet':'sim-helmet', 'mk-neon':'sim-neon', 'mk-sglass':'sim-sglass', 'sim-storage':'mk-storage', 'sim-puzzle':'ad-puzzle', 'sim-flowers':'mk-flowers'};
+  const canonical = {'ad-hole-m':'ad-hole', 'ad-fastbtn':'ad-fasteners', 'ad-ins-fast':'ad-fasteners', 'ad-ins-hinge':'ad-hinge', 'ad-ins-gear':'ad-gears', 'ps-r-litho':'simple-run-litho', 'mk-bins':'sim-bins', 'mk-fasteners':'ad-fasteners', 'mk-hinge':'ad-hinge', 'mk-gears':'ad-gears', 'mk-puzzle':'ad-puzzle', 'mk-layerscape':'sim-layerscape', 'mk-flexigen':'sim-flexigen', 'mk-voxel':'sim-voxel', 'mk-bricks':'sim-bricks', 'mk-cosforge':'sim-cosforge', 'mk-helmet':'sim-helmet', 'mk-neon':'sim-neon', 'mk-sglass':'sim-sglass', 'sim-storage':'mk-storage', 'sim-puzzle':'ad-puzzle', 'sim-flowers':'mk-flowers', 'sim-fitcase':'mk-fitcase', 'sim-lamp':'mk-lamp', 'sim-gameboard':'mk-gameboard', 'sim-trophy':'mk-trophy', 'sim-dowel':'mk-dowel'};
   plate.proxyFor = id => proxyFor(canonical[id] || id);
   rail.addEventListener('keydown', e => {
     if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key) || !e.target.closest('button')) return;

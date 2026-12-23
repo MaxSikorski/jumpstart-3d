@@ -50,7 +50,7 @@ void main(){
 export class Viewport {
   constructor(container) {
     this.container = container;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: true }); // stencil: section analysis caps
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: true, powerPreference: "high-performance" }); // stencil: section analysis caps; the stronger graphics chip on laptops with two
     this.perf = PERF.ultra; this.perfName = "ultra"; this.movingUntil = 0;
     this.renderer.setPixelRatio(this.wantDpr());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -399,7 +399,11 @@ export class Viewport {
     const r = this.renderer;
     r.setClearColor(this.bg, 1);
     r.clear();
+    // the grid switched off with the Grid button: the workplane grid and a sketch's own grid
+    const hide = this.gridOff ? [this.grid, this.plateLine, ...(this.gridHide || [])].filter((o) => o && o.visible) : []; // jumpstart-3d: the printer plate's outline goes with the grid
+    for (const o of hide) o.visible = false;
     r.render(this.scene, this.camera);
+    for (const o of hide) o.visible = true;
     r.clearDepth();
     r.render(this.overlay, this.camera);
     for (const f of this.labelFns) f();
@@ -461,6 +465,13 @@ export class Viewport {
     const ignored = new Set(); // palm touches while the pencil is down
     // the on-screen Shift key: handlers see shiftKey held
     const wrap = (e) => (this.shiftDown && !e.shiftKey ? new Proxy(e, { get: (t, k) => (k === "shiftKey" ? true : typeof t[k] === "function" ? t[k].bind(t) : t[k]) }) : e);
+    // the same event, at another spot (a tap is picked where the finger first touched)
+    const wrapAt = (e0, x, y) => { const w = wrap(e0); return new Proxy(w, { get: (t, k) => (k === "clientX" ? x : k === "clientY" ? y : typeof t[k] === "function" ? t[k].bind(t) : t[k]) }); };
+    // a finger tap may slide this far before it turns the view; a quick slide shorter than
+    // TAP_UNDO is still taken as a tap (the view goes back)
+    // jumpstart-3d: only where a tap just picks something (the handler's tapPicks). With a tool in hand (Trim, Point, a hole) a tap changes the
+    // design, so there the slide stays a slide, from 8 px on as in our earlier releases
+    const TAP_SLOP = 14, TAP_UNDO = 30, SLIDE = 8;
     const LONG = 550;
     const longPress = (e) => {
       clearTimeout(press && press.timer);
@@ -488,6 +499,7 @@ export class Viewport {
         // a long press with a finger is a right-click (the pencil holds still while drawing)
         if (pointers.size === 0 && e.pointerType === "touch") longPress(e); else { clearTimeout(press && press.timer); press = null; }
       }
+      if (e.pointerType === "pen" && !this.penMode && this.onPenSeen) this.onPenSeen();
       c.focus({ preventScroll: true });
       // a pencil in Tablet & Pencil mode is as precise as a mouse
       this.touchMode = e.pointerType === "touch" || (e.pointerType === "pen" && !this.penMode);
@@ -495,7 +507,15 @@ export class Viewport {
       if (pointers.size === 2) {
         // second finger: abandon whatever the first finger started; pan + pinch
         if (drag && drag.mode === "tool") this.handler && this.handler.cancel && this.handler.cancel();
-        drag = { mode: "touch2", d: this.pinchDist(pointers), c: this.pinchCenter(pointers) };
+        const ctr = this.pinchCenter(pointers);
+        // a tool can take the pinch (a sketch: pinch the shapes you picked to size them); not
+        // when fingers only move the view (Pen & Touch mode with the pen in use)
+        const fingersNavigate = this.penMode && this.penSeen && e.pointerType === "touch";
+        if (!fingersNavigate && e.pointerType === "touch" && this.handler && this.handler.pinchStart && this.handler.pinchStart({ clientX: ctr.x, clientY: ctr.y }, [...pointers.values()].map((q) => ({ clientX: q.x, clientY: q.y })))) {
+          drag = { mode: "touch2tool", d0: this.pinchDist(pointers) };
+          return;
+        }
+        drag = { mode: "touch2", d: this.pinchDist(pointers), c: ctr };
         return;
       }
       if (pointers.size > 2) return;
@@ -505,11 +525,14 @@ export class Viewport {
         // Tablet & Pencil mode, once the pencil has been used: fingers only move the view (and tap)
         const fingersNavigate = this.penMode && this.penSeen && e.pointerType === "touch";
         if (!fingersNavigate && this.handler && this.handler.wantsTouch && this.handler.wantsTouch(e) && this.handler.down(e) !== false) {
-          drag = { mode: "tool" };
+          drag = { mode: "tool", sx: e.clientX, sy: e.clientY, moved: false };
         } else {
-          drag = { mode: "touchnav", x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
+          // the view as it was: a tap whose finger slid a little gets it back (it was meant as a
+          // tap on a face, not a turn of the view, which made the camera jump about)
+          const v = this.view;
+          drag = { mode: "touchnav", x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, picks: !!(this.handler && this.handler.tapPicks && this.handler.tapPicks()), t0: performance.now(), far: 0, view0: { az: v.az, el: v.el, dist: v.dist, roll: v.roll || 0, target: v.target.clone() } };
         }
-        c.setPointerCapture(e.pointerId);
+        try { c.setPointerCapture(e.pointerId); } catch (err) {}
         return;
       }
       // Mac: Control-click is a right-click (orbit, or the menu when it doesn't move);
@@ -518,13 +541,13 @@ export class Viewport {
       const nav = btn === 2 || btn === 1 || (btn === 0 && e.altKey && !(this.handler && this.handler.wantsAlt && this.handler.wantsAlt(e))); // jumpstart-3d: grok move. let the pivot dot receive Alt-drag
       if (!nav && btn === 0 && this.handler && this.handler.down && this.handler.down(e) !== false) {
         drag = { mode: "tool" };
-        c.setPointerCapture(e.pointerId);
+        try { c.setPointerCapture(e.pointerId); } catch (err) {}
         return;
       }
       if (!nav) return;
       const pan = btn === 1 || ((btn === 2 || btn === 0) && e.shiftKey);
       drag = { mode: pan ? "pan" : "orbit", x: e.clientX, y: e.clientY, moved: false, button: btn };
-      c.setPointerCapture(e.pointerId);
+      try { c.setPointerCapture(e.pointerId); } catch (err) {}
     });
     c.addEventListener("pointermove", (e0) => {
       const e = wrap(e0);
@@ -536,7 +559,16 @@ export class Viewport {
       if (!drag) { if (e.pointerType === "mouse" || (this.penMode && e.pointerType === "pen")) this.handler && this.handler.hover && this.handler.hover(e); return; }
       if (drag.mode === "done") return;
       this.moving();
-      if (drag.mode === "tool") { this.handler && this.handler.move && this.handler.move(e); return; }
+      if (drag.mode === "tool") {
+        if (drag.sx !== undefined && !drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 10) drag.moved = true;
+        this.handler && this.handler.move && this.handler.move(e); return;
+      }
+      if (drag.mode === "touch2tool") {
+        if (pointers.size < 2) return;
+        this.handler && this.handler.pinch && this.handler.pinch(this.pinchDist(pointers) / drag.d0);
+        this.request();
+        return;
+      }
       if (drag.mode === "touch2") {
         if (pointers.size < 2) return;
         const d = this.pinchDist(pointers), ctr = this.pinchCenter(pointers);
@@ -547,13 +579,18 @@ export class Viewport {
       }
       if (drag.mode === "touch2wait") return;
       if (drag.mode === "touchnav") {
-        if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
+        const off = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
+        drag.far = Math.max(drag.far, off);
+        // a finger wobbles a little on a tap: only a real slide turns the view
+        if (!drag.moved && off < (drag.picks ? TAP_SLOP : SLIDE)) return; // jumpstart-3d: picks
         drag.moved = true;
       }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
       drag.x = e.clientX; drag.y = e.clientY;
-      if (drag.mode === "orbit" || drag.mode === "touchnav") {
+      // a sketch lies flat facing you: a finger slides it rather than turning the view
+      if (drag.mode === "touchnav" && this.handler && this.handler.flatNav && this.handler.flatNav()) this.panBy(dx, dy);
+      else if (drag.mode === "orbit" || drag.mode === "touchnav") {
         // with the view rolled, turn the drag back into the upright picture's directions
         const r = this.view.roll || 0, ox = dx * Math.cos(r) + dy * Math.sin(r), oy = -dx * Math.sin(r) + dy * Math.cos(r);
         this.view.az -= ox * 0.0085;
@@ -574,7 +611,7 @@ export class Viewport {
       }
     };
     const end = (e0) => {
-      const e = wrap(e0);
+      let e = wrap(e0);
       if (ignored.delete(e.pointerId)) return;
       if (e.pointerType === "pen") { penDown = false; penLast = performance.now(); }
       if (press && press.id === e.pointerId) { clearTimeout(press.timer); if (press.fired) { press = null; pointers.delete(e.pointerId); if (pointers.size === 0) drag = null; return; } press = null; }
@@ -591,20 +628,33 @@ export class Viewport {
       if (!drag || !had) return;
       if (drag.mode === "done") { if (pointers.size === 0) drag = null; return; }
       if (drag.mode === "tool") {
-        const r = this.handler && this.handler.up && this.handler.up(e);
-        if (r === "tap" && e.type === "pointerup") tap(e); // jumpstart-3d: pivot. a handle pressed without moving is a tap on what is under it
+        // jumpstart-3d: two quick taps of a finger finish a spline. That is known before the second lift is handled, so it adds no point of its own
+        const h = this.handler, now = performance.now(), chain = e.pointerType === "touch" && e.type === "pointerup" && !drag.moved && !!(h && h.dblTap && h.dblTap());
+        const twice = chain && lastTap && lastTap.finger && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
+        const r = twice ? (h.cancel && h.cancel(), h.dblclick && h.dblclick(e)) : h && h.up && h.up(e);
+        if (chain) lastTap = twice ? null : { t: now, x: e.clientX, y: e.clientY, finger: true };
+        else if (r === "tap" && e.type === "pointerup") tap(e); // jumpstart-3d: pivot. a handle pressed without moving is a tap on what is under it
         // a pencil: two quick taps in the same place are a double-click (edit a feature, a dimension)
         else if (this.penMode && e.pointerType === "pen" && e.type === "pointerup") {
-          const now = performance.now();
           if (lastTap && lastTap.pen && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 14) { lastTap = null; this.handler && this.handler.dblclick && this.handler.dblclick(e); }
           else lastTap = { t: now, x: e.clientX, y: e.clientY, pen: true };
         }
         this.endShift && this.endShift();
       }
       else if (drag.mode === "orbit" && !drag.moved && drag.button === 2) this.onContext && this.onContext(e);
-      else if (drag.mode === "touchnav" && !drag.moved && e.type === "pointerup") tap(e); // jumpstart-3d: pivot. the tap above (his touch tap, with the press flag)
+      // a quick, short slide was a tap after all: put the view back and pick what was tapped
+      if (drag.mode === "touchnav" && drag.moved && drag.picks && e.type === "pointerup" && drag.view0 && drag.far < TAP_UNDO && performance.now() - drag.t0 < 320) {
+        const v0 = drag.view0;
+        Object.assign(this.view, { az: v0.az, el: v0.el, dist: v0.dist, roll: v0.roll });
+        this.view.target.copy(v0.target);
+        this.request();
+        drag.moved = false;
+        e = wrapAt(e0, drag.sx, drag.sy);
+      }
+      if (drag.mode === "touchnav" && !drag.moved && e.type === "pointerup") tap(e); // jumpstart-3d: pivot. the tap above (his touch tap, with the press flag)
+      if (drag.mode === "touch2tool") { this.handler && this.handler.pinchEnd && this.handler.pinchEnd(); this.request(); }
       if (pointers.size === 0) drag = null;
-      else if (drag.mode === "touch2") drag = { mode: "touch2wait" };
+      else if (drag.mode === "touch2" || drag.mode === "touch2tool") drag = { mode: "touch2wait" };
     };
     c.addEventListener("pointerup", end);
     c.addEventListener("pointercancel", end);

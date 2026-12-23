@@ -45,7 +45,8 @@ The Python scripts use only the standard library and expect to sit in `tools/` n
   For 2.8.1.3 this gives a file byte-equal to his.
 - `src/fonts_more.js` is made by `tools/make_fonts.py` from `tools/fontlist.txt` and a checkout of the Google Fonts repository
   (not in this repository); the TTFs it used are in `src/fontsub/more/`, their credits in `src/fontsub/more/credits.json` and
-  `LICENSES/fonts-more.txt`. We take his `fonts_more.js` as it is.
+  `LICENSES/fonts-more.txt`. We take his `fonts_more.js` as it is (140 fonts since 3.0.8.71); `build.mjs` cuts it for the site with
+  `splitFonts` in `tools/helper-files.mjs`: 42 fonts in one file, the other 98 in a file each.
 
 ## The Neon Sign Builder (the JumpStart original 2.9.1 to 2.9.3)
 
@@ -57,3 +58,10 @@ The Python scripts use only the standard library and expect to sit in `tools/` n
   ```bash
   uv run --no-project python -I tools/make_neon.py
   ```
+
+## The Dowel Connector Forge and the sketch shapes (the JumpStart original 3.0.8.63 to 3.0.8.90)
+
+- `src/dowelforge.html` is his page, with our few marked lines, and has no generator: it is an on-use helper file, opened by
+  `src/dowelforge.js` in a sandboxed frame.
+- `src/sketchshapes_data.js` is made by `node tools/make_sketch_shapes.mjs` from `src/sketchshapes_more.js`. Run it after changing a
+  shape there.

@@ -1,0 +1,1212 @@
+js3d-build:5f92436032
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dowel Connector Forge</title>
+<style>
+:root{--bg:#f4f1ea;--panel:#fffdf8;--ink:#2b2620;--muted:#7a7064;--line:#e3dbcc;--accent:#c4622d;--accent2:#2f6f6a;--soft:#f7efe3}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);font-size:14px}
+body{display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:7px 12px;background:#2b2620;color:#fff;flex-wrap:wrap}
+header h1{font-size:16px;margin:0 8px 0 0;font-weight:650;white-space:nowrap}
+header h1 span{color:#f0a36f}
+nav{display:flex;gap:3px;flex-wrap:wrap}
+nav button{background:transparent;color:#e9e2d6;border:1px solid #4a4238;padding:5px 9px;border-radius:7px;cursor:pointer;font-size:13px}
+nav button.on{background:#f0a36f;color:#2b2620;border-color:#f0a36f;font-weight:600}
+.unitSel{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:13px}
+.unitSel select{background:#3a332b;color:#fff;border:1px solid #5a5045;border-radius:6px;padding:3px}
+main{flex:1;min-height:0;display:grid;grid-template-columns:400px 1fr}
+#side{overflow:auto;padding:10px;border-right:1px solid var(--line);background:var(--panel)}
+#viewWrap{position:relative;min-height:0}
+#gl{width:100%;height:100%;display:block;touch-action:none;background:linear-gradient(#eef2f3,#d6dde0);cursor:grab}
+#hud{position:absolute;left:10px;top:8px;background:rgba(255,253,248,.88);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;max-width:60%;pointer-events:none;line-height:1.45}
+#viewBtns{position:absolute;right:8px;bottom:8px;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+#viewBtns button{font-size:12px;padding:4px 8px}
+#busy{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(244,241,234,.6);font-weight:600;font-size:15px}
+.tab{display:none}.tab.on{display:block}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px;background:#fff}
+.card h3{margin:0 0 8px;font-size:13.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--accent2)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin-bottom:6px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 8px;margin-bottom:6px}
+label{font-size:12px;color:var(--muted);display:block}
+label.chk{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:13px}
+input[type=text],input[type=number],select,textarea{width:100%;padding:5px 6px;border:1px solid #cfc5b4;border-radius:6px;font:inherit;background:#fff;color:var(--ink)}
+textarea{min-height:90px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+button{background:var(--soft);border:1px solid #d8c9b2;border-radius:7px;padding:6px 10px;cursor:pointer;font:inherit;color:var(--ink)}
+button:hover{border-color:var(--accent)}
+button.pri{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+button.sec{background:var(--accent2);color:#fff;border-color:var(--accent2)}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.presets{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.presets button{font-size:12px;padding:6px 4px;line-height:1.2}
+.presets button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{border-bottom:1px solid var(--line);padding:4px 3px;text-align:left;vertical-align:middle}
+th{color:var(--muted);font-weight:600}
+td input,td select{padding:3px 4px;font-size:12px}
+.note{font-size:12px;color:var(--muted);line-height:1.45;margin:4px 0}
+.spec{background:var(--soft);border-radius:8px;padding:7px 9px;font-size:12.5px;line-height:1.6}
+.spec b{color:var(--accent)}
+.ok{color:#2e7d32}.warn{color:#b26a00}.bad{color:#b3261e}
+#sketchCv{width:100%;height:300px;border:1px solid var(--line);border-radius:8px;touch-action:none;cursor:crosshair;background:#fff}
+.pill{display:inline-block;background:var(--soft);border:1px solid var(--line);border-radius:20px;padding:1px 8px;margin:2px;font-size:12px}
+.prog{height:6px;background:#eee;border-radius:4px;overflow:hidden;margin-top:6px;display:none}
+.prog div{height:100%;width:0;background:var(--accent)}
+a{color:var(--accent2)}
+@media (max-width:860px){main{grid-template-columns:1fr;grid-template-rows:46vh auto;overflow:auto}#viewWrap{grid-row:1;height:46vh}#side{grid-row:2;border-right:0;overflow:visible}body{height:auto;min-height:100%}html,body{height:auto}}
+@media print{header,#viewWrap,.noprint{display:none!important}main{display:block}#side{border:0}.tab{display:none!important}#tab-parts{display:block!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Dowel <span>Connector</span> Forge</h1>
+  <nav id="nav">
+    <button data-tab="conn" class="on">Connector</button>
+    <button data-tab="struct">Structure</button>
+    <button data-tab="sketch">Sketch &amp; Describe</button>
+    <button data-tab="dowels">Dowel Library</button>
+    <button data-tab="parts">Parts &amp; Export</button>
+    <button data-tab="help">Help</button>
+  </nav>
+  <div class="unitSel">Units
+    <select id="unit"><option value="in">inches (US)</option><option value="mm">millimeters</option><option value="cm">centimeters</option></select>
+  </div>
+</header>
+<main>
+<div id="side">
+
+<!-- ================= CONNECTOR ================= -->
+<section class="tab on" id="tab-conn">
+  <div class="card">
+    <h3>Quick find by dowel size</h3>
+    <div class="row">
+      <div><label>Dowel size (e.g. 3/8 in, 10mm, 1-1/4")</label><input type="text" id="qfSize" placeholder='3/8 in  or  10 mm'></div>
+      <div><label>Shape</label><select id="qfShape"><option value="0">Round</option><option value="4">Square</option><option value="6">Hex</option></select></div>
+    </div>
+    <div class="btns"><button class="pri" id="qfGo">Find / add dowel</button></div>
+    <div class="note" id="qfOut"></div>
+  </div>
+
+  <div class="card">
+    <h3>Dowel for all arms</h3>
+    <select id="cDowel"></select>
+    <div class="spec" id="specBox" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <h3>Connector type</h3>
+    <div class="presets" id="presets"></div>
+    <div class="row3" id="presetParams" style="margin-top:8px">
+      <div id="ppA"><label>Angle (°)</label><input type="number" id="pA" value="90" step="1"></div>
+      <div id="ppN"><label>Arm count</label><input type="number" id="pN" value="5" min="1" max="12"></div>
+      <div id="ppE"><label>Elevation (°)</label><input type="number" id="pE" value="-10" step="1"></div>
+    </div>
+    <div class="note" id="presetNote"></div>
+  </div>
+
+  <div class="card">
+    <h3>Connection points (arms)</h3>
+    <div class="note">Azimuth = compass direction around the hub (0° = +X). Elevation = tilt up (+) or down (−). Each arm can use its own dowel (a reducer).</div>
+    <table id="armTable"><thead><tr><th>#</th><th>Azim °</th><th>Elev °</th><th>Dowel</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="btns"><button id="addArm">+ Add arm</button><button id="angInfo">Show angles between arms</button></div>
+    <div class="note" id="angOut"></div>
+  </div>
+
+  <div class="card">
+    <h3>Fit &amp; strength</h3>
+    <div class="row">
+      <div><label>Fit</label><select id="fit">
+        <option value="press">Press fit (+0.10 mm)</option><option value="snug" selected>Snug (+0.25 mm)</option>
+        <option value="slip">Slip (+0.40 mm)</option><option value="loose">Loose / glue (+0.60 mm)</option><option value="custom">Custom</option></select></div>
+      <div><label>Hole clearance on Ø (mm)</label><input type="number" id="clear" value="0.25" step="0.05"></div>
+    </div>
+    <div class="row">
+      <div><label>Wall thickness <span class="u"></span></label><input type="number" id="wall" step="any"></div>
+      <div><label>Socket depth <span class="u"></span></label><input type="number" id="depth" step="any"></div>
+    </div>
+    <div class="row">
+      <div><label>Center stop (min) <span class="u"></span></label><input type="number" id="stop" step="any"></div>
+      <div><label>Entry chamfer <span class="u"></span></label><input type="number" id="cham" step="any"></div>
+    </div>
+    <div class="row">
+      <div><label>Hub style</label><select id="hub"><option value="sphere">Ball hub</option><option value="none">Arms only (fused)</option></select></div>
+      <div><label>Hub size (× arm Ø)</label><input type="number" id="hubScale" value="1.25" step="0.05" min="0.5"></div>
+    </div>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="ribs"> Crush ribs</label>
+      <div class="row" style="margin:0"><input type="number" id="ribN" value="3" min="2" max="8" title="rib count"><input type="number" id="ribH" value="0.35" step="0.05" title="rib height mm"></div>
+    </div>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="pin"> Cross-pin / screw hole</label>
+      <div><label>Pin Ø (mm)</label><input type="number" id="pinD" value="3" step="0.1"></div>
+    </div>
+    <div class="row">
+      <div><label>Smoothness (segments)</label><input type="number" id="segs" value="48" min="12" max="96"></div>
+      <div class="btns" style="margin:14px 0 0"><button id="autoDepth">Auto depth/wall</button></div>
+    </div>
+    <div class="note">Ribs are for round dowels: use Slip fit with ribs so the ribs crush for a tight hold. FDM holes usually print a little small, so print a fit-test coupon first.</div>
+  </div>
+
+  <div class="card">
+    <h3>Export for 3D printing</h3>
+    <div class="row">
+      <div><label>Print orientation</label><select id="orient"><option value="auto">Auto (least support)</option><option value="asis">As designed</option></select></div>
+      <div><label>Mesh quality</label><select id="quality"><option value="draft">Draft (fast)</option><option value="std" selected>Standard</option><option value="fine">Fine (slow)</option></select></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="showPrint"> Preview in print orientation</label>
+    <div class="btns">
+      <button class="pri" id="expMerged">Download STL (solid, watertight)</button>
+      <button id="expFast">Quick STL (overlapping parts)</button>
+      <button id="expCoupon">Fit-test coupon STL</button>
+    </div>
+    <div class="prog" id="prog"><div></div></div>
+    <div class="note" id="expNote"></div>
+  </div>
+</section>
+
+<!-- ================= STRUCTURE ================= -->
+<section class="tab" id="tab-struct">
+  <div class="card">
+    <h3>Shape library</h3>
+    <select id="shapeSel"></select>
+    <div id="shapeParams" class="row" style="margin-top:8px"></div>
+    <div class="note" id="shapeNote"></div>
+    <div class="btns"><button class="pri" id="genShape">Build structure</button><button id="braceBtn">Brace non-triangle faces</button></div>
+  </div>
+  <div class="card">
+    <h3>Dowel &amp; view</h3>
+    <div class="row">
+      <div><label>Dowel for this structure</label><select id="sDowel"></select></div>
+      <div><label>Cut allowance per dowel <span class="u"></span></label><input type="number" id="allow" step="any"></div>
+    </div>
+    <div class="note">Connectors use the fit, wall and depth settings from the Connector tab.</div>
+    <label class="chk"><input type="checkbox" id="showHubs" checked> Show connectors</label>
+    <label class="chk"><input type="checkbox" id="showPanels" checked> Show face panels (fabric/walls)</label>
+    <label class="chk"><input type="checkbox" id="showDowels" checked> Show dowels</label>
+  </div>
+  <div class="card">
+    <h3>Structure stats</h3>
+    <div id="stats" class="spec"></div>
+  </div>
+  <div class="card">
+    <h3>Selected joint</h3>
+    <div class="note">Tap a joint in the 3D view to select it. Select two joints to connect or disconnect them.</div>
+    <div id="selInfo" class="spec">Nothing selected.</div>
+    <div class="row3" style="margin-top:6px">
+      <div><label>X <span class="u"></span></label><input type="number" id="vx" step="any"></div>
+      <div><label>Y <span class="u"></span></label><input type="number" id="vy" step="any"></div>
+      <div><label>Z <span class="u"></span></label><input type="number" id="vz" step="any"></div>
+    </div>
+    <div class="btns">
+      <button id="vMove">Move joint</button><button id="vAdd">Add joint at X,Y,Z</button>
+      <button id="vEdge">Connect / disconnect two</button><button id="vDel">Delete joint</button>
+      <button class="sec" id="vOpen">Open in Connector designer</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Import a shape</h3>
+    <div class="note">Paste JSON <code>{"vertices":[[x,y,z]...],"edges":[[0,1]...],"faces":[[0,1,2]...]}</code> or OBJ-style lines (<code>v x y z</code>, <code>e 1 2</code> or <code>l 1 2</code>, <code>f 1 2 3</code>, 1-based). Points only? Use auto-edges or convex hull.</div>
+    <textarea id="impText" placeholder="v 0 0 0&#10;v 10 0 0&#10;v 5 8.66 0&#10;v 5 2.89 8.16&#10;f 1 2 3&#10;f 1 2 4&#10;f 2 3 4&#10;f 3 1 4"></textarea>
+    <div class="row" style="margin-top:6px">
+      <div><label>Coordinates are in</label><select id="impUnit"><option value="cur">current units</option><option value="mm">mm</option><option value="cm">cm</option><option value="in">inches</option></select></div>
+      <div><label>Scale largest size to (optional)</label><input type="number" id="impFit" step="any" placeholder="keep"></div>
+    </div>
+    <input type="file" id="impFile" accept=".obj,.json,.txt">
+    <div class="btns"><button class="pri" id="impGo">Import</button><button id="impNear">Auto-edges (nearest)</button><button id="impHull">Convex hull</button></div>
+    <div class="note" id="impOut"></div>
+  </div>
+  <div class="card">
+    <h3>Find a shape by counts</h3>
+    <div class="row3">
+      <div><label>Vertices (joints)</label><input type="number" id="fV" placeholder="V"></div>
+      <div><label>Edges (dowels)</label><input type="number" id="fE" placeholder="E"></div>
+      <div><label>Faces</label><input type="number" id="fF" placeholder="F"></div>
+    </div>
+    <div class="btns"><button id="findGo">Find matches</button></div>
+    <div class="note" id="findOut"></div>
+  </div>
+</section>
+
+<!-- ================= SKETCH ================= -->
+<section class="tab" id="tab-sketch">
+  <div class="card">
+    <h3>Trace a sketch → 3D frame</h3>
+    <div class="note">Load a photo of your drawing (optional), then tap to place the corners of the floor outline (top view). Set the height and the roof, then build.</div>
+    <input type="file" id="skImg" accept="image/*">
+    <canvas id="sketchCv"></canvas>
+    <div class="btns"><button id="skUndo">Undo point</button><button id="skClear">Clear</button><label class="chk"><input type="checkbox" id="skSnap" checked> Snap to grid</label></div>
+    <div class="row" style="margin-top:6px">
+      <div><label>Sketch width equals <span class="u"></span></label><input type="number" id="skW" step="any"></div>
+      <div><label>Wall height <span class="u"></span></label><input type="number" id="skH" step="any"></div>
+    </div>
+    <div class="row">
+      <div><label>Levels / floors</label><input type="number" id="skL" value="1" min="1" max="12"></div>
+      <div><label>Top</label><select id="skTop"><option value="flat">Flat top</option><option value="peak">Peaked roof</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Roof peak height <span class="u"></span></label><input type="number" id="skPeak" step="any"></div>
+      <label class="chk" style="margin-top:14px"><input type="checkbox" id="skBrace"> Diagonal wall braces</label>
+    </div>
+    <div class="btns"><button class="pri" id="skBuild">Build 3D frame from sketch</button></div>
+  </div>
+  <div class="card">
+    <h3>Describe it in words</h3>
+    <textarea id="desc" placeholder="e.g.  storage cubby 3 x 2 cubes, 12 in cubes&#10;      geodesic dome 3v 4 ft diameter&#10;      hexagon gazebo 30 in wide 24 in tall&#10;      dollhouse 24 x 12 in, 3 floors&#10;      christmas tree 5 tiers 36 in tall"></textarea>
+    <div class="btns"><button class="pri" id="descGo">Build from description</button></div>
+    <div class="note" id="descOut"></div>
+  </div>
+</section>
+
+<!-- ================= DOWELS ================= -->
+<section class="tab" id="tab-dowels">
+  <div class="card">
+    <h3>Dowel &amp; rod library</h3>
+    <div class="note">Every size shows both US customary (fractional inches) and metric. Enter new sizes in either system, for example <code>5/16"</code>, <code>0.3125 in</code>, <code>8mm</code> or <code>1.2 cm</code>.</div>
+    <table id="dowTable"><thead><tr><th>Name</th><th>US</th><th>Metric</th><th>Shape</th><th></th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="card">
+    <h3>Add a size</h3>
+    <div class="row3">
+      <div><label>Name (optional)</label><input type="text" id="dName" placeholder="Oak dowel"></div>
+      <div><label>Size</label><input type="text" id="dSize" placeholder='1/2"  or 12mm'></div>
+      <div><label>Shape</label><select id="dShape"><option value="0">Round</option><option value="4">Square</option><option value="6">Hex</option></select></div>
+    </div>
+    <div class="btns"><button class="pri" id="dAdd">Add</button></div>
+  </div>
+  <div class="card">
+    <h3>Import / export sizes</h3>
+    <div class="note">CSV lines: <code>name, size, shape</code>, for example <code>Birch, 3/8 in, round</code> or <code>Rod, 10 mm, hex</code>. JSON exported from this app also works.</div>
+    <textarea id="dImp"></textarea>
+    <input type="file" id="dFile" accept=".csv,.txt,.json">
+    <div class="btns"><button id="dImpGo">Import sizes</button><button id="dExp">Export library JSON</button><button id="dReset">Reset to defaults</button></div>
+    <div class="note" id="dOut"></div>
+  </div>
+</section>
+
+<!-- ================= PARTS ================= -->
+<section class="tab" id="tab-parts">
+  <div class="card"><h3>Build summary</h3><div id="pSummary" class="spec"></div></div>
+  <div class="card"><h3>Connector types</h3><div id="pConn"></div></div>
+  <div class="card"><h3>Dowel cut list</h3><div id="pCut"></div></div>
+  <div class="card"><h3>Panels (fabric / wall faces)</h3>
+    <div class="row"><div><label>Seam allowance <span class="u"></span></label><input type="number" id="seam" step="any"></div><div></div></div>
+    <div id="pPanels"></div></div>
+  <div class="card noprint">
+    <h3>Downloads</h3>
+    <div class="btns">
+      <button class="pri" id="kitZip">Full kit ZIP (STLs, cut list, panel SVGs)</button>
+      <button id="cutCsv">Cut list CSV</button>
+      <button id="objExp">Structure OBJ</button>
+      <button id="printBtn">Print parts list</button>
+    </div>
+    <div class="prog" id="prog2"><div></div></div>
+    <div class="note" id="kitNote"></div>
+    <h3 style="margin-top:12px">Project</h3>
+    <div class="btns"><button id="saveProj">Save project (.json)</button><label class="pill" style="cursor:pointer">Load project <input type="file" id="loadProj" accept=".json" style="display:none"></label></div>
+  </div>
+</section>
+
+<!-- ================= HELP ================= -->
+<section class="tab" id="tab-help">
+  <div class="card"><h3>How it works</h3>
+  <p class="note"><b>1. Pick a dowel.</b> Type a size in Quick find, or choose one from the library. Sizes always show in both inches and millimeters.</p>
+  <p class="note"><b>2. Design a connector.</b> Choose a fitting type (coupler, elbow, tee, wye, cross, corner, 5-way, 6-way, star or dome hub), or type exact angles for each arm. Wall thickness, socket depth, fit, chamfer, crush ribs and pin holes are all adjustable.</p>
+  <p class="note"><b>3. Build a structure.</b> Start from a cube, prism, pyramid, geodesic dome, storage cubbies, dollhouse frame, tree, gazebo, truss or Platonic solid. You can also import vertices, edges and faces, trace a sketch, or describe the shape in words. The app works out every joint angle.</p>
+  <p class="note"><b>4. Export.</b> Parts &amp; Export groups identical joints (mirror images are kept separate). It gives you one STL per type, the dowel cut lengths and fabric panel templates (SVG, Cricut-friendly), all in a single ZIP.</p>
+  </div>
+  <div class="card"><h3>Printing tips</h3>
+  <p class="note">• Print the <b>fit-test coupon</b> first. Each hole has 1 to 5 notches showing its clearance, so you can pick the best fit and set that clearance.<br>• Use 3–4 walls/perimeters and 25–40% infill for structural joints. PETG flexes more than PLA and resists sun better.<br>• "Auto" orientation stands one socket mouth-down on the bed so the other sockets need less support.<br>• Cut length = joint-to-joint distance − both socket stops − allowance. The dowel bottoms out on the stop inside each socket.<br>• Non-triangular faces (boxes, prisms) can rack, so add braces or stiff panels.</p></div>
+  <div class="card"><h3>Controls</h3><p class="note">Drag to orbit · right-drag, two-finger drag or Shift-drag to pan · scroll or pinch to zoom · tap a joint to select it.</p></div>
+</section>
+</div>
+
+<div id="viewWrap">
+  <canvas id="gl"></canvas>
+  <div id="hud"></div>
+  <div id="viewBtns">
+    <button id="vFit">Fit</button><button id="vIso">Iso</button><button id="vTop">Top</button><button id="vFront">Front</button><button id="vSide">Side</button><button id="vShot">PNG</button>
+  </div>
+  <div id="busy">Working…</div>
+</div>
+</main>
+
+<script>
+"use strict";
+/* =====================================================================
+   Dowel Connector Forge — standalone, offline. Internal units: mm.
+   ===================================================================== */
+const $=s=>document.querySelector(s);
+const PI=Math.PI, D2R=PI/180, R2D=180/PI;
+const vadd=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const vsub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const vmul=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const vdot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const vcross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const vlen=a=>Math.hypot(a[0],a[1],a[2]);
+const vnorm=a=>{const l=vlen(a)||1;return [a[0]/l,a[1]/l,a[2]/l]};
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const angBetween=(a,b)=>Math.acos(clamp(vdot(a,b),-1,1));
+function perpFrame(a){const h=Math.abs(a[2])<0.9?[0,0,1]:[1,0,0];const u=vnorm(vsub(h,vmul(a,vdot(h,a))));return [u,vcross(a,u)];}
+function rotFromTo(a,b){ // 3x3 row-major rotating unit a onto unit b
+  const v=vcross(a,b),c=vdot(a,b);
+  if(c<-0.99999){const ax=Math.abs(a[0])<0.9?[1,0,0]:[0,1,0];const k=vnorm(vcross(a,ax));
+    return [2*k[0]*k[0]-1,2*k[0]*k[1],2*k[0]*k[2],2*k[1]*k[0],2*k[1]*k[1]-1,2*k[1]*k[2],2*k[2]*k[0],2*k[2]*k[1],2*k[2]*k[2]-1];}
+  const f=1/(1+c);const [x,y,z]=v;
+  return [1-f*(y*y+z*z),-z+f*x*y,y+f*x*z, z+f*x*y,1-f*(x*x+z*z),-x+f*y*z, -y+f*x*z,x+f*y*z,1-f*(x*x+y*y)];
+}
+const mat3v=(m,p)=>[m[0]*p[0]+m[1]*p[1]+m[2]*p[2],m[3]*p[0]+m[4]*p[1]+m[5]*p[2],m[6]*p[0]+m[7]*p[1]+m[8]*p[2]];
+
+/* ---------------- Units (metric + US customary) ---------------- */
+const UNITS={mm:1,cm:10,in:25.4};
+const state={unit:'in'};
+const toMM=v=>v*UNITS[state.unit];
+const fromMM=mm=>mm/UNITS[state.unit];
+function gcd(a,b){return b?gcd(b,a%b):a}
+function toFraction(inches,den=32){
+  const neg=inches<0;inches=Math.abs(inches);let w=Math.floor(inches);let n=Math.round((inches-w)*den);
+  if(n===den){w++;n=0}
+  let s='';if(n){const g=gcd(n,den);s=(n/g)+'/'+(den/g)}
+  const out=w&&s?w+'-'+s:(w?String(w):(s||'0'));return (neg?'-':'')+out;
+}
+function usStr(mm){const i=mm/25.4;const f=toFraction(i,64);const exact=Math.abs(evalFrac(f)-i)<0.0006;return (exact?'':'≈')+f+'″'}
+function evalFrac(f){let s=f.replace('-',' ').trim().split(/\s+/);let t=0;for(const p of s){if(p.includes('/')){const[a,b]=p.split('/');t+=a/b}else t+=+p}return t}
+function mmStr(mm){return (Math.round(mm*100)/100)+' mm'}
+function dualStr(mm){return usStr(mm)+' ('+mmStr(mm)+')'}
+function fmt(mm,dig){ // in current unit
+  const v=fromMM(mm);
+  if(state.unit==='in') return (dig==null?+v.toFixed(3):+v.toFixed(dig))+'″';
+  if(state.unit==='cm') return (+v.toFixed(dig==null?2:dig))+' cm';
+  return (+v.toFixed(dig==null?1:dig))+' mm';
+}
+function fmtCut(mm){ // cut list friendly
+  if(state.unit==='in') return toFraction(mm/25.4,16)+'″ ('+(+(mm).toFixed(1))+' mm)';
+  return fmt(mm)+' ('+toFraction(mm/25.4,16)+'″)';
+}
+function parseLength(str,defUnit){
+  if(str==null)return NaN;let s=String(str).trim().toLowerCase().replace(/[″”]/g,'"').replace(/[′’]/g,"'");
+  if(!s)return NaN;
+  let unit=defUnit||state.unit;
+  const um=s.match(/(mm|millimet\w*|cm|centimet\w*|m\b|met\w*|in\b|inch\w*|"|ft|feet|foot|')\s*$/);
+  if(um){const u=um[1];s=s.slice(0,um.index).trim();
+    unit=u.startsWith('mm')||u.startsWith('milli')?'mm':u.startsWith('c')?'cm':(u==='m'||u.startsWith('met'))?'m':(u==='"'||u.startsWith('in'))?'in':'ft';}
+  s=s.replace(/(\d)-(\d+\/)/,'$1 $2');
+  let val=NaN;const parts=s.split(/\s+/);
+  if(parts.length===2&&/^\d+(\.\d+)?$/.test(parts[0])&&/^\d+\/\d+$/.test(parts[1])){const[a,b]=parts[1].split('/');val=+parts[0]+a/b}
+  else if(/^\d+\/\d+$/.test(s)){const[a,b]=s.split('/');val=a/b}
+  else if(/^\d*\.?\d+$/.test(s))val=+s;
+  if(!isFinite(val))return NaN;
+  const f={mm:1,cm:10,m:1000,in:25.4,ft:304.8}[unit]||1;return val*f;
+}
+
+/* ---------------- Dowel library ---------------- */
+let uid=1;const nid=()=>'d'+(Date.now().toString(36))+(uid++);
+function defaultDowels(){
+  const L=[];const add=(name,mm,n=0)=>L.push({id:nid(),name,d:mm,n});
+  ['1/8','3/16','1/4','5/16','3/8','7/16','1/2','5/8','3/4','7/8','1','1-1/4','1-1/2'].forEach(f=>add(f+'″ round dowel',parseLength(f+' in')));
+  [3,4,5,6,8,10,12,15,16,18,20,22,25,30].forEach(m=>add(m+' mm round dowel',m));
+  add('1/2″ PVC pipe (OD 0.840″)',0.840*25.4);add('3/4″ PVC pipe (OD 1.050″)',1.050*25.4);add('1″ PVC pipe (OD 1.315″)',1.315*25.4);
+  add('1/2″ EMT conduit (OD 0.706″)',0.706*25.4);add('20 mm PVC conduit',20);add('25 mm PVC conduit',25);
+  ['1/4','3/8','1/2','3/4'].forEach(f=>add(f+'″ square dowel',parseLength(f+' in'),4));
+  [6,10,12].forEach(m=>add(m+' mm square',m,4));
+  add('1/4″ hex rod',6.35,6);add('8 mm hex rod',8,6);
+  return L;
+}
+const store={get(k){try{return JSON.parse(localStorage.getItem('dcf_'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('dcf_'+k,JSON.stringify(v))}catch(e){}}};
+// jumpstart-3d: what a project file or the kept list brings is rebuilt from the fields we know, each of its own kind
+const okDowels=l=>{const out=(Array.isArray(l)?l:[]).filter(d=>d&&typeof d.d==='number'&&d.d>0&&d.d<1e4).slice(0,500).map(d=>({id:typeof d.id==='string'&&/^[\w-]{1,40}$/.test(d.id)?d.id:nid(),name:String(d.name).slice(0,200),d:d.d,n:d.n===4||d.n===6?d.n:0}));return out.length?out:null};
+const sameKind=(now,got)=>{const out={};if(got&&typeof got==='object')for(const k of Object.keys(now)){const v=got[k];if(typeof v===typeof now[k]&&typeof v!=='object'&&(typeof v!=='number'||isFinite(v)))out[k]=typeof v==='string'?v.slice(0,60):v}return out};
+state.dowels=okDowels(store.get('dowels'))||defaultDowels();
+const dowelById=id=>state.dowels.find(d=>d.id===id)||state.dowels[0];
+const shapeName=n=>n===4?'Square':n===6?'Hex':'Round';
+function findDowelId(re){const d=state.dowels.find(x=>re.test(x.name));return d?d.id:state.dowels[0].id}
+
+/* ---------------- Connector state ---------------- */
+state.conn={dowelId:findDowelId(/^3\/8″ round/),fit:'snug',clear:0.25,wall:2.4,depth:16,stop:2,cham:0.6,hub:'sphere',hubScale:1.25,
+  ribs:false,ribN:3,ribH:0.35,pin:false,pinD:3,segs:48,orient:'auto',quality:'std',preset:'elbow',pA:90,pN:5,pE:-10,arms:[]};
+state.struct={shape:'box',params:{},model:null,dowelId:findDowelId(/^3\/8″ round/),allow:1,showHubs:true,showPanels:true,showDowels:true,sel:[],seam:12.7};
+state.view='conn';
+
+/* ---------------- Connector presets ---------------- */
+const ad=(az,el)=>({az,el,dowelId:null});
+const PRESETS={
+  cap:{label:'End cap',arms:()=>[ad(0,-90)],note:'One socket, closed end. Use it to cap or as a foot.'},
+  coupler:{label:'Straight coupler',arms:()=>[ad(0,0),ad(180,0)],note:'End-to-end joiner. Give each arm a different dowel to make a reducer.'},
+  elbow:{label:'Elbow',p:['A'],arms:p=>[ad(0,0),ad(p.A,0)],note:'Angle between the two dowels: 90° = square corner, 135° = 45° bend.'},
+  tee:{label:'Tee',arms:()=>[ad(0,0),ad(180,0),ad(90,0)]},
+  wye:{label:'Wye / Y',p:['A'],arms:p=>[ad(180,0),ad(p.A/2,0),ad(-p.A/2,0)],note:'A = angle between the two branches.'},
+  cross:{label:'Cross (4-way)',arms:()=>[ad(0,0),ad(90,0),ad(180,0),ad(270,0)]},
+  corner3:{label:'3-way corner',arms:()=>[ad(0,0),ad(90,0),ad(0,90)],note:'Cube or box corner.'},
+  side4:{label:'4-way side tee',arms:()=>[ad(0,0),ad(180,0),ad(90,0),ad(0,90)],note:'Middle of a box edge.'},
+  five:{label:'5-way',arms:()=>[ad(0,0),ad(90,0),ad(180,0),ad(270,0),ad(0,90)]},
+  six:{label:'6-way',arms:()=>[ad(0,0),ad(90,0),ad(180,0),ad(270,0),ad(0,90),ad(0,-90)],note:'Interior joint of a cube grid.'},
+  star:{label:'Planar star',p:['N'],arms:p=>Array.from({length:p.N},(_,i)=>ad(360*i/p.N,0)),note:'N arms evenly spaced in a flat plane.'},
+  hubring:{label:'Dome hub',p:['N','E'],arms:p=>Array.from({length:p.N},(_,i)=>ad(360*i/p.N,p.E)),note:'N arms around a hub, tilted by elevation E. Geodesic hubs are about −10° to −18°.'},
+  apex:{label:'Pyramid apex',p:['N','E'],arms:p=>Array.from({length:p.N},(_,i)=>ad(360*i/p.N,-Math.abs(p.E))),note:'All arms slope down at elevation E.'},
+  angle2:{label:'Custom 3D pair',p:['A','E'],arms:p=>[ad(0,0),ad(p.A,p.E)],note:'Arm 2 at azimuth A and elevation E.'},
+  custom:{label:'Custom (table)',arms:()=>null,note:'Edit the arms table freely.'}
+};
+
+/* ---------------- Connector spec (shared by preview, SDF, structure) ---------------- */
+const dirFromAE=(az,el)=>[Math.cos(el*D2R)*Math.cos(az*D2R),Math.cos(el*D2R)*Math.sin(az*D2R),Math.sin(el*D2R)];
+function aeFromDir(d){return {az:+(Math.atan2(d[1],d[0])*R2D).toFixed(2),el:+(Math.asin(clamp(d[2],-1,1))*R2D).toFixed(2)}}
+function makeSpec(armIn,C){ // armIn: [{dir, dowel}]
+  const arms=armIn.map(a=>{
+    const n=a.dowel.n||0;const ai=a.dowel.d/2+C.clear/2;const ao=ai+C.wall;const circ=n?1/Math.cos(PI/n):1;
+    const [u,v]=perpFrame(a.dir);
+    return {a:vnorm(a.dir),u,v,n,ai,ao,aiC:ai*circ,aoC:ao*circ,depth:a.depth||C.depth,dowel:a.dowel};
+  });
+  const maxAo=Math.max(...arms.map(a=>a.aoC),1);
+  const Rc=C.hub==='sphere'?maxAo*C.hubScale:0;
+  let minAng=PI,warn='';
+  arms.forEach((A,k)=>{
+    let s=Math.max(C.stop,0.4);
+    if(Rc>A.aiC) s=Math.max(s,Math.sqrt(Rc*Rc-A.aiC*A.aiC)+0.2);
+    arms.forEach((B,j)=>{if(j===k)return;const th=angBetween(A.a,B.a);minAng=Math.min(minAng,th);
+      if(th<2*D2R){warn='Two arms point the same way.';return;}
+      const need=th<=PI/2?(B.aoC+A.aiC)/Math.sin(th):(B.aoC+A.aiC)*Math.sin(th);s=Math.max(s,need*1.03+0.2);});
+    A.s=s;A.L=s+A.depth;
+    A.ch=Math.max(0,Math.min(C.cham,A.depth*0.3,C.wall*0.8));
+    A.ribs=C.ribs&&!A.n;A.ribN=C.ribN;A.ribH=C.ribH;A.ribW=Math.max(0.8,A.ai*0.18);
+    A.pin=C.pin;A.pr=C.pinD/2;A.zp=A.s+A.depth*0.55;
+  });
+  return {arms,Rc,hub:C.hub,minAng,warn};
+}
+function connSettings(){const c=state.conn;return {clear:c.clear,wall:c.wall,depth:c.depth,stop:c.stop,cham:c.cham,hub:c.hub,hubScale:c.hubScale,ribs:c.ribs,ribN:c.ribN,ribH:c.ribH,pin:c.pin,pinD:c.pinD}}
+function designerArms(rot){
+  return state.conn.arms.map(a=>{let d=dirFromAE(a.az,a.el);if(rot)d=mat3v(rot,d);return {dir:d,dowel:dowelById(a.dowelId||state.conn.dowelId)}});
+}
+function bestUp(dirs){
+  const cands=[[0,0,1]];dirs.forEach(d=>cands.push(vmul(d,-1)));
+  const m=dirs.reduce((s,d)=>vadd(s,d),[0,0,0]);if(vlen(m)>0.2){cands.push(vnorm(m));}
+  let best=cands[0],bs=1e9;
+  for(const up of cands){let sc=0,bed=0;
+    for(const d of dirs){const c=vdot(d,up);
+      if(c<=-0.97){if(bed++)sc+=4}else if(c<-0.1)sc+=3+(-c);else if(Math.abs(c)<0.3)sc+=0.4;}
+    if(sc<bs-1e-6){bs=sc;best=up}}
+  return best;
+}
+function orientRot(dirs){return rotFromTo(vnorm(bestUp(dirs)),[0,0,1]);}
+
+/* ---------------- Mesh building (preview) ---------------- */
+function emitClosed(out,tris){
+  // tris: [{p:[P,Q,R], n:[...]|null}] -> ensures outward winding, appends to out
+  let vol=0;for(const t of tris){const[P,Q,R]=t.p;vol+=vdot(P,vcross(Q,R))}
+  const flip=vol<0;
+  for(const t of tris){let[P,Q,R]=t.p;let ns=t.n;if(flip){[Q,R]=[R,Q];if(ns)ns=[ns[0],ns[2],ns[1]]}
+    const f=vnorm(vcross(vsub(Q,P),vsub(R,P)));
+    const pts=[P,Q,R];for(let i=0;i<3;i++){out.pos.push(...pts[i]);let n=ns?ns[i]:f;if(ns&&vdot(n,f)<0)n=vmul(n,-1);out.nrm.push(...n)}}
+}
+function triArea(P,Q,R){return vlen(vcross(vsub(Q,P),vsub(R,P)))}
+function lathe(out,prof,segs,vphase,o,a,u,v,smooth){
+  const P=prof.length,cs=[],sn=[];for(let i=0;i<segs;i++){const ph=vphase+2*PI*i/segs;cs.push(Math.cos(ph));sn.push(Math.sin(ph))}
+  const pt=(k,i)=>{const[r,z]=prof[k];return [o[0]+a[0]*z+(u[0]*cs[i]+v[0]*sn[i])*r,o[1]+a[1]*z+(u[1]*cs[i]+v[1]*sn[i])*r,o[2]+a[2]*z+(u[2]*cs[i]+v[2]*sn[i])*r]};
+  const tris=[];
+  for(let k=0;k<P;k++){const b=(k+1)%P;const dr=prof[b][0]-prof[k][0],dz=prof[b][1]-prof[k][1];if(prof[k][0]<1e-9&&prof[b][0]<1e-9)continue;
+    const l=Math.hypot(dr,dz)||1;const n2r=dz/l,n2z=-dr/l;
+    for(let i=0;i<segs;i++){const i2=(i+1)%segs;const A0=pt(k,i),A1=pt(k,i2),B0=pt(b,i),B1=pt(b,i2);
+      const nn=ii=>smooth?vnorm([a[0]*n2z+(u[0]*cs[ii]+v[0]*sn[ii])*n2r,a[1]*n2z+(u[1]*cs[ii]+v[1]*sn[ii])*n2r,a[2]*n2z+(u[2]*cs[ii]+v[2]*sn[ii])*n2r]):null;
+      if(triArea(A0,B0,B1)>1e-12)tris.push({p:[A0,B0,B1],n:smooth?[nn(i),nn(i),nn(i2)]:null});
+      if(triArea(A0,B1,A1)>1e-12)tris.push({p:[A0,B1,A1],n:smooth?[nn(i),nn(i2),nn(i2)]:null});}}
+  emitClosed(out,tris);
+}
+function sphereGeo(out,c,r,seg){
+  const tris=[];const ring=Math.max(6,seg>>1);
+  const P=(i,j)=>{const th=PI*i/ring,ph=2*PI*j/seg;return [Math.sin(th)*Math.cos(ph),Math.sin(th)*Math.sin(ph),Math.cos(th)]};
+  for(let i=0;i<ring;i++)for(let j=0;j<seg;j++){const a=P(i,j),b=P(i+1,j),cc=P(i+1,j+1),d=P(i,j+1);const W=x=>vadd(c,vmul(x,r));
+    if(i>0)tris.push({p:[W(a),W(b),W(d)],n:[a,b,d]});if(i<ring-1)tris.push({p:[W(b),W(cc),W(d)],n:[b,cc,d]});}
+  emitClosed(out,tris);
+}
+function boxGeo(out,c,ax,h){
+  const corner=(sx,sy,sz)=>vadd(c,vadd(vmul(ax[0],sx*h[0]),vadd(vmul(ax[1],sy*h[1]),vmul(ax[2],sz*h[2]))));
+  const C=[];for(let i=0;i<8;i++)C.push(corner(i&1?1:-1,i&2?1:-1,i&4?1:-1));
+  const F=[[0,2,3,1],[4,5,7,6],[0,1,5,4],[2,6,7,3],[0,4,6,2],[1,3,7,5]];const tris=[];
+  F.forEach(f=>{tris.push({p:[C[f[0]],C[f[1]],C[f[2]]],n:null});tris.push({p:[C[f[0]],C[f[2]],C[f[3]]],n:null})});emitClosed(out,tris);
+}
+function connectorGeo(spec,origin,segs,detail){
+  const out={pos:[],nrm:[]},dark={pos:[],nrm:[]};origin=origin||[0,0,0];
+  if(spec.hub==='sphere')sphereGeo(out,origin,spec.Rc,Math.max(12,segs));
+  for(const A of spec.arms){
+    const n=A.n,sg=n||segs,vph=n?PI/n:0,sc=n?1/Math.cos(PI/n):1;
+    const ro=A.ao*sc,ri=A.ai*sc,ch=A.ch*sc;
+    const prof=[[0,0],[ro,0],[ro,A.L]];
+    if(ch>0.01){prof.push([ri+ch,A.L],[ri,A.L-ch])}else prof.push([ri,A.L]);
+    prof.push([ri,A.s],[0,A.s]);
+    lathe(out,prof,sg,vph,origin,A.a,A.u,A.v,!n);
+    if(detail&&A.ribs){for(let k=0;k<A.ribN;k++){const ph=2*PI*k/A.ribN+PI/2;const R=vadd(vmul(A.u,Math.cos(ph)),vmul(A.v,Math.sin(ph))),T=vadd(vmul(A.u,-Math.sin(ph)),vmul(A.v,Math.cos(ph)));
+      const r0=A.ai-A.ribH,r1=A.ai+0.4,z0=A.s,z1=A.L-A.ch-0.5;if(z1<=z0)continue;
+      boxGeo(out,vadd(origin,vadd(vmul(A.a,(z0+z1)/2),vmul(R,(r0+r1)/2))),[R,T,A.a],[(r1-r0)/2,A.ribW/2,(z1-z0)/2]);}}
+    if(detail&&A.pin){const len=2*A.aoC+0.6;lathe(dark,[[0,0],[A.pr,0],[A.pr,len],[0,len]],20,0,vadd(origin,vsub(vmul(A.a,A.zp),vmul(A.u,len/2))),A.u,A.a,A.v,true);}
+  }
+  return {out,dark};
+}
+
+/* ---------------- SDF + surface nets (watertight export) ---------------- */
+function connectorSDF(spec){
+  const arms=spec.arms.map(A=>{const o=Object.assign({},A);if(A.n){o.cs=[];o.sn=[];for(let k=0;k<A.n;k++){o.cs.push(Math.cos(2*PI*k/A.n));o.sn.push(Math.sin(2*PI*k/A.n))}}
+    if(A.ribs){o.rc=[];o.rs=[];for(let k=0;k<A.ribN;k++){const ph=2*PI*k/A.ribN+PI/2;o.rc.push(Math.cos(ph));o.rs.push(Math.sin(ph))}}return o});
+  const shp=(A,x,y,r)=>{if(!A.n)return Math.sqrt(x*x+y*y)-r;let m=-1e9;for(let k=0;k<A.n;k++){const d=x*A.cs[k]+y*A.sn[k];if(d>m)m=d}return m-r};
+  const sph=spec.hub==='sphere',Rc=spec.Rc;
+  return (x,y,z)=>{
+    let solid=sph?Math.sqrt(x*x+y*y+z*z)-Rc:1e9,hole=1e9;
+    for(let i=0;i<arms.length;i++){const A=arms[i];
+      const lz=x*A.a[0]+y*A.a[1]+z*A.a[2],lx=x*A.u[0]+y*A.u[1]+z*A.u[2],ly=x*A.v[0]+y*A.v[1]+z*A.v[2];
+      const as=Math.max(shp(A,lx,ly,A.ao),-lz,lz-A.L);if(as<solid)solid=as;
+      const w=Math.max(0,lz-(A.L-A.ch));let bd=Math.max(shp(A,lx,ly,A.ai+w),A.s-lz,lz-A.L-5);
+      if(A.ribs){let rd=1e9;const z1=A.L-A.ch-0.5;for(let k=0;k<A.rc.length;k++){const rr=lx*A.rc[k]+ly*A.rs[k],tt=-lx*A.rs[k]+ly*A.rc[k];
+        const d=Math.max(Math.abs(tt)-A.ribW/2,(A.ai-A.ribH)-rr,rr-(A.ai+0.6),lz-z1,A.s-lz);if(d<rd)rd=d}bd=Math.max(bd,-rd);}
+      if(bd<hole)hole=bd;
+      if(A.pin){const pd=Math.max(Math.sqrt(ly*ly+(lz-A.zp)*(lz-A.zp))-A.pr,Math.abs(lx)-(A.aoC+1));if(pd<hole)hole=pd;}
+    }
+    return Math.max(solid,-hole);
+  };
+}
+function specBounds(spec){
+  let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];const inc=(p,r)=>{for(let i=0;i<3;i++){mn[i]=Math.min(mn[i],p[i]-r);mx[i]=Math.max(mx[i],p[i]+r)}};
+  if(spec.hub==='sphere')inc([0,0,0],spec.Rc);
+  spec.arms.forEach(A=>{inc([0,0,0],A.aoC);inc(vmul(A.a,A.L),A.aoC)});return [mn,mx];
+}
+const tick=()=>new Promise(r=>setTimeout(r,0));
+async function surfaceNets(f,bmin,bmax,h,prog){
+  const pad=2*h;bmin=bmin.map(v=>v-pad);bmax=bmax.map(v=>v+pad);
+  const nx=Math.ceil((bmax[0]-bmin[0])/h)+1,ny=Math.ceil((bmax[1]-bmin[1])/h)+1,nz=Math.ceil((bmax[2]-bmin[2])/h)+1;
+  const F=new Float32Array(nx*ny*nz);
+  for(let k=0;k<nz;k++){const z=bmin[2]+k*h;for(let j=0;j<ny;j++){const y=bmin[1]+j*h,base=nx*(j+ny*k);for(let i=0;i<nx;i++)F[base+i]=f(bmin[0]+i*h,y,z)}
+    if(k%6===0){prog&&prog(0.85*k/nz);await tick()}}
+  const cx=nx-1,cy=ny-1,cz=nz-1;const cell=new Int32Array(cx*cy*cz).fill(-1);const vp=[];
+  const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+  const off=[];for(let c=0;c<8;c++)off.push([c&1,(c>>1)&1,(c>>2)&1]);
+  const val=new Float32Array(8);
+  for(let k=0;k<cz;k++)for(let j=0;j<cy;j++)for(let i=0;i<cx;i++){
+    let m=0;for(let c=0;c<8;c++){const o=off[c];const v=F[(i+o[0])+nx*((j+o[1])+ny*(k+o[2]))];val[c]=v;if(v<0)m|=1<<c}
+    if(m===0||m===255)continue;let sx=0,sy=0,sz=0,cnt=0;
+    for(const[a,b]of E){const va=val[a],vb=val[b];if((va<0)===(vb<0))continue;const t=va/(va-vb);const oa=off[a],ob=off[b];
+      sx+=oa[0]+t*(ob[0]-oa[0]);sy+=oa[1]+t*(ob[1]-oa[1]);sz+=oa[2]+t*(ob[2]-oa[2]);cnt++}
+    cell[i+cx*(j+cy*k)]=vp.length/3;vp.push(bmin[0]+(i+sx/cnt)*h,bmin[1]+(j+sy/cnt)*h,bmin[2]+(k+sz/cnt)*h);
+  }
+  prog&&prog(0.93);await tick();
+  const tri=[];const C=(i,j,k)=>cell[i+cx*(j+cy*k)];const fi=(i,j,k)=>F[i+nx*(j+ny*k)];
+  const quad=(a,b,c,d,flip)=>{if(a<0||b<0||c<0||d<0)return;if(flip){tri.push(a,d,c,a,c,b)}else tri.push(a,b,c,a,c,d)};
+  for(let k=0;k<nz;k++)for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const f0=fi(i,j,k)<0;
+    if(i<nx-1&&j>0&&k>0&&j<cy&&k<cz){const f1=fi(i+1,j,k)<0;if(f0!==f1)quad(C(i,j-1,k-1),C(i,j,k-1),C(i,j,k),C(i,j-1,k),!f0)}
+    if(j<ny-1&&i>0&&k>0&&i<cx&&k<cz){const f1=fi(i,j+1,k)<0;if(f0!==f1)quad(C(i-1,j,k-1),C(i-1,j,k),C(i,j,k),C(i,j,k-1),!f0)}
+    if(k<nz-1&&i>0&&j>0&&i<cx&&j<cy){const f1=fi(i,j,k+1)<0;if(f0!==f1)quad(C(i-1,j-1,k),C(i,j-1,k),C(i,j,k),C(i-1,j,k),!f0)}}
+  const out=new Float32Array(tri.length*3);for(let t=0;t<tri.length;t++){const v=tri[t]*3;out[t*3]=vp[v];out[t*3+1]=vp[v+1];out[t*3+2]=vp[v+2]}
+  // safety: global winding
+  let vol=0;for(let t=0;t<out.length;t+=9){vol+=vdot([out[t],out[t+1],out[t+2]],vcross([out[t+3],out[t+4],out[t+5]],[out[t+6],out[t+7],out[t+8]]))}
+  if(vol<0)for(let t=0;t<out.length;t+=9){for(let q=0;q<3;q++){const s=out[t+3+q];out[t+3+q]=out[t+6+q];out[t+6+q]=s}}
+  prog&&prog(1);return {tris:out,volume:Math.abs(vol)/6,dims:[nx,ny,nz]};
+}
+function qualityCell(spec,q){
+  const [mn,mx]=specBounds(spec);const ext=Math.max(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]);
+  const maxN={draft:90,std:150,fine:210}[q]||150;const target={draft:0.55,std:0.3,fine:0.18}[q]||0.3;
+  return Math.max(target,ext/maxN);
+}
+async function specToSolid(spec,q,prog){
+  const [mn,mx]=specBounds(spec);const h=qualityCell(spec,q);
+  const r=await surfaceNets(connectorSDF(spec),mn,mx,h,prog);return r;
+}
+function placeOnBed(tris){let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(let i=0;i<tris.length;i+=3)for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],tris[i+a]);mx[a]=Math.max(mx[a],tris[i+a])}
+  const s=[-(mn[0]+mx[0])/2,-(mn[1]+mx[1])/2,-mn[2]];for(let i=0;i<tris.length;i+=3)for(let a=0;a<3;a++)tris[i+a]+=s[a];return [mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]];}
+
+/* ---------------- STL / ZIP / downloads ---------------- */
+function stlBinary(tris,name){
+  const n=tris.length/9;const buf=new ArrayBuffer(84+50*n);const dv=new DataView(buf);
+  const hdr=('Dowel Connector Forge '+(name||'')).slice(0,79);for(let i=0;i<hdr.length;i++)dv.setUint8(i,hdr.charCodeAt(i)&127);
+  dv.setUint32(80,n,true);let o=84;
+  for(let t=0;t<tris.length;t+=9){const P=[tris[t],tris[t+1],tris[t+2]],Q=[tris[t+3],tris[t+4],tris[t+5]],R=[tris[t+6],tris[t+7],tris[t+8]];
+    const nn=vnorm(vcross(vsub(Q,P),vsub(R,P)));for(const x of nn){dv.setFloat32(o,x,true);o+=4}
+    for(let q=0;q<9;q++){dv.setFloat32(o,tris[t+q],true);o+=4}dv.setUint16(o,0,true);o+=2;}
+  return new Uint8Array(buf);
+}
+function download(name,data,type){const b=data instanceof Blob?data:new Blob([data],{type:type||'application/octet-stream'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=CRC[(c^u8[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+function makeZip(files){ // [{name, data:Uint8Array|string}]
+  const enc=new TextEncoder();const parts=[];const central=[];let off=0;const now=new Date();const dTime=(now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1),dDate=((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate();
+  for(const f of files){const nm=enc.encode(f.name);const d=typeof f.data==='string'?enc.encode(f.data):f.data;const crc=crc32(d);
+    const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);lh.setUint16(8,0,true);lh.setUint16(10,dTime,true);lh.setUint16(12,dDate,true);
+    lh.setUint32(14,crc,true);lh.setUint32(18,d.length,true);lh.setUint32(22,d.length,true);lh.setUint16(26,nm.length,true);
+    parts.push(new Uint8Array(lh.buffer),nm,d);
+    const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint16(12,dTime,true);ch.setUint16(14,dDate,true);
+    ch.setUint32(16,crc,true);ch.setUint32(20,d.length,true);ch.setUint32(24,d.length,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);
+    central.push(new Uint8Array(ch.buffer),nm);off+=30+nm.length+d.length;}
+  const csize=central.reduce((s,p)=>s+p.length,0);const end=new DataView(new ArrayBuffer(22));end.setUint32(0,0x06054b50,true);
+  end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);end.setUint32(12,csize,true);end.setUint32(16,off,true);
+  return new Blob([...parts,...central,new Uint8Array(end.buffer)],{type:'application/zip'});
+}
+
+/* ---------------- WebGL renderer ---------------- */
+const R={gl:null,cam:{yaw:-2.2,pitch:0.5,dist:200,target:[0,0,0]},items:[],gridItems:[],need:true,VP:null,eye:[0,0,0],unitCyl:{},sphere:null};
+function m4persp(fy,asp,n,f){const t=1/Math.tan(fy/2);return [t/asp,0,0,0,0,t,0,0,0,0,(f+n)/(n-f),-1,0,0,2*f*n/(n-f),0]}
+function m4look(e,c,up){const z=vnorm(vsub(e,c)),x=vnorm(vcross(up,z)),y=vcross(z,x);return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-vdot(x,e),-vdot(y,e),-vdot(z,e),1]}
+function m4mul(a,b){const o=new Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s}return o}
+const I4=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+function initGL(){
+  const c=$('#gl');const gl=c.getContext('webgl',{antialias:true,preserveDrawingBuffer:true});if(!gl){$('#hud').textContent='WebGL is not available on this device. Calculations and exports still work.';return}
+  R.gl=gl;
+  const vs=`attribute vec3 aP;attribute vec3 aN;uniform mat4 uVP;uniform mat4 uM;varying vec3 vN;varying vec3 vW;
+  void main(){vec4 w=uM*vec4(aP,1.0);vW=w.xyz;vN=(uM*vec4(aN,0.0)).xyz;gl_Position=uVP*w;}`;
+  const fs=`precision mediump float;uniform vec3 uC;uniform float uA;uniform vec3 uEye;uniform float uUnlit;varying vec3 vN;varying vec3 vW;
+  void main(){if(uUnlit>0.5){gl_FragColor=vec4(uC,uA);return;}vec3 n=normalize(vN);vec3 V=normalize(uEye-vW);if(dot(n,V)<0.0)n=-n;
+  vec3 L1=normalize(vec3(0.45,-0.35,0.85));float d=0.32+0.45*max(dot(n,L1),0.0)+0.38*max(dot(n,V),0.0);vec3 H=normalize(L1+V);
+  float sp=pow(max(dot(n,H),0.0),48.0)*0.22;gl_FragColor=vec4(uC*d+vec3(sp),uA);}`;
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o};
+  const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,vs));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);gl.useProgram(p);
+  R.prog=p;R.loc={aP:gl.getAttribLocation(p,'aP'),aN:gl.getAttribLocation(p,'aN'),uVP:gl.getUniformLocation(p,'uVP'),uM:gl.getUniformLocation(p,'uM'),
+    uC:gl.getUniformLocation(p,'uC'),uA:gl.getUniformLocation(p,'uA'),uEye:gl.getUniformLocation(p,'uEye'),uUnlit:gl.getUniformLocation(p,'uUnlit')};
+  gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
+  [0,4,6].forEach(n=>{const g={pos:[],nrm:[]};lathe(g,[[0,0],[n?1/Math.cos(PI/n):1,0],[n?1/Math.cos(PI/n):1,1],[0,1]],n||20,n?PI/n:0,[0,0,0],[0,0,1],[1,0,0],[0,1,0],!n);R.unitCyl[n]=mkMesh(g)});
+  const sg={pos:[],nrm:[]};sphereGeo(sg,[0,0,0],1,16);R.sphere=mkMesh(sg);
+}
+function mkMesh(g,mode){const gl=R.gl;if(!gl)return null;const b1=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b1);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(g.pos),gl.STATIC_DRAW);
+  const b2=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b2);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(g.nrm&&g.nrm.length?g.nrm:new Array(g.pos.length).fill(0)),gl.STATIC_DRAW);
+  return {b1,b2,count:g.pos.length/3,mode:mode==null?gl.TRIANGLES:mode,own:true}}
+function freeItems(list){if(!R.gl)return;list.forEach(it=>{if(it.mesh&&it.mesh.own&&!it.shared){R.gl.deleteBuffer(it.mesh.b1);R.gl.deleteBuffer(it.mesh.b2)}})}
+function setScene(items,bounds,keepCam){freeItems(R.items);R.items=items.filter(i=>i.mesh&&i.mesh.count);R.bounds=bounds;buildGrid(bounds);if(!keepCam)fitView();requestRender()}
+function buildGrid(b){
+  freeItems(R.gridItems);R.gridItems=[];if(!R.gl||!b)return;
+  const size=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1],b[1][2]-b[0][2],1);const z=b[0][2]-0.01*size;
+  const uf=UNITS[state.unit];const raw=size/6/uf;const p=Math.pow(10,Math.floor(Math.log10(raw)));let st=[1,2,5,10].map(m=>m*p).find(s=>s>=raw)||10*p;
+  if(state.unit==='in'){const opts=[1/16,1/8,1/4,1/2,1,2,6,12,24,48,120];st=opts.find(s=>s>=raw)||120}
+  const step=st*uf;const half=Math.ceil(size*1.2/step)*step;const cx=Math.round(((b[0][0]+b[1][0])/2)/step)*step,cy=Math.round(((b[0][1]+b[1][1])/2)/step)*step;
+  const g={pos:[]},gm={pos:[]};let idx=0;
+  for(let t=-half;t<=half+1e-6;t+=step){const tgt=(idx++%5===0)?gm:g;tgt.pos.push(cx+t,cy-half,z,cx+t,cy+half,z,cx-half,cy+t,z,cx+half,cy+t,z)}
+  R.gridItems.push({mesh:mkMesh(g,R.gl.LINES),color:[0.62,0.66,0.68],alpha:1,unlit:true},{mesh:mkMesh(gm,R.gl.LINES),color:[0.45,0.5,0.53],alpha:1,unlit:true});
+  const al=size*0.15;[[1,0,0],[0,1,0],[0,0,1]].forEach((d,i)=>R.gridItems.push({mesh:mkMesh({pos:[cx-half,cy-half,z,cx-half+d[0]*al,cy-half+d[1]*al,z+d[2]*al]},R.gl.LINES),color:[[.85,.2,.2],[.2,.65,.25],[.2,.35,.9]][i],alpha:1,unlit:true}));
+  R.gridStep=step;
+}
+function fitView(){const b=R.bounds;if(!b)return;R.cam.target=[(b[0][0]+b[1][0])/2,(b[0][1]+b[1][1])/2,(b[0][2]+b[1][2])/2];
+  const r=Math.max(vlen(vsub(b[1],b[0]))/2,1);R.cam.dist=r/Math.sin(22*D2R)*1.05;requestRender()}
+function requestRender(){if(R.need===true&&R._raf)return;R.need=true;if(!R._raf)R._raf=requestAnimationFrame(draw)}
+function draw(){
+  R._raf=null;R.need=false;const gl=R.gl;if(!gl)return;const c=gl.canvas;const dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=Math.max(1,Math.round(c.clientWidth*dpr)),h=Math.max(1,Math.round(c.clientHeight*dpr));if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+  gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  const cam=R.cam;const e=vadd(cam.target,vmul([Math.cos(cam.pitch)*Math.cos(cam.yaw),Math.cos(cam.pitch)*Math.sin(cam.yaw),Math.sin(cam.pitch)],cam.dist));
+  R.eye=e;const VP=m4mul(m4persp(44*D2R,w/h,cam.dist*0.01,cam.dist*50),m4look(e,cam.target,[0,0,1]));R.VP=VP;
+  const L=R.loc;gl.uniformMatrix4fv(L.uVP,false,new Float32Array(VP));gl.uniform3fv(L.uEye,new Float32Array(e));
+  const drawIt=it=>{const m=it.mesh;gl.bindBuffer(gl.ARRAY_BUFFER,m.b1);gl.enableVertexAttribArray(L.aP);gl.vertexAttribPointer(L.aP,3,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,m.b2);gl.enableVertexAttribArray(L.aN);gl.vertexAttribPointer(L.aN,3,gl.FLOAT,false,0,0);
+    gl.uniformMatrix4fv(L.uM,false,new Float32Array(it.model||I4));gl.uniform3fv(L.uC,new Float32Array(it.color));gl.uniform1f(L.uA,it.alpha==null?1:it.alpha);gl.uniform1f(L.uUnlit,it.unlit?1:0);
+    gl.drawArrays(m.mode,0,m.count)};
+  R.gridItems.forEach(drawIt);
+  R.items.filter(i=>!(i.alpha<1)).forEach(drawIt);
+  const tr=R.items.filter(i=>i.alpha<1);if(tr.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);tr.forEach(drawIt);gl.depthMask(true);gl.disable(gl.BLEND)}
+}
+function project(p){const m=R.VP;if(!m)return null;const x=m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],y=m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],w=m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15];
+  if(w<=0)return null;const c=$('#gl');return [(x/w*0.5+0.5)*c.clientWidth,(1-(y/w*0.5+0.5))*c.clientHeight,w]}
+function modelFor(p0,a,len,r){const[u,v]=perpFrame(a);return [u[0]*r,u[1]*r,u[2]*r,0,v[0]*r,v[1]*r,v[2]*r,0,a[0]*len,a[1]*len,a[2]*len,0,p0[0],p0[1],p0[2],1]}
+// interaction
+(function(){
+  const c=$('#gl');const ptrs=new Map();let mode=null,last=null,down=null,pinch=0;
+  c.addEventListener('contextmenu',e=>e.preventDefault());
+  c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);down=[e.clientX,e.clientY];last=[e.clientX,e.clientY];
+    mode=(e.button===2||e.shiftKey)?'pan':'orbit';if(ptrs.size===2){const p=[...ptrs.values()];pinch=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);mode='pinch'}});
+  c.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+    if(mode==='pinch'&&ptrs.size===2){const p=[...ptrs.values()];const d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);if(pinch>0){R.cam.dist*=pinch/d;}pinch=d;
+      const mid=[(p[0][0]+p[1][0])/2,(p[0][1]+p[1][1])/2];if(last)pan(mid[0]-last[0],mid[1]-last[1]);last=mid;requestRender();return}
+    const dx=e.clientX-last[0],dy=e.clientY-last[1];last=[e.clientX,e.clientY];
+    if(mode==='orbit'){R.cam.yaw-=dx*0.008;R.cam.pitch=clamp(R.cam.pitch+dy*0.008,-1.55,1.55)}else if(mode==='pan')pan(dx,dy);requestRender()});
+  const up=e=>{if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
+    if(down&&ptrs.size===0&&mode!=='pinch'&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<6){const r=c.getBoundingClientRect();onPick(e.clientX-r.left,e.clientY-r.top)}
+    if(ptrs.size===1){mode='orbit';last=[...ptrs.values()][0]}else if(ptrs.size===0)mode=null};
+  c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up);
+  c.addEventListener('wheel',e=>{e.preventDefault();R.cam.dist*=Math.exp(e.deltaY*0.0012);requestRender()},{passive:false});
+  function pan(dx,dy){const cam=R.cam;const f=cam.dist*0.0016;const right=[-Math.sin(cam.yaw),Math.cos(cam.yaw),0];const fwd=[Math.cos(cam.pitch)*Math.cos(cam.yaw),Math.cos(cam.pitch)*Math.sin(cam.yaw),Math.sin(cam.pitch)];
+    const upv=vcross(fwd,right);cam.target=vadd(cam.target,vadd(vmul(right,dx*f),vmul(upv,dy*f)))}
+  window.addEventListener('resize',requestRender);
+})();
+function setCam(yaw,pitch){R.cam.yaw=yaw;R.cam.pitch=pitch;fitView()}
+
+/* ---------------- Structure generators (mm) ---------------- */
+function edgesFromFaces(F){const s=new Set(),E=[];F.forEach(f=>f.forEach((a,i)=>{const b=f[(i+1)%f.length];const k=a<b?a+','+b:b+','+a;if(!s.has(k)){s.add(k);E.push(a<b?[a,b]:[b,a])}}));return E}
+function ground(m){let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];m.V.forEach(p=>{for(let i=0;i<3;i++){mn[i]=Math.min(mn[i],p[i]);mx[i]=Math.max(mx[i],p[i])}});
+  const s=[-(mn[0]+mx[0])/2,-(mn[1]+mx[1])/2,-mn[2]];m.V=m.V.map(p=>vadd(p,s));return m}
+function convexHullFaces(V){
+  const n=V.length;if(n<4||n>90)return null;const faces=[],seen=new Set();let ext=0;V.forEach(p=>ext=Math.max(ext,vlen(p)));const eps=Math.max(1e-6,ext*1e-5);
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)for(let k=j+1;k<n;k++){
+    let N=vcross(vsub(V[j],V[i]),vsub(V[k],V[i]));const l=vlen(N);if(l<eps*ext)continue;N=vmul(N,1/l);const d=vdot(N,V[i]);
+    let pos=0,neg=0;const on=[];for(let q=0;q<n;q++){const s=vdot(N,V[q])-d;if(s>eps)pos++;else if(s<-eps)neg++;else on.push(q)}
+    if(pos&&neg)continue;const key=on.join(',');if(seen.has(key))continue;seen.add(key);
+    const out=pos?vmul(N,-1):N;const cen=vmul(on.reduce((s,q)=>vadd(s,V[q]),[0,0,0]),1/on.length);const[u,v]=perpFrame(out);
+    on.sort((a,b)=>{const pa=vsub(V[a],cen),pb=vsub(V[b],cen);return Math.atan2(vdot(pa,v),vdot(pa,u))-Math.atan2(vdot(pb,v),vdot(pb,u))});faces.push(on)}
+  return faces;
+}
+function solidFrom(V,edge){let F=convexHullFaces(V);let E=edgesFromFaces(F);const cur=Math.min(...E.map(e=>vlen(vsub(V[e[0]],V[e[1]]))));const s=edge/cur;V=V.map(p=>vmul(p,s));
+  const f0=F[0];const N=vnorm(vcross(vsub(V[f0[1]],V[f0[0]]),vsub(V[f0[2]],V[f0[0]])));const c=vmul(V.reduce((a,p)=>vadd(a,p),[0,0,0]),1/V.length);
+  const out=vdot(N,vsub(V[f0[0]],c))>0?N:vmul(N,-1);const Rm=rotFromTo(out,[0,0,-1]);V=V.map(p=>mat3v(Rm,p));return ground({V,E,F})}
+const PHI=(1+Math.sqrt(5))/2;
+function icosaV(){const V=[];[[0,1,PHI]].forEach(()=>{for(const a of[-1,1])for(const b of[-PHI,PHI]){V.push([0,a,b],[a,b,0],[b,0,a])}});return V}
+function perms(base){const out=[],seen=new Set();const cyc=p=>[[p[0],p[1],p[2]],[p[1],p[2],p[0]],[p[2],p[0],p[1]],[p[0],p[2],p[1]],[p[2],p[1],p[0]],[p[1],p[0],p[2]]];
+  const signs=p=>{const r=[];for(let m=0;m<8;m++){const q=[p[0]*(m&1?-1:1),p[1]*(m&2?-1:1),p[2]*(m&4?-1:1)];r.push(q)}return r};
+  cyc(base).forEach(c=>signs(c).forEach(q=>{const k=q.map(x=>x.toFixed(5)).join(',');if(!seen.has(k)){seen.add(k);out.push(q)}}));return out}
+function dome(freq,R,hemi,cut){
+  let base=icosaV().map(vnorm);const Rm=rotFromTo(base[0],[0,0,1]);base=base.map(p=>mat3v(Rm,p));
+  const bF=convexHullFaces(base);
+  const keyMap=new Map(),V=[],F=[];const vid=p=>{const k=p.map(x=>Math.round(x*1e5)).join(',');if(!keyMap.has(k)){keyMap.set(k,V.length);V.push(p)}return keyMap.get(k)};
+  for(const f of bF){const[A,B,C]=f.map(i=>base[i]);const P=(i,j)=>{const k=freq-i-j;return vid(vnorm(vadd(vadd(vmul(A,i/freq),vmul(B,j/freq)),vmul(C,k/freq))))};
+    for(let i=0;i<freq;i++)for(let j=0;j<freq-i;j++){F.push([P(i,j),P(i+1,j),P(i,j+1)]);if(i+j<freq-1)F.push([P(i+1,j),P(i+1,j+1),P(i,j+1)])}}
+  let m={V:V.map(p=>vmul(p,R)),F};
+  if(hemi){const zc=-cut*R-1e-6*R;const keep=V.map(p=>p[2]*R>=zc);const map=[];const NV=[];m.V.forEach((p,i)=>{if(keep[i]){map[i]=NV.length;NV.push(p)}});
+    m={V:NV,F:F.filter(f=>f.every(i=>keep[i])).map(f=>f.map(i=>map[i]))};
+    const used=new Set();m.F.forEach(f=>f.forEach(i=>used.add(i)));if(used.size<m.V.length){const map2=[],V2=[];m.V.forEach((p,i)=>{if(used.has(i)){map2[i]=V2.length;V2.push(p)}});m={V:V2,F:m.F.map(f=>f.map(i=>map2[i]))}}}
+  m.E=edgesFromFaces(m.F);return ground(m);
+}
+function ringPts(n,r,z,rot){return Array.from({length:n},(_,i)=>{const a=2*PI*i/n+(rot||0)+PI/2-PI/n;return [r*Math.cos(a),r*Math.sin(a),z]})}
+function prismGen(n,r,h){const V=[...ringPts(n,r,0),...ringPts(n,r,h)];const F=[[...Array(n).keys()].reverse(),[...Array(n).keys()].map(i=>i+n)];
+  for(let i=0;i<n;i++){const j=(i+1)%n;F.push([i,j,j+n,i+n])}return {V,E:edgesFromFaces(F),F}}
+function pyramidGen(n,r,h){const V=[...ringPts(n,r,0),[0,0,h]];const F=[[...Array(n).keys()].reverse()];for(let i=0;i<n;i++)F.push([i,(i+1)%n,n]);return {V,E:edgesFromFaces(F),F}}
+function boxGen(w,d,h){const V=[];for(let k=0;k<2;k++)for(let j=0;j<2;j++)for(let i=0;i<2;i++)V.push([(i-.5)*w,(j-.5)*d,k*h]);
+  const F=[[0,2,3,1],[4,5,7,6],[0,1,5,4],[2,6,7,3],[0,4,6,2],[1,3,7,5]];return {V,E:edgesFromFaces(F),F}}
+function gridGen(nx,ny,nz,cw,cd,ch,openFront){
+  const id=(i,j,k)=>i+(nx+1)*(j+(ny+1)*k);const V=[];for(let k=0;k<=nz;k++)for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++)V.push([i*cw,j*cd,k*ch]);
+  const E=[];for(let k=0;k<=nz;k++)for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){if(i<nx)E.push([id(i,j,k),id(i+1,j,k)]);if(j<ny)E.push([id(i,j,k),id(i,j+1,k)]);if(k<nz)E.push([id(i,j,k),id(i,j,k+1)])}
+  const F=[];for(let k=0;k<=nz;k++)for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)F.push([id(i,j,k),id(i+1,j,k),id(i+1,j+1,k),id(i,j+1,k)]);
+  for(let j=0;j<=ny;j++){if(j===0&&openFront)continue;for(let k=0;k<nz;k++)for(let i=0;i<nx;i++)F.push([id(i,j,k),id(i+1,j,k),id(i+1,j,k+1),id(i,j,k+1)])}
+  for(let i=0;i<=nx;i++)for(let k=0;k<nz;k++)for(let j=0;j<ny;j++)F.push([id(i,j,k),id(i,j+1,k),id(i,j+1,k+1),id(i,j,k+1)]);
+  return ground({V,E,F})}
+function houseGen(w,d,h,rh,floors){
+  const V=[];const lv=Math.max(1,floors);const c=[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]];
+  for(let l=0;l<=lv;l++)c.forEach(p=>V.push([p[0],p[1],h*l/lv]));const r0=V.length;V.push([-w/2,0,h+rh],[w/2,0,h+rh]);
+  const id=(l,i)=>l*4+i;const F=[];
+  for(let l=0;l<=lv;l++)F.push([id(l,0),id(l,1),id(l,2),id(l,3)]);
+  for(let l=0;l<lv;l++)for(let i=0;i<4;i++){const j=(i+1)%4;F.push([id(l,i),id(l,j),id(l+1,j),id(l+1,i)])}
+  F.push([id(lv,3),id(lv,0),r0],[id(lv,1),id(lv,2),r0+1],[id(lv,0),id(lv,1),r0+1,r0],[id(lv,2),id(lv,3),r0,r0+1]);
+  return {V,E:edgesFromFaces(F),F}}
+function treeGen(tiers,n,R,H,twist){
+  const V=[],F=[];for(let l=0;l<tiers;l++)V.push(...ringPts(n,R*(1-l/tiers),H*l/tiers,twist?l*PI/n:0));const ap=V.length;V.push([0,0,H]);
+  F.push([...Array(n).keys()].reverse());
+  for(let l=0;l<tiers-1;l++)for(let i=0;i<n;i++){const j=(i+1)%n,a=l*n+i,b=l*n+j,c=(l+1)*n+i,d=(l+1)*n+j;if(twist){F.push([a,b,c],[b,d,c])}else F.push([a,b,d,c])}
+  for(let i=0;i<n;i++)F.push([(tiers-1)*n+i,(tiers-1)*n+(i+1)%n,ap]);return {V,E:edgesFromFaces(F),F}}
+function gazeboGen(n,r,h,rh){const V=[...ringPts(n,r,0),...ringPts(n,r,h),[0,0,h+rh]];const ap=2*n;const F=[[...Array(n).keys()].reverse()];
+  for(let i=0;i<n;i++){const j=(i+1)%n;F.push([i,j,j+n,i+n]);F.push([i+n,j+n,ap])}return {V,E:edgesFromFaces(F),F}}
+function trussGen(L,H,bays,depth){
+  const V=[],E=[];const bw=L/bays;for(let i=0;i<=bays;i++)V.push([i*bw-L/2,0,0]);const t0=V.length;for(let i=0;i<bays;i++)V.push([(i+.5)*bw-L/2,0,H]);
+  for(let i=0;i<bays;i++){E.push([i,i+1],[i,t0+i],[t0+i,i+1]);if(i<bays-1)E.push([t0+i,t0+i+1])}
+  let F=[];for(let i=0;i<bays;i++)F.push([i,i+1,t0+i]);
+  let m={V,E,F};if(depth>0){const n=V.length;const V2=V.concat(V.map(p=>[p[0],depth,p[2]]));const E2=E.concat(E.map(e=>[e[0]+n,e[1]+n]));for(let i=0;i<n;i++)E2.push([i,i+n]);m={V:V2,E:E2,F:F.concat(F.map(f=>f.map(i=>i+n)))}}
+  return ground(m)}
+function lineGen(L,seg){const V=[],E=[];for(let i=0;i<=seg;i++){V.push([i*L/seg-L/2,0,0]);if(i)E.push([i-1,i])}return {V,E,F:[]}}
+
+const U=v=>toMM(v);
+const SHAPES={
+  box:{label:'Cube / box (rectangular prism)',p:[['w','Width',12,'L'],['d','Depth',12,'L'],['h','Height',12,'L']],gen:p=>ground(boxGen(U(p.w),U(p.d),U(p.h)))},
+  prism:{label:'N-sided prism (triangle, hex…)',p:[['n','Sides',3,'N'],['r','Radius (center to corner)',8,'L'],['h','Height',16,'L']],gen:p=>ground(prismGen(p.n,U(p.r),U(p.h)))},
+  pyramid:{label:'Pyramid',p:[['n','Base sides',4,'N'],['r','Base radius',10,'L'],['h','Height',12,'L']],gen:p=>ground(pyramidGen(p.n,U(p.r),U(p.h)))},
+  dome:{label:'Geodesic dome',p:[['f','Frequency (1–5)',2,'N'],['r','Radius',24,'L'],['hemi','Hemisphere (1) / full sphere (0)',1,'N'],['cut','Cut level (−0.3..0.3)',0,'R']],gen:p=>dome(clamp(Math.round(p.f),1,5),U(p.r),!!p.hemi,p.cut||0),note:'2V and 4V cut cleanly at the equator. For 3V or 5V, set a cut level like 0.1 or −0.1 (a 3/8 or 5/8 dome).'},
+  grid:{label:'Storage cubbies / shelf grid',p:[['nx','Columns',3,'N'],['nz','Rows (high)',2,'N'],['ny','Cubbies deep',1,'N'],['cw','Cubby width',12,'L'],['ch','Cubby height',12,'L'],['cd','Cubby depth',12,'L'],['open','Open front (1/0)',1,'N']],gen:p=>gridGen(p.nx,p.ny,p.nz,U(p.cw),U(p.cd),U(p.ch),!!p.open),note:'Faces become fabric panels. Open front leaves the front side off the panel list.'},
+  house:{label:'Dollhouse / house frame (gable)',p:[['w','Width',24,'L'],['d','Depth',12,'L'],['h','Wall height',20,'L'],['rh','Roof height',8,'L'],['fl','Floors',2,'N']],gen:p=>ground(houseGen(U(p.w),U(p.d),U(p.h),U(p.rh),p.fl))},
+  tree:{label:'Christmas tree / tiered cone',p:[['t','Tiers',4,'N'],['n','Sides',6,'N'],['r','Base radius',14,'L'],['h','Height',40,'L'],['tw','Twist tiers for rigidity (1/0)',1,'N']],gen:p=>ground(treeGen(Math.max(1,p.t),p.n,U(p.r),U(p.h),!!p.tw))},
+  gazebo:{label:'Gazebo / hut (prism + roof)',p:[['n','Sides',6,'N'],['r','Radius',15,'L'],['h','Wall height',20,'L'],['rh','Roof height',8,'L']],gen:p=>ground(gazeboGen(p.n,U(p.r),U(p.h),U(p.rh)))},
+  truss:{label:'Truss / bridge (Warren)',p:[['L','Length',36,'L'],['h','Height',6,'L'],['b','Bays',6,'N'],['d','Depth (0 = flat)',0,'L']],gen:p=>trussGen(U(p.L),U(p.h),Math.max(1,p.b),U(p.d))},
+  line:{label:'Straight run (end-to-end couplers)',p:[['L','Total length',48,'L'],['s','Pieces',3,'N']],gen:p=>ground(lineGen(U(p.L),Math.max(1,p.s)))},
+  tetra:{label:'Tetrahedron',p:[['e','Edge length',12,'L']],gen:p=>solidFrom(perms([1,1,1]).filter(q=>q[0]*q[1]*q[2]>0),U(p.e))},
+  octa:{label:'Octahedron',p:[['e','Edge length',12,'L']],gen:p=>solidFrom([[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],U(p.e))},
+  icosa:{label:'Icosahedron',p:[['e','Edge length',10,'L']],gen:p=>solidFrom(icosaV(),U(p.e))},
+  dodeca:{label:'Dodecahedron',p:[['e','Edge length',8,'L']],gen:p=>solidFrom([...perms([1,1,1]),...perms([0,1/PHI,PHI]).filter((q,i,a)=>true)].filter(q=>{const s=q.map(Math.abs).sort();return (Math.abs(s[0]-1)<1e-6&&Math.abs(s[2]-1)<1e-6)||isCyc(q)}),U(p.e))},
+  cubocta:{label:'Cuboctahedron',p:[['e','Edge length',10,'L']],gen:p=>solidFrom(perms([1,1,0]),U(p.e))},
+  truncoct:{label:'Truncated octahedron',p:[['e','Edge length',6,'L']],gen:p=>solidFrom(perms([0,1,2]),U(p.e))}
+};
+function isCyc(q){ // dodecahedron's (0, ±1/φ, ±φ) cyclic perms only
+  const a=q.map(Math.abs);const t=[0,1/PHI,PHI];for(let s=0;s<3;s++){if(Math.abs(a[0]-t[s%3])<1e-6&&Math.abs(a[1]-t[(s+1)%3])<1e-6&&Math.abs(a[2]-t[(s+2)%3])<1e-6)return true}return false}
+
+/* ---------------- Structure analysis ---------------- */
+function congruent(A,B,tol){
+  const n=A.length;if(n!==B.length)return false;if(n<=1)return true;const ct=Math.cos(tol);
+  if(n===2)return Math.abs(angBetween(A[0],A[1])-angBetween(B[0],B[1]))<tol;
+  let p=0,q=1,found=false;for(p=0;p<n&&!found;p++)for(q=p+1;q<n;q++){const t=angBetween(A[p],A[q]);if(t>0.2&&t<PI-0.2){found=true;break}}
+  if(!found)return false;p--;const alpha=angBetween(A[p],A[q]);
+  const frame=(a,b)=>{const e1=a,e2=vnorm(vsub(b,vmul(a,vdot(a,b))));return [e1,e2,vcross(e1,e2)]};const FA=frame(A[p],A[q]);
+  const coords=A.map(x=>[vdot(x,FA[0]),vdot(x,FA[1]),vdot(x,FA[2])]);
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){if(i===j)continue;if(Math.abs(angBetween(B[i],B[j])-alpha)>tol)continue;const FB=frame(B[i],B[j]);
+    const used=new Array(n).fill(false);let ok=true;
+    for(const c of coords){const t=vadd(vadd(vmul(FB[0],c[0]),vmul(FB[1],c[1])),vmul(FB[2],c[2]));let m=-1;for(let k=0;k<n;k++)if(!used[k]&&vdot(t,B[k])>ct){m=k;break}if(m<0){ok=false;break}used[m]=true}
+    if(ok)return true;}
+  return false;
+}
+function analyze(){
+  const S=state.struct,m=S.model;if(!m)return null;const C=connSettings();const dw=dowelById(S.dowelId);
+  const adj=m.V.map(()=>[]);m.E.forEach(([a,b],ei)=>{adj[a].push({to:b,ei});adj[b].push({to:a,ei})});
+  const joints=m.V.map((p,i)=>{if(!adj[i].length)return null;const dirs=adj[i].map(x=>vnorm(vsub(m.V[x.to],p)));const spec=makeSpec(dirs.map(d=>({dir:d,dowel:dw})),C);
+    const sByEdge={};adj[i].forEach((x,k)=>sByEdge[x.ei]=spec.arms[k].s);return {i,dirs,spec,sByEdge}});
+  const groups=[];const tol=1.5*D2R;
+  joints.forEach(J=>{if(!J)return;let g=groups.find(G=>congruent(G.dirs,J.dirs,tol));if(!g){g={dirs:J.dirs,verts:[],label:'',spec:J.spec};groups.push(g)}g.verts.push(J.i);J.group=g});
+  groups.sort((a,b)=>b.dirs.length-a.dirs.length||b.verts.length-a.verts.length);groups.forEach((g,i)=>{g.label=i<26?String.fromCharCode(65+i):'Z'+(i-25);
+    let mn=PI;for(let a=0;a<g.dirs.length;a++)for(let b=a+1;b<g.dirs.length;b++)mn=Math.min(mn,angBetween(g.dirs[a],g.dirs[b]));g.minAng=g.dirs.length>1?mn*R2D:0});
+  // mirror note
+  groups.forEach(g=>{g.mirrorOf=null;const mir=g.dirs.map(d=>[-d[0],d[1],d[2]]);const o=groups.find(h=>h!==g&&congruent(h.dirs,mir,tol));if(o)g.mirrorOf=o.label});
+  const cuts=m.E.map(([a,b],ei)=>{const L=vlen(vsub(m.V[a],m.V[b]));const sa=joints[a].sByEdge[ei],sb=joints[b].sByEdge[ei];return {ei,a,b,L,cut:L-sa-sb-S.allow,sa,sb}});
+  const cutGroups=[];const q=state.unit==='in'?25.4/16:0.5;
+  cuts.forEach(c=>{const key=Math.round(c.cut/q);let g=cutGroups.find(x=>x.key===key);if(!g){g={key,len:key*q,n:0};cutGroups.push(g)}g.n++});cutGroups.sort((a,b)=>b.len-a.len);
+  const panels=[];(m.F||[]).forEach(f=>{const sides=f.map((a,i)=>vlen(vsub(m.V[a],m.V[f[(i+1)%f.length]])));const key=f.length+':'+sides.map(s=>Math.round(s/q)).sort((a,b)=>a-b).join(',');
+    let g=panels.find(p=>p.key===key);if(!g){g={key,face:f,sides,n:0};panels.push(g)}g.n++});
+  return {joints,groups,cuts,cutGroups,panels,dowel:dw};
+}
+
+/* ---------------- Views ---------------- */
+let armCache=null;
+function connectorView(keepCam){
+  const c=state.conn;let rot=null;const dirs0=designerArms(null).map(a=>a.dir);
+  if(!dirs0.length){setScene([],[[-10,-10,-10],[10,10,10]],keepCam);$('#hud').textContent='Add at least one arm.';return}
+  if($('#showPrint').checked&&c.orient==='auto')rot=orientRot(dirs0);
+  const spec=makeSpec(designerArms(rot),connSettings());armCache=spec;
+  const {out,dark}=connectorGeo(spec,[0,0,0],c.segs,true);
+  let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(let i=0;i<out.pos.length;i+=3)for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],out.pos[i+a]);mx[a]=Math.max(mx[a],out.pos[i+a])}
+  const items=[{mesh:mkMesh(out),color:[0.86,0.46,0.22]},{mesh:mkMesh(dark),color:[0.15,0.13,0.12]}];
+  // ghost dowels
+  spec.arms.forEach(A=>{const len=A.depth+Math.max(10,A.dowel.d*1.6);items.push({mesh:R.unitCyl[A.n],shared:true,model:modelFor(vmul(A.a,A.s+0.3),A.a,len,A.dowel.d/2),color:[0.82,0.66,0.42],alpha:0.38})});
+  setScene(items,[mn,mx],keepCam);
+  const ext=vsub(mx,mn);
+  $('#hud').innerHTML=`<b>${PRESETS[c.preset]?.label||'Custom'}</b> · ${spec.arms.length} arm${spec.arms.length>1?'s':''}<br>Overall ≈ ${fmt(ext[0])} × ${fmt(ext[1])} × ${fmt(ext[2])}${spec.warn?'<br><span class=bad>'+spec.warn+'</span>':''}`;
+  renderSpec(spec);
+}
+function renderSpec(spec){
+  const d=dowelById(state.conn.dowelId);const A=spec.arms[0];if(!A){$('#specBox').innerHTML='';return}
+  const reducer=new Set(spec.arms.map(a=>a.dowel.id)).size>1;
+  $('#specBox').innerHTML=`Dowel: <b>${dualStr(d.d)}</b> ${shapeName(d.n).toLowerCase()}<br>
+  Bore ${A.n?'(flat to flat)':'Ø'}: <b>${dualStr(A.ai*2)}</b><br>Outer ${A.n?'(flat to flat)':'Ø'}: <b>${dualStr(A.ao*2)}</b><br>
+  Socket depth: <b>${dualStr(A.depth)}</b> · stop from center: ${fmt(A.s)}<br>Hub ball Ø: ${spec.hub==='sphere'?fmt(spec.Rc*2):'none'}${reducer?'<br><span class=warn>Reducer: arms use different dowels</span>':''}
+  ${spec.arms.length>1?'<br>Smallest angle between arms: '+(spec.minAng*R2D).toFixed(1)+'°':''}`;
+}
+let structCache=null;
+function structureView(keepCam){
+  const S=state.struct,m=S.model;if(!m){setScene([],null,keepCam);return}
+  const an=analyze();structCache=an;
+  const items=[];let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];m.V.forEach(p=>{for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],p[a]);mx[a]=Math.max(mx[a],p[a])}});
+  const size=Math.max(vlen(vsub(mx,mn)),1);
+  if(S.showHubs){const g={pos:[],nrm:[]};an.joints.forEach(J=>{if(!J)return;const spec=Object.assign({},J.spec,{arms:J.spec.arms});const r=connectorGeo(spec,m.V[J.i],m.V.length>60?10:14,false);g.pos.push(...r.out.pos);g.nrm.push(...r.out.nrm)});items.push({mesh:mkMesh(g),color:[0.86,0.46,0.22]})}
+  if(S.showDowels){an.cuts.forEach(c=>{const a=vnorm(vsub(m.V[c.b],m.V[c.a]));const p0=vadd(m.V[c.a],vmul(a,c.sa));const len=Math.max(0.1,c.L-c.sa-c.sb);
+    items.push({mesh:R.unitCyl[an.dowel.n],shared:true,model:modelFor(p0,a,len,an.dowel.d/2),color:c.cut>0?[0.80,0.63,0.40]:[0.85,0.2,0.2]})})}
+  if(!S.showHubs&&!S.showDowels){const g={pos:[]};m.E.forEach(([a,b])=>g.pos.push(...m.V[a],...m.V[b]));items.push({mesh:mkMesh(g,R.gl&&R.gl.LINES),color:[0.2,0.2,0.2],unlit:true})}
+  if(S.showPanels&&m.F&&m.F.length){const g={pos:[],nrm:[]};m.F.forEach(f=>{const n=vnorm(vcross(vsub(m.V[f[1]],m.V[f[0]]),vsub(m.V[f[2]],m.V[f[0]])));for(let i=1;i<f.length-1;i++){[f[0],f[i],f[i+1]].forEach(k=>{g.pos.push(...m.V[k]);g.nrm.push(...n)})}});items.push({mesh:mkMesh(g),color:[0.25,0.55,0.55],alpha:0.22})}
+  S.sel.forEach((i,k)=>{if(m.V[i]){const r=Math.max(an.dowel.d*1.4,size*0.012);items.push({mesh:R.sphere,shared:true,model:[r,0,0,0,0,r,0,0,0,0,r,0,...m.V[i],1],color:k===S.sel.length-1?[0.15,0.45,0.95]:[0.1,0.75,0.4],alpha:0.85})}});
+  setScene(items,[mn,mx],keepCam);
+  const bad=an.cuts.filter(c=>c.cut<=0).length;
+  $('#hud').innerHTML=`<b>${esc(m.name||'Structure')}</b><br>${m.V.length} joints · ${m.E.length} dowels · ${(m.F||[]).length} faces<br>${an.groups.length} connector type${an.groups.length!==1?'s':''} · size ${fmt(mx[0]-mn[0])} × ${fmt(mx[1]-mn[1])} × ${fmt(mx[2]-mn[2])}${bad?`<br><span class=bad>${bad} dowel(s) too short for these connectors. Make the shape bigger or the sockets shallower.</span>`:''}`;
+  renderStats(an);renderParts(an);renderSel();
+}
+function refresh(keepCam){if(state.view==='conn')connectorView(keepCam);else structureView(keepCam)}
+
+/* ---------------- UI: units ---------------- */
+function setUnitLabels(){document.querySelectorAll('.u').forEach(e=>e.textContent='('+(state.unit==='in'?'in':state.unit)+')')}
+const LEN_FIELDS={wall:['conn','wall'],depth:['conn','depth'],stop:['conn','stop'],cham:['conn','cham'],allow:['struct','allow'],seam:['struct','seam']};
+function syncLenInputs(){for(const id in LEN_FIELDS){const[o,k]=LEN_FIELDS[id];const v=fromMM(state[o][k]);$('#'+id).value=+v.toFixed(state.unit==='mm'?2:4);$('#'+id).step=state.unit==='in'?0.0625:(state.unit==='cm'?0.05:0.1)}}
+$('#unit').addEventListener('change',e=>{const old=state.unit;state.unit=e.target.value;store.set('unit',state.unit);
+  // convert sketch / shape params
+  const f=UNITS[old]/UNITS[state.unit];const sp=state.struct.params;const def=SHAPES[state.struct.shape];if(def)def.p.forEach(p=>{if(p[3]==='L'&&sp[p[0]]!=null)sp[p[0]]=+(sp[p[0]]*f).toFixed(4)});
+  ['skW','skH','skPeak'].forEach(id=>{const el=$('#'+id);if(el.value)el.value=+(el.value*f).toFixed(4)});
+  setUnitLabels();syncLenInputs();renderShapeParams();renderDowelSelects();renderDowelTable();refresh(true);drawSketch()});
+
+/* ---------------- UI: tabs ---------------- */
+document.querySelectorAll('#nav button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='tab-'+b.dataset.tab));
+  const t=b.dataset.tab;const nv=t==='conn'?'conn':(t==='struct'||t==='sketch'||t==='parts')?'struct':state.view;if(nv!==state.view){state.view=nv;refresh(false)}
+  if(t==='sketch')drawSketch()}));
+
+/* ---------------- UI: dowels ---------------- */
+function renderDowelSelects(){
+  const opts=state.dowels.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} — ${dualStr(d.d)}${d.n?' '+shapeName(d.n).toLowerCase():''}</option>`).join('');
+  ['#cDowel','#sDowel'].forEach(s=>{$(s).innerHTML=opts});$('#cDowel').value=state.conn.dowelId;$('#sDowel').value=state.struct.dowelId;
+  renderArms();
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function renderDowelTable(){
+  $('#dowTable tbody').innerHTML=state.dowels.map(d=>`<tr><td><input type="text" data-id="${esc(d.id)}" class="dn" value="${esc(d.name)}"></td><td>${usStr(d.d)}</td><td>${mmStr(d.d)}</td><td>${shapeName(d.n)}</td><td><button data-del="${esc(d.id)}">✕</button></td></tr>`).join('');
+}
+$('#dowTable').addEventListener('change',e=>{if(e.target.classList.contains('dn')){const d=dowelById(e.target.dataset.id);d.name=e.target.value;saveDowels();renderDowelSelects()}});
+$('#dowTable').addEventListener('click',e=>{const id=e.target.dataset.del;if(!id)return;if(state.dowels.length<2)return;state.dowels=state.dowels.filter(d=>d.id!==id);
+  if(state.conn.dowelId===id)state.conn.dowelId=state.dowels[0].id;if(state.struct.dowelId===id)state.struct.dowelId=state.dowels[0].id;saveDowels();renderDowelTable();renderDowelSelects();refresh(true)});
+function saveDowels(){store.set('dowels',state.dowels)}
+function addDowel(name,mm,n){const ex=state.dowels.find(d=>Math.abs(d.d-mm)<0.005&&(d.n||0)===n);if(ex)return ex;
+  const d={id:nid(),name:name||(usStr(mm)+' / '+mmStr(mm)+' '+shapeName(n).toLowerCase()),d:mm,n};state.dowels.push(d);saveDowels();renderDowelTable();renderDowelSelects();return d}
+$('#dAdd').addEventListener('click',()=>{const mm=parseLength($('#dSize').value);if(!(mm>0)){alert('Enter a size like 3/8" or 10mm');return}addDowel($('#dName').value.trim(),mm,+$('#dShape').value);$('#dSize').value='';$('#dName').value=''});
+function importDowels(txt){
+  let n=0;txt=txt.trim();if(!txt)return 0;
+  if(txt[0]==='['||txt[0]==='{'){try{let j=JSON.parse(txt);if(!Array.isArray(j))j=j.dowels||[];j.forEach(x=>{const mm=x.d||parseLength(String(x.size||x.diameter||''));if(mm>0){addDowel(x.name,mm,+x.n||(/sq/i.test(x.shape||'')?4:/hex/i.test(x.shape||'')?6:0));n++}})}catch(e){alert('JSON error: '+e.message)}return n}
+  txt.split(/\r?\n/).forEach(l=>{const p=l.split(/[,;\t]/).map(s=>s.trim());if(!p[0])return;let name=p[0],size=p[1],sh=p[2]||'';if(p.length===1){size=p[0];name=''}
+    const mm=parseLength(size);if(mm>0){addDowel(name,mm,/sq/i.test(sh)?4:/hex/i.test(sh)?6:0);n++}});return n;
+}
+$('#dImpGo').addEventListener('click',()=>{const n=importDowels($('#dImp').value);$('#dOut').textContent=n+' size(s) imported.'});
+$('#dFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{const n=importDowels(t);$('#dOut').textContent=n+' size(s) imported from '+f.name})});
+$('#dExp').addEventListener('click',()=>download('dowel-library.json',JSON.stringify(state.dowels.map(d=>({name:d.name,d:+d.d.toFixed(4),inches:+(d.d/25.4).toFixed(4),n:d.n,shape:shapeName(d.n)})),null,1),'application/json'));
+$('#dReset').addEventListener('click',()=>{if(!confirm('Reset the dowel library to the defaults?'))return;state.dowels=defaultDowels();state.conn.dowelId=findDowelId(/^3\/8″ round/);state.struct.dowelId=state.conn.dowelId;saveDowels();renderDowelTable();renderDowelSelects();refresh(true)});
+$('#qfGo').addEventListener('click',()=>{const mm=parseLength($('#qfSize').value);if(!(mm>0)){$('#qfOut').textContent='Could not read that size. Try 3/8 in, 0.375", 10mm or 1.2cm.';return}
+  const n=+$('#qfShape').value;const d=addDowel('',mm,n);state.conn.dowelId=d.id;state.struct.dowelId=d.id;renderDowelSelects();autoDepth();
+  const near=state.dowels.filter(x=>x!==d&&(x.n||0)===n).sort((a,b)=>Math.abs(a.d-mm)-Math.abs(b.d-mm))[0];
+  $('#qfOut').innerHTML=`Using <b>${dualStr(mm)}</b> ${shapeName(n).toLowerCase()}. Connector settings updated below.${near&&Math.abs(near.d-mm)>0.05?`<br>Closest stock size: ${esc(near.name)} (${dualStr(near.d)})`:''}`;refresh(true)});
+$('#qfSize').addEventListener('keydown',e=>{if(e.key==='Enter')$('#qfGo').click()});
+$('#cDowel').addEventListener('change',e=>{state.conn.dowelId=e.target.value;autoDepth();refresh(true)});
+$('#sDowel').addEventListener('change',e=>{state.struct.dowelId=e.target.value;refresh(true)});
+
+/* ---------------- UI: connector ---------------- */
+function renderPresets(){
+  $('#presets').innerHTML=Object.entries(PRESETS).map(([k,p])=>`<button data-p="${k}" class="${state.conn.preset===k?'on':''}">${p.label}</button>`).join('');
+  const P=PRESETS[state.conn.preset];const ps=P.p||[];$('#ppA').style.display=ps.includes('A')?'':'none';$('#ppN').style.display=ps.includes('N')?'':'none';$('#ppE').style.display=ps.includes('E')?'':'none';
+  $('#presetNote').textContent=P.note||'';
+}
+$('#presets').addEventListener('click',e=>{const k=e.target.dataset.p;if(!k)return;state.conn.preset=k;applyPreset(true);renderPresets()});
+function applyPreset(refit){const c=state.conn;const P=PRESETS[c.preset];const arms=P.arms({A:c.pA,N:clamp(Math.round(c.pN),1,12),E:c.pE});if(arms){const keep=c.arms;c.arms=arms.map((a,i)=>Object.assign(a,{dowelId:keep[i]?keep[i].dowelId:null}))}renderArms();refresh(!refit)}
+['pA','pN','pE'].forEach(id=>$('#'+id).addEventListener('input',e=>{state.conn[id]=+e.target.value||0;applyPreset()}));
+function renderArms(){
+  const opts='<option value="">(default)</option>'+state.dowels.map(d=>`<option value="${esc(d.id)}">${dualStr(d.d)}${d.n?' '+shapeName(d.n)[0]:''}</option>`).join('');
+  $('#armTable tbody').innerHTML=state.conn.arms.map((a,i)=>`<tr><td>${i+1}</td><td><input type="number" step="any" data-i="${i}" data-k="az" value="${+a.az.toFixed(2)}"></td><td><input type="number" step="any" data-i="${i}" data-k="el" value="${+a.el.toFixed(2)}"></td>
+  <td><select data-i="${i}" data-k="dowelId">${opts}</select></td><td><button data-rm="${i}">✕</button></td></tr>`).join('');
+  state.conn.arms.forEach((a,i)=>{const s=$(`#armTable select[data-i="${i}"]`);if(s)s.value=a.dowelId||''});
+}
+$('#armTable').addEventListener('input',e=>{const i=e.target.dataset.i,k=e.target.dataset.k;if(i==null)return;const a=state.conn.arms[i];
+  if(k==='dowelId')a.dowelId=e.target.value||null;else a[k]=+e.target.value||0;markCustom();refresh(true)});
+$('#armTable').addEventListener('click',e=>{const r=e.target.dataset.rm;if(r==null)return;state.conn.arms.splice(+r,1);markCustom();renderArms();refresh(true)});
+$('#addArm').addEventListener('click',()=>{const c=state.conn;let best={az:0,el:90},bs=-1;for(let el=-60;el<=90;el+=15)for(let az=0;az<360;az+=15){const d=dirFromAE(az,el);let m=PI;c.arms.forEach(a=>m=Math.min(m,angBetween(d,dirFromAE(a.az,a.el))));if(m>bs){bs=m;best={az,el}}}
+  c.arms.push({az:best.az,el:best.el,dowelId:null});markCustom();renderArms();refresh(true)});
+function markCustom(){if(state.conn.preset!=='custom'){state.conn.preset='custom';renderPresets()}}
+$('#angInfo').addEventListener('click',()=>{const d=state.conn.arms.map(a=>dirFromAE(a.az,a.el));const out=[];for(let i=0;i<d.length;i++)for(let j=i+1;j<d.length;j++)out.push(`${i+1}↔${j+1}: ${(angBetween(d[i],d[j])*R2D).toFixed(1)}°`);$('#angOut').innerHTML=out.map(s=>`<span class=pill>${s}</span>`).join('')||'Need two arms.'});
+const FITS={press:0.10,snug:0.25,slip:0.40,loose:0.60};
+$('#fit').addEventListener('change',e=>{state.conn.fit=e.target.value;if(FITS[e.target.value]!=null){state.conn.clear=FITS[e.target.value];$('#clear').value=state.conn.clear}refresh(true)});
+$('#clear').addEventListener('input',e=>{state.conn.clear=+e.target.value||0;$('#fit').value='custom';state.conn.fit='custom';refresh(true)});
+Object.keys(LEN_FIELDS).forEach(id=>$('#'+id).addEventListener('input',e=>{const v=+e.target.value;if(!isFinite(v))return;const[o,k]=LEN_FIELDS[id];state[o][k]=Math.max(0,toMM(v));if(id==='seam')renderParts(structCache);else refresh(true)}));
+[['hub','hub',v=>v],['hubScale','hubScale',v=>Math.max(0.5,+v||1)],['ribN','ribN',v=>clamp(Math.round(+v||3),2,8)],['ribH','ribH',v=>Math.max(0.05,+v||0.3)],['pinD','pinD',v=>Math.max(0.5,+v||3)],['segs','segs',v=>clamp(Math.round(+v||48),12,96)],['orient','orient',v=>v],['quality','quality',v=>v]]
+  .forEach(([id,k,f])=>$('#'+id).addEventListener('input',e=>{state.conn[k]=f(e.target.value);refresh(true)}));
+['ribs','pin'].forEach(id=>$('#'+id).addEventListener('change',e=>{state.conn[id]=e.target.checked;refresh(true)}));
+$('#showPrint').addEventListener('change',()=>refresh(false));
+function autoDepth(){const d=dowelById(state.conn.dowelId).d;state.conn.depth=+clamp(d*1.5,6,60).toFixed(2);state.conn.wall=+clamp(d*0.25,1.6,6).toFixed(2);state.conn.stop=+clamp(state.conn.wall,1.5,5).toFixed(2);syncLenInputs()}
+$('#autoDepth').addEventListener('click',()=>{autoDepth();refresh(true)});
+
+/* ---------------- Export: connector ---------------- */
+function setProg(id,v){const p=$(id);p.style.display=v==null?'none':'block';p.firstElementChild.style.width=((v||0)*100)+'%'}
+let busy=false;
+async function exportConnectorSpec(spec,q,progId){const r=await specToSolid(spec,q,v=>setProg(progId,v));const ext=placeOnBed(r.tris);return {tris:r.tris,ext,volume:r.volume}}
+function currentSpecForExport(){const dirs=designerArms(null).map(a=>a.dir);const rot=state.conn.orient==='auto'?orientRot(dirs):null;return makeSpec(designerArms(rot),connSettings())}
+function fileTag(){const c=state.conn;const d=dowelById(c.dowelId);return (PRESETS[c.preset]?.label||'custom').replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'_'+(+(d.d).toFixed(2))+'mm'}
+$('#expMerged').addEventListener('click',async()=>{if(busy)return;if(!state.conn.arms.length)return;busy=true;$('#expNote').textContent='Building solid mesh…';
+  try{const spec=currentSpecForExport();const r=await exportConnectorSpec(spec,state.conn.quality,'#prog');download(fileTag()+'.stl',stlBinary(r.tris,fileTag()));
+    const g=r.volume/1000*1.24;$('#expNote').innerHTML=`Saved ${fileTag()}.stl · ${r.tris.length/9|0} triangles · ${fmt(r.ext[0])} × ${fmt(r.ext[1])} × ${fmt(r.ext[2])} · about ${g.toFixed(1)} g of PLA if solid (less with infill)`}
+  catch(e){$('#expNote').textContent='Export failed: '+e.message}busy=false;setProg('#prog',null)});
+$('#expFast').addEventListener('click',()=>{if(!state.conn.arms.length)return;const spec=currentSpecForExport();const{out}=connectorGeo(spec,[0,0,0],state.conn.segs,true);const t=new Float32Array(out.pos);placeOnBed(t);
+  download(fileTag()+'_quick.stl',stlBinary(t,'quick'));$('#expNote').textContent='Quick STL saved. Its parts overlap, and most slicers merge them automatically. Pin holes are only in the solid export.'});
+$('#expCoupon').addEventListener('click',async()=>{if(busy)return;busy=true;const d=dowelById(state.conn.dowelId);const n=d.n||0;const cl=[0,0.15,0.3,0.45,0.6];
+  const pitch=d.d+cl[4]+Math.max(4,d.d*0.4);const H=Math.min(12,Math.max(6,d.d*0.8)),W=d.d+cl[4]+8,Lb=pitch*cl.length+4;
+  const cs=[],sn=[];for(let k=0;k<n;k++){cs.push(Math.cos(2*PI*k/n));sn.push(Math.sin(2*PI*k/n))}
+  const shp=(x,y,r)=>{if(!n)return Math.hypot(x,y)-r;let m=-1e9;for(let k=0;k<n;k++)m=Math.max(m,x*cs[k]+y*sn[k]);return m-r};
+  const f=(x,y,z)=>{let s=Math.max(Math.abs(x)-Lb/2,Math.abs(y)-W/2,-z,z-H);s=Math.max(s,(-x-y)-(Lb/2+W/2-3));let hole=1e9;
+    cl.forEach((c,i)=>{const cx=-Lb/2+2+pitch*(i+.5);hole=Math.min(hole,shp(x-cx,y,d.d/2+c/2));
+      for(let k=0;k<=i;k++){const nx=cx-(i*1.6)/2+k*1.6;hole=Math.min(hole,Math.max(Math.abs(x-nx)-0.4,Math.abs(y+W/2)-1.2,(H-1)-z))}});
+    return Math.max(s,-hole)};
+  try{const h=Math.max(0.2,Math.max(Lb,W)/160);const r=await surfaceNets(f,[-Lb/2,-W/2,0],[Lb/2,W/2,H],h,v=>setProg('#prog',v));placeOnBed(r.tris);
+    download('fit-coupon_'+(+d.d.toFixed(2))+'mm.stl',stlBinary(r.tris,'coupon'));
+    $('#expNote').innerHTML='Coupon saved. Notches on the front edge mark each hole. Clearance on Ø: '+cl.map((c,i)=>`${i+1} notch${i?'es':''} = +${c.toFixed(2)} mm`).join(', ')+'. The cut corner is on the left. Set "Hole clearance" to the hole that fits best.'}
+  catch(e){$('#expNote').textContent='Coupon failed: '+e.message}busy=false;setProg('#prog',null)});
+
+/* ---------------- UI: structure ---------------- */
+function renderShapeSel(){$('#shapeSel').innerHTML=Object.entries(SHAPES).map(([k,s])=>`<option value="${k}">${s.label}</option>`).join('');$('#shapeSel').value=state.struct.shape}
+function renderShapeParams(){const def=SHAPES[state.struct.shape];const sp=state.struct.params;
+  if(!sp._shape||sp._shape!==state.struct.shape){for(const k in sp)delete sp[k];sp._shape=state.struct.shape;def.p.forEach(p=>{let v=p[2];if(p[3]==='L'&&state.unit!=='in')v=+(v*25.4/UNITS[state.unit]).toFixed(1);sp[p[0]]=v})}
+  $('#shapeParams').innerHTML=def.p.map(p=>`<div><label>${p[1]}${p[3]==='L'?' <span class=u>('+(state.unit)+')</span>':''}</label><input type="number" step="any" data-k="${p[0]}" value="${sp[p[0]]}"></div>`).join('');
+  $('#shapeNote').textContent=def.note||'';}
+$('#shapeSel').addEventListener('change',e=>{state.struct.shape=e.target.value;renderShapeParams()});
+$('#shapeParams').addEventListener('input',e=>{const k=e.target.dataset.k;if(k)state.struct.params[k]=+e.target.value});
+function setModel(m,name){m.name=name;m.F=m.F||[];state.struct.model=m;state.struct.sel=[];state.view='struct';refresh(false)}
+$('#genShape').addEventListener('click',()=>{const def=SHAPES[state.struct.shape];const p=Object.assign({},state.struct.params);
+  def.p.forEach(q=>{if(q[3]==='N')p[q[0]]=Math.max(q[0]==='n'?3:0,Math.round(p[q[0]]))});
+  try{setModel(def.gen(p),def.label)}catch(e){alert('Could not build: '+e.message)}});
+$('#braceBtn').addEventListener('click',()=>{const m=state.struct.model;if(!m)return;const F=[];let added=0;const es=new Set(m.E.map(([a,b])=>a<b?a+','+b:b+','+a));
+  m.F.forEach(f=>{if(f.length===3){F.push(f);return}for(let i=1;i<f.length-1;i++)F.push([f[0],f[i],f[i+1]]);for(let i=2;i<f.length-1;i++){const a=f[0],b=f[i];const k=a<b?a+','+b:b+','+a;if(!es.has(k)){es.add(k);m.E.push([a,b]);added++}}});
+  m.F=F;refresh(true);$('#shapeNote').textContent=`Added ${added} diagonal brace${added!==1?'s':''}.`});
+['showHubs','showPanels','showDowels'].forEach(id=>$('#'+id).addEventListener('change',e=>{state.struct[id]=e.target.checked;refresh(true)}));
+function renderStats(an){const m=state.struct.model;if(!m||!an){$('#stats').textContent='Build or import a structure.';return}
+  const nF=(m.F||[]).length;const eul=m.V.length-m.E.length+nF;const tri=nF&&m.F.every(f=>f.length===3);
+  const lens=an.cuts.map(c=>c.L);
+  $('#stats').innerHTML=`Joints (V): <b>${m.V.length}</b> · Dowels (E): <b>${m.E.length}</b> · Faces (F): <b>${nF}</b><br>
+  V − E + F = ${eul}${nF?(eul===2?' <span class=ok>(closed solid ✓)</span>':eul===1?' (open shell, like a dome)':''):''}<br>
+  Edge length: ${lens.length?fmt(Math.min(...lens))+' – '+fmt(Math.max(...lens)):'—'}<br>Connector types: <b>${an.groups.length}</b><br>
+  ${nF?(tri?'<span class=ok>Fully triangulated, so it is rigid.</span>':'<span class=warn>Some faces are not triangles and may rack. Add braces or stiff panels.</span>'):''}`}
+function onPick(x,y){if(state.view!=='struct'||!state.struct.model)return;const m=state.struct.model;let best=-1,bd=22;m.V.forEach((p,i)=>{const s=project(p);if(!s)return;const d=Math.hypot(s[0]-x,s[1]-y);if(d<bd){bd=d;best=i}});
+  const S=state.struct;if(best<0){S.sel=[]}else{S.sel=S.sel.filter(i=>i!==best);S.sel.push(best);if(S.sel.length>2)S.sel.shift()}refresh(true)}
+function renderSel(){const S=state.struct,m=S.model;if(!m||!S.sel.length){$('#selInfo').textContent='Nothing selected.';return}
+  const i=S.sel[S.sel.length-1];const p=m.V[i];const J=structCache&&structCache.joints[i];
+  $('#vx').value=+fromMM(p[0]).toFixed(3);$('#vy').value=+fromMM(p[1]).toFixed(3);$('#vz').value=+fromMM(p[2]).toFixed(3);
+  let h=`Joint <b>#${i+1}</b>${J?` · type <b>${J.group.label}</b> · ${J.dirs.length} arms`:' · not connected'}`;
+  if(J&&J.dirs.length>1){const a=[];for(let x=0;x<J.dirs.length;x++)for(let y=x+1;y<J.dirs.length;y++)a.push((angBetween(J.dirs[x],J.dirs[y])*R2D).toFixed(1)+'°');h+='<br>Angles: '+a.join(', ')}
+  if(S.sel.length===2)h+=`<br>Second pick: #${S.sel[0]+1} · distance ${fmt(vlen(vsub(m.V[S.sel[0]],p)))}`;$('#selInfo').innerHTML=h}
+$('#vMove').addEventListener('click',()=>{const S=state.struct;if(!S.model||!S.sel.length)return;S.model.V[S.sel[S.sel.length-1]]=[toMM(+$('#vx').value),toMM(+$('#vy').value),toMM(+$('#vz').value)];refresh(true)});
+$('#vAdd').addEventListener('click',()=>{const S=state.struct;if(!S.model)S.model={V:[],E:[],F:[],name:'Custom'};S.model.V.push([toMM(+$('#vx').value||0),toMM(+$('#vy').value||0),toMM(+$('#vz').value||0)]);S.sel=[S.model.V.length-1];state.view='struct';refresh(true)});
+$('#vEdge').addEventListener('click',()=>{const S=state.struct;if(S.sel.length!==2){alert('Select two joints first (tap one, then the other).');return}const[a,b]=S.sel;const k=S.model.E.findIndex(e=>(e[0]===a&&e[1]===b)||(e[0]===b&&e[1]===a));
+  if(k>=0){S.model.E.splice(k,1);S.model.F=S.model.F.filter(f=>!f.some((x,i)=>{const y=f[(i+1)%f.length];return (x===a&&y===b)||(x===b&&y===a)}))}else S.model.E.push([a,b]);refresh(true)});
+$('#vDel').addEventListener('click',()=>{const S=state.struct,m=S.model;if(!m||!S.sel.length)return;const i=S.sel[S.sel.length-1];m.V.splice(i,1);const fix=x=>x>i?x-1:x;
+  m.E=m.E.filter(e=>e[0]!==i&&e[1]!==i).map(e=>e.map(fix));m.F=m.F.filter(f=>!f.includes(i)).map(f=>f.map(fix));S.sel=[];refresh(true)});
+function openInDesigner(dirs){state.conn.arms=dirs.map(d=>Object.assign(aeFromDir(d),{dowelId:null}));state.conn.dowelId=state.struct.dowelId;state.conn.preset='custom';
+  renderPresets();renderDowelSelects();document.querySelector('#nav button[data-tab=conn]').click();refresh(false)}
+$('#vOpen').addEventListener('click',()=>{const S=state.struct;if(!S.sel.length||!structCache)return;const J=structCache.joints[S.sel[S.sel.length-1]];if(J)openInDesigner(J.dirs)});
+
+/* ---------------- Import ---------------- */
+function parseStructureText(txt){
+  txt=txt.trim();let V=[],E=[],F=[];
+  if(txt[0]==='{'||txt[0]==='['){let j=JSON.parse(txt);if(Array.isArray(j))j={vertices:j};V=(j.vertices||j.V||j.points||j.nodes||[]).map(p=>Array.isArray(p)?p.map(Number):[+p.x,+p.y,+(p.z||0)]);
+    E=(j.edges||j.E||j.struts||[]).map(e=>e.map(Number));F=(j.faces||j.F||[]).map(f=>f.map(Number));if(j.oneBased){E=E.map(e=>e.map(x=>x-1));F=F.map(f=>f.map(x=>x-1))}}
+  else{txt.split(/\r?\n/).forEach(l=>{const t=l.trim().split(/\s+/);const k=t[0];const ix=s=>parseInt(s.split('/')[0],10);
+    if(k==='v')V.push([+t[1],+t[2],+(t[3]||0)]);else if(k==='e'){E.push([ix(t[1])-1,ix(t[2])-1])}else if(k==='l'){for(let i=2;i<t.length;i++)E.push([ix(t[i-1])-1,ix(t[i])-1])}
+    else if(k==='f'){const f=t.slice(1).map(s=>{const x=ix(s);return x<0?V.length+x:x-1});F.push(f)}});}
+  V=V.map(p=>[p[0]||0,p[1]||0,p[2]||0]);const ok=i=>Number.isInteger(i)&&i>=0&&i<V.length;
+  F=F.filter(f=>f.length>=3&&f.every(ok));E=E.filter(e=>ok(e[0])&&ok(e[1])&&e[0]!==e[1]);
+  const fe=edgesFromFaces(F);const s=new Set(E.map(([a,b])=>a<b?a+','+b:b+','+a));fe.forEach(([a,b])=>{const k=a+','+b;if(!s.has(k)){s.add(k);E.push([a,b])}});
+  return {V,E,F};
+}
+function scaleImported(m){const u=$('#impUnit').value;const f=u==='cur'?UNITS[state.unit]:UNITS[u];m.V=m.V.map(p=>vmul(p,f));
+  const fit=+$('#impFit').value;if(fit>0){let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];m.V.forEach(p=>{for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],p[a]);mx[a]=Math.max(mx[a],p[a])}});const ext=Math.max(...vsub(mx,mn))||1;const s=toMM(fit)/ext;m.V=m.V.map(p=>vmul(p,s))}
+  return ground(m)}
+function importStructure(txt,label){try{const m=scaleImported(parseStructureText(txt));if(!m.V.length)throw new Error('no vertices found');
+  setModel(m,label||'Imported shape');$('#impOut').textContent=`Imported ${m.V.length} joints, ${m.E.length} dowels, ${m.F.length} faces.`+(m.E.length?'':' No edges yet. Try Auto-edges or Convex hull.')}catch(e){$('#impOut').textContent='Import error: '+e.message}}
+$('#impGo').addEventListener('click',()=>importStructure($('#impText').value));
+$('#impFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{$('#impText').value=t.length<200000?t:'';importStructure(t,f.name)})});
+$('#impNear').addEventListener('click',()=>{const m=state.struct.model;if(!m||m.V.length<2)return;let d0=1e18;for(let i=0;i<m.V.length;i++)for(let j=i+1;j<m.V.length;j++)d0=Math.min(d0,vlen(vsub(m.V[i],m.V[j])));
+  const tol=1.12;const s=new Set(m.E.map(([a,b])=>a+','+b));let n=0;for(let i=0;i<m.V.length;i++)for(let j=i+1;j<m.V.length;j++)if(vlen(vsub(m.V[i],m.V[j]))<=d0*tol&&!s.has(i+','+j)){m.E.push([i,j]);n++}
+  $('#impOut').textContent=`Added ${n} edges between nearest neighbours.`;refresh(true)});
+$('#impHull').addEventListener('click',()=>{const m=state.struct.model;if(!m)return;const F=convexHullFaces(m.V);if(!F){$('#impOut').textContent='Convex hull needs 4 to 90 points.';return}m.F=F;m.E=edgesFromFaces(F);$('#impOut').textContent=`Hull: ${F.length} faces, ${m.E.length} edges.`;refresh(true)});
+
+/* ---------------- Find by V/E/F ---------------- */
+$('#findGo').addEventListener('click',()=>{const V=+$('#fV').value||null,E=+$('#fE').value||null,F=+$('#fF').value||null;const res=[];
+  const L=toMM(10);const cand=[];
+  for(let n=3;n<=12;n++){cand.push(['prism',{n},`${n}-sided prism`,prismGen(n,L,L)],['pyramid',{n},`${n}-sided pyramid`,pyramidGen(n,L,L)])}
+  ['tetra','octa','icosa','dodeca','cubocta','truncoct'].forEach(k=>cand.push([k,{},SHAPES[k].label,SHAPES[k].gen({e:10})]));
+  cand.push(['box',{},'Cube / box',boxGen(L,L,L)]);
+  for(let f=1;f<=4;f++)for(const h of[0,1])cand.push(['dome',{f,hemi:h,cut:0},`${f}V geodesic ${h?'hemisphere':'sphere'}`,dome(f,L,!!h,0)]);
+  cand.forEach(([k,p,name,m])=>{if((V==null||m.V.length===V)&&(E==null||m.E.length===E)&&(F==null||m.F.length===F))res.push({k,p,name,m})});
+  let h='';if(V&&E&&F){const eu=V-E+F;h+=`V − E + F = ${eu}. `+(eu===2?'<span class=ok>That is a valid closed polyhedron.</span>':eu===1?'That fits an open shell such as a dome.':'<span class=warn>That does not fit a simple closed solid.</span>')+'<br>'}
+  if(V&&!E&&!F)h+=`A fully triangulated closed shape with ${V} vertices has E = ${3*V-6} and F = ${2*V-4}.<br>`;
+  h+=res.length?res.map((r,i)=>`<button data-fi="${i}" style="margin:2px">${r.name} (V${r.m.V.length} E${r.m.E.length} F${r.m.F.length})</button>`).join(''):'No library shape matches. Try importing coordinates.';
+  $('#findOut').innerHTML=h;$('#findOut').onclick=e=>{const i=e.target.dataset.fi;if(i==null)return;const r=res[i];state.struct.shape=r.k;$('#shapeSel').value=r.k;state.struct.params={};renderShapeParams();Object.assign(state.struct.params,r.p);renderShapeParams();$('#genShape').click()}});
+
+/* ---------------- Sketch tracer ---------------- */
+const SK={pts:[],img:null};
+function skCanvas(){const c=$('#sketchCv');const dpr=window.devicePixelRatio||1;const w=c.clientWidth,h=c.clientHeight;if(c.width!==w*dpr){c.width=w*dpr;c.height=h*dpr}return {c,ctx:c.getContext('2d'),w,h,dpr}}
+function drawSketch(){const{c,ctx,w,h,dpr}=skCanvas();if(!w)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  if(SK.img){const s=Math.min(w/SK.img.width,h/SK.img.height);ctx.globalAlpha=0.55;ctx.drawImage(SK.img,(w-SK.img.width*s)/2,(h-SK.img.height*s)/2,SK.img.width*s,SK.img.height*s);ctx.globalAlpha=1}
+  const g=w/20;ctx.strokeStyle='rgba(47,111,106,.15)';ctx.lineWidth=1;for(let x=0;x<=w;x+=g){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}for(let y=0;y<=h;y+=g){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}
+  if(SK.pts.length){ctx.strokeStyle='#c4622d';ctx.fillStyle='rgba(196,98,45,.15)';ctx.lineWidth=2.5;ctx.beginPath();SK.pts.forEach((p,i)=>{const x=p[0]*w,y=p[1]*h;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});if(SK.pts.length>2)ctx.closePath();ctx.fill();ctx.stroke();
+    SK.pts.forEach((p,i)=>{ctx.fillStyle=i?'#2f6f6a':'#c4622d';ctx.beginPath();ctx.arc(p[0]*w,p[1]*h,5,0,7);ctx.fill()})}
+  const W=+$('#skW').value;if(W){const segs=SK.pts.length>1?SK.pts.map((p,i)=>{const q=SK.pts[(i+1)%SK.pts.length];return Math.hypot((q[0]-p[0])*W,(q[1]-p[1])*W*h/w)}):[];
+    ctx.fillStyle='#2b2620';ctx.font='11px system-ui';ctx.fillText(`grid square = ${+(W/20).toFixed(3)} ${state.unit}`,6,h-6);
+    SK.pts.forEach((p,i)=>{if(SK.pts.length<2||(i===SK.pts.length-1&&SK.pts.length<3))return;const q=SK.pts[(i+1)%SK.pts.length];ctx.fillText(+segs[i].toFixed(2)+'',(p[0]+q[0])/2*w+4,(p[1]+q[1])/2*h-4)})}}
+$('#sketchCv').addEventListener('pointerdown',e=>{const r=e.target.getBoundingClientRect();let x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+  if($('#skSnap').checked){const g=1/20;x=Math.round(x/g)*g;const gy=(r.width/20)/r.height;y=Math.round(y/gy)*gy}SK.pts.push([x,y]);drawSketch()});
+$('#skUndo').addEventListener('click',()=>{SK.pts.pop();drawSketch()});$('#skClear').addEventListener('click',()=>{SK.pts=[];drawSketch()});
+$('#skImg').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{SK.img=im;drawSketch()};im.src=URL.createObjectURL(f)});
+['skW','skH','skPeak'].forEach(id=>$('#'+id).addEventListener('input',drawSketch));
+$('#skBuild').addEventListener('click',()=>{if(SK.pts.length<3){alert('Place at least 3 corners on the sketch.');return}
+  const{w,h}=skCanvas();const W=toMM(+$('#skW').value||24),H=toMM(+$('#skH').value||12),L=clamp(+$('#skL').value||1,1,12),top=$('#skTop').value,ph=toMM(+$('#skPeak').value||0),brace=$('#skBrace').checked;
+  let P=SK.pts.map(p=>[p[0]*W,-p[1]*W*h/w]);let area=0;P.forEach((p,i)=>{const q=P[(i+1)%P.length];area+=p[0]*q[1]-q[0]*p[1]});if(area<0)P.reverse();const n=P.length;
+  const V=[];for(let l=0;l<=L;l++)P.forEach(p=>V.push([p[0],p[1],H*l/L]));const id=(l,i)=>l*n+i;const F=[[...Array(n).keys()].reverse()];
+  for(let l=0;l<L;l++)for(let i=0;i<n;i++){const j=(i+1)%n;if(brace){F.push([id(l,i),id(l,j),id(l+1,j)],[id(l,i),id(l+1,j),id(l+1,i)])}else F.push([id(l,i),id(l,j),id(l+1,j),id(l+1,i)])}
+  for(let l=1;l<L;l++){/* floor rings exist via edges */}
+  if(top==='peak'&&ph>0){const c=vmul(P.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]).concat([0]),1/n);V.push([c[0],c[1],H+ph]);const ap=V.length-1;for(let i=0;i<n;i++)F.push([id(L,i),id(L,(i+1)%n),ap])}else F.push([...Array(n).keys()].map(i=>id(L,i)));
+  const m=ground({V,E:edgesFromFaces(F),F});setModel(m,'Sketch frame');document.querySelector('#nav button[data-tab=struct]').click()});
+
+/* ---------------- Describe parser ---------------- */
+$('#descGo').addEventListener('click',()=>{const t=$('#desc').value.toLowerCase();if(!t.trim())return;
+  let msg='';const S=state.struct;let tclean=t;
+  const dm=t.match(/(?:dowels?|rods?|pipes?)\s*(?:of|size|=|:)?\s*(\d[\d\s\/.-]*\s*(?:mm|cm|in\b|inch|")?)/)||t.match(/(\d[\d\s\/.-]*\s*(?:mm|cm|in\b|inch|"))\s*(?:dowels?|rods?|pipes?)/);
+  if(dm){const d=parseLength(dm[1].trim());if(d>0&&d<80){const dw=addDowel('',d,/square/.test(t)?4:0);S.dowelId=dw.id;state.conn.dowelId=dw.id;renderDowelSelects();msg+=` Dowel: ${dualStr(d)}.`;tclean=tclean.replace(dm[0],' ')}}
+  const NUM='(\\d+(?:\\.\\d+)?(?:[\\s-]+\\d+\\/\\d+)?|\\d+\\/\\d+)';const UN='(mm|cm|m\\b|in\\b|inch(?:es)?|"|ft|feet|foot|\')';
+  tclean=tclean.replace(/×/g,'x').replace(new RegExp(NUM+'\\s*x\\s*'+NUM+'(?:\\s*x\\s*'+NUM+')?\\s*'+UN,'g'),(all,a,b,c,u)=>a+' '+u+' x '+b+' '+u+(c?' x '+c+' '+u:''));
+  const nums=[];const re=/(\d+(?:\.\d+)?(?:[\s-]+\d+\/\d+)?|\d+\/\d+)\s*(mm|cm|m\b|in\b|inch(?:es)?|"|ft|feet|foot|')?/g;let mm;
+  while((mm=re.exec(tclean))){const raw=mm[1].replace(/\s+/,' ');const u=mm[2];const after=tclean.slice(re.lastIndex,re.lastIndex+12);
+    if(/^\s*(v\b|sides?|tiers?|floors?|levels?|stor(?:y|ies)|bays?|rows?|columns?|cols?|cubb|pieces?|segments?|freq)/.test(after))continue;
+    nums.push({v:parseLength(raw+(u?' '+u:'')),u:!!u})}
+  const withU=nums.filter(n=>n.u);
+  const L=(withU.length?withU:nums).map(n=>n.v).filter(v=>v>0);const cnt=(rx,d)=>{const m=t.match(rx);return m?+m[1]:d};
+  const sidesWord={triang:3,square:4,pent:5,hex:6,hept:7,oct:8};let sides=cnt(/(\d+)\s*-?\s*sided|(\d+)\s*sides/,null);if(!sides){const m=t.match(/(\d+)\s*sides/);if(m)sides=+m[1]}
+  if(!sides)for(const k in sidesWord)if(t.includes(k)&&!t.includes('octahedron')){sides=sidesWord[k];break}
+  let shape='box',p={};const big=(i,d)=>fromMM(L[i]!=null?L[i]:toMM(d));
+  const dia=/diameter|wide|across/.test(t);
+  if(/dome|geodesic/.test(t)){shape='dome';const f=cnt(/(\d)\s*v\b/,cnt(/frequency\s*(\d)/,2));const r=L[0]?(dia?L[0]/2:L[0]):toMM(24);p={f,r:fromMM(r),hemi:/sphere|ball|full/.test(t)?0:1,cut:f%2?0.08:0}}
+  else if(/cubb|shelf|shelv|storage|bookcase|organizer/.test(t)){shape='grid';const g=t.match(/(\d+)\s*x\s*(\d+)(?:\s*x\s*(\d+))?\s*(cubb|cube|grid|shel)/);const nx=g?+g[1]:cnt(/(\d+)\s*(?:columns|cols|wide)/,3),nz=g?+g[2]:cnt(/(\d+)\s*(?:rows|high|tall)/,2);
+    p={nx,nz,ny:1,cw:big(0,12),ch:big(1,big(0,12)),cd:big(2,big(0,12)),open:/closed|no open/.test(t)?0:1};if(L.length===1)p.ch=p.cd=p.cw}
+  else if(/doll|house|cabin|shed|barn/.test(t)){shape='house';p={w:big(0,24),d:big(1,12),h:big(2,20),rh:big(3,fromMM(L[2]||toMM(20))*0.4),fl:cnt(/(\d+)\s*(?:floors?|stor|levels?)/,2)};if(!L[2])p.h=fromMM(L[0]?L[0]*0.8:toMM(20))}
+  else if(/tree|christmas|xmas|cone/.test(t)){shape='tree';p={t:cnt(/(\d+)\s*tiers?/,4),n:sides||6,h:big(0,40),r:big(1,fromMM(L[0]||toMM(40))*0.35),tw:1}}
+  else if(/gazebo|hut|yurt|tent|pavil|teepee|tipi/.test(t)){shape='gazebo';const n=sides||(/teepee|tipi/.test(t)?6:6);const W=L[0]||toMM(30);p={n,r:fromMM(dia||L.length?W/2:W),h:big(1,fromMM(W)*0.8),rh:big(2,fromMM(W)*0.3)}}
+  else if(/truss|bridge/.test(t)){shape='truss';p={L:big(0,36),h:big(1,6),b:cnt(/(\d+)\s*bays?/,6),d:big(2,0)}}
+  else if(/pyramid/.test(t)){shape='pyramid';const W=L[0]||toMM(20);p={n:sides||4,r:fromMM(W/2/Math.cos(PI/(sides||4))),h:big(1,fromMM(W))}}
+  else if(/tetra/.test(t)){shape='tetra';p={e:big(0,12)}}else if(/octahedron/.test(t)){shape='octa';p={e:big(0,12)}}else if(/icosa/.test(t)){shape='icosa';p={e:big(0,10)}}
+  else if(/dodeca/.test(t)){shape='dodeca';p={e:big(0,8)}}else if(/cubocta/.test(t)){shape='cubocta';p={e:big(0,10)}}
+  else if(/line|straight|pole|rod run|beam/.test(t)){shape='line';p={L:big(0,48),s:cnt(/(\d+)\s*(?:pieces?|segments?)/,3)}}
+  else if(/prism/.test(t)||(sides&&sides!==4)){shape='prism';const n=sides||3;const W=L[0]||toMM(16);p={n,r:fromMM(W/2),h:big(1,fromMM(W))}}
+  else {shape='box';const a=L[0]||toMM(12);p={w:fromMM(a),d:fromMM(L[1]||a),h:fromMM(L[2]||(L[1]?L[1]:a))};if(/cube/.test(t)&&L.length<=1)p.d=p.h=p.w}
+  S.shape=shape;$('#shapeSel').value=shape;S.params={};renderShapeParams();for(const k in p)if(p[k]!=null&&isFinite(p[k]))S.params[k]=+(+p[k]).toFixed(4);renderShapeParams();
+  $('#descOut').innerHTML=`Understood: <b>${SHAPES[shape].label}</b> with `+Object.entries(p).map(([k,v])=>`${k}=${+(+v).toFixed(3)}`).join(', ')+'.'+msg+' You can adjust these on the Structure tab.';
+  $('#genShape').click()});
+
+/* ---------------- Parts & export ---------------- */
+function renderParts(an){const m=state.struct.model;if(!m||!an){$('#pSummary').textContent='Build a structure on the Structure, Sketch or Describe tabs first.';$('#pConn').innerHTML=$('#pCut').innerHTML=$('#pPanels').innerHTML='';return}
+  const tot=an.cuts.reduce((s,c)=>s+Math.max(0,c.cut),0);const d=an.dowel;const C=state.conn;
+  $('#pSummary').innerHTML=`<b>${esc(m.name||'Structure')}</b><br>Dowel: <b>${esc(d.name)}</b> · ${dualStr(d.d)} ${shapeName(d.n).toLowerCase()}<br>Fit +${C.clear.toFixed(2)} mm · wall ${fmt(C.wall)} · socket depth ${fmt(C.depth)}<br>
+  Connectors: <b>${an.joints.filter(Boolean).length}</b> in ${an.groups.length} type(s) · Dowels: <b>${m.E.length}</b> · Total dowel ≈ <b>${fmtCut(tot)}</b>${state.unit==='in'?` (${(tot/304.8).toFixed(1)} ft)`:` (${(tot/1000).toFixed(2)} m)`}`;
+  $('#pConn').innerHTML=`<table><tr><th>Type</th><th>Qty</th><th>Arms</th><th>Min angle</th><th></th></tr>${an.groups.map((g,i)=>`<tr><td><b>${g.label}</b>${g.mirrorOf?` <span class=note>(mirror of ${g.mirrorOf})</span>`:''}</td><td>${g.verts.length}</td><td>${g.dirs.length}</td><td>${g.minAng?g.minAng.toFixed(1)+'°':'—'}</td><td class=noprint><button data-gv="${i}">View</button> <button data-gs="${i}">STL</button></td></tr>`).join('')}</table>`;
+  $('#pCut').innerHTML=`<table><tr><th>Cut length</th><th>Qty</th><th>Subtotal</th></tr>${an.cutGroups.map(g=>`<tr><td class="${g.len<=0?'bad':''}"><b>${fmtCut(g.len)}</b></td><td>${g.n}</td><td>${fmt(g.len*g.n)}</td></tr>`).join('')}</table><div class=note>Joint-to-joint length minus each socket stop minus the ${fmt(state.struct.allow)} allowance.</div>`;
+  const seam=state.struct.seam;
+  $('#pPanels').innerHTML=an.panels.length?`<table><tr><th>Panel</th><th>Qty</th><th>Sides (finished)</th></tr>${an.panels.map((p,i)=>`<tr><td>P${i+1} ${['','','','triangle','quad','pentagon','hexagon'][p.face.length]||p.face.length+'-gon'}</td><td>${p.n}</td><td>${p.sides.map(s=>fmt(s,2)).join(' · ')}</td></tr>`).join('')}</table><div class=note>Add ${fmt(seam)} seam allowance on every side. The ZIP includes SVG templates with a cut line and a stitch line.</div>`:'<div class=note>This structure has no faces.</div>';
+}
+$('#pConn').addEventListener('click',async e=>{const an=structCache;if(!an)return;const v=e.target.dataset.gv,s=e.target.dataset.gs;
+  if(v!=null)openInDesigner(an.groups[v].dirs);
+  if(s!=null){if(busy)return;busy=true;const g=an.groups[s];const rot=orientRot(g.dirs);const spec=makeSpec(g.dirs.map(d=>({dir:mat3v(rot,d),dowel:an.dowel})),connSettings());
+    try{const r=await exportConnectorSpec(spec,state.conn.quality,'#prog2');download(`connector_${g.label}_x${g.verts.length}.stl`,stlBinary(r.tris,g.label))}catch(err){alert(err.message)}busy=false;setProg('#prog2',null)}});
+function cutCSV(an){const L=['Dowel Connector Forge cut list','Dowel,'+an.dowel.name.replace(/,/g,' ')+','+(an.dowel.d/25.4).toFixed(4)+' in,'+an.dowel.d.toFixed(2)+' mm','','Cut length (in),Fraction,Cut length (mm),Qty'];
+  an.cutGroups.forEach(g=>L.push(`${(g.len/25.4).toFixed(4)},${toFraction(g.len/25.4,16)},${g.len.toFixed(1)},${g.n}`));
+  L.push('','Edge,From joint,To joint,Center length (mm),Cut (mm),Cut (in)');an.cuts.forEach((c,i)=>L.push(`${i+1},${c.a+1},${c.b+1},${c.L.toFixed(2)},${c.cut.toFixed(2)},${(c.cut/25.4).toFixed(4)}`));
+  L.push('','Connector type,Qty,Joints');an.groups.forEach(g=>L.push(`${g.label},${g.verts.length},"${g.verts.map(v=>v+1).join(' ')}"`));return L.join('\n')}
+$('#cutCsv').addEventListener('click',()=>{if(structCache)download('cut-list.csv',cutCSV(structCache),'text/csv')});
+$('#objExp').addEventListener('click',()=>{const m=state.struct.model;if(!m)return;const L=['# Dowel Connector Forge structure (mm)'];m.V.forEach(p=>L.push(`v ${p.map(x=>x.toFixed(3)).join(' ')}`));m.E.forEach(e=>L.push(`l ${e[0]+1} ${e[1]+1}`));(m.F||[]).forEach(f=>L.push('f '+f.map(i=>i+1).join(' ')));download('structure.obj',L.join('\n'),'text/plain')});
+$('#printBtn').addEventListener('click',()=>window.print());
+function panelSVG(an,p,idx){const m=state.struct.model;const f=p.face;const V=f.map(i=>m.V[i]);let N=[0,0,0];V.forEach((a,i)=>{const b=V[(i+1)%V.length];N=vadd(N,[(a[1]-b[1])*(a[2]+b[2]),(a[2]-b[2])*(a[0]+b[0]),(a[0]-b[0])*(a[1]+b[1])])});N=vnorm(N);
+  const e1=vnorm(vsub(V[1],V[0])),e2=vcross(N,e1);let P=V.map(v=>{const d=vsub(v,V[0]);return [vdot(d,e1),vdot(d,e2)]});let ar=0;P.forEach((a,i)=>{const b=P[(i+1)%P.length];ar+=a[0]*b[1]-b[0]*a[1]});if(ar<0)P=P.reverse();
+  const s=state.struct.seam;const n=P.length;const lines=P.map((a,i)=>{const b=P[(i+1)%n];const d=[b[0]-a[0],b[1]-a[1]];const l=Math.hypot(d[0],d[1])||1;const no=[d[1]/l,-d[0]/l];return [[a[0]+no[0]*s,a[1]+no[1]*s],d]});
+  const O=lines.map((L1,i)=>{const L0=lines[(i-1+n)%n];const[p0,d0]=L0,[p1,d1]=L1;const den=d0[0]*d1[1]-d0[1]*d1[0];if(Math.abs(den)<1e-9)return p1;const t=((p1[0]-p0[0])*d1[1]-(p1[1]-p0[1])*d1[0])/den;return [p0[0]+d0[0]*t,p0[1]+d0[1]*t]});
+  const all=P.concat(O);const mnx=Math.min(...all.map(q=>q[0]))-5,mny=Math.min(...all.map(q=>q[1]))-5,mxx=Math.max(...all.map(q=>q[0]))+5,mxy=Math.max(...all.map(q=>q[1]))+5;
+  const W=mxx-mnx,H=mxy-mny;const pt=q=>`${(q[0]-mnx).toFixed(2)},${(mxy-q[1]).toFixed(2)}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(2)}mm" height="${H.toFixed(2)}mm" viewBox="0 0 ${W.toFixed(2)} ${H.toFixed(2)}">
+<polygon points="${O.map(pt).join(' ')}" fill="none" stroke="#000" stroke-width="0.4"/>
+<polygon points="${P.map(pt).join(' ')}" fill="none" stroke="#c4622d" stroke-width="0.3" stroke-dasharray="3 2"/>
+<text x="${W/2}" y="${H/2}" font-size="${Math.max(3,Math.min(W,H)/12).toFixed(1)}" text-anchor="middle" font-family="sans-serif" fill="#2f6f6a">P${idx+1} x${p.n}</text></svg>`}
+$('#kitZip').addEventListener('click',async()=>{const an=structCache;if(!an||busy)return;busy=true;const files=[];
+  try{for(let i=0;i<an.groups.length;i++){const g=an.groups[i];$('#kitNote').textContent=`Building connector ${g.label} (${i+1}/${an.groups.length})…`;const rot=orientRot(g.dirs);
+      const spec=makeSpec(g.dirs.map(d=>({dir:mat3v(rot,d),dowel:an.dowel})),connSettings());const r=await exportConnectorSpec(spec,state.conn.quality,'#prog2');
+      files.push({name:`connectors/connector_${g.label}_qty${g.verts.length}.stl`,data:stlBinary(r.tris,g.label)})}
+    files.push({name:'cut-list.csv',data:cutCSV(an)});an.panels.forEach((p,i)=>files.push({name:`panels/panel_P${i+1}_qty${p.n}.svg`,data:panelSVG(an,p,i)}));
+    const m=state.struct.model;const L=['v '+m.V.map(p=>p.map(x=>x.toFixed(3)).join(' ')).join('\nv '),...m.E.map(e=>`l ${e[0]+1} ${e[1]+1}`),...(m.F||[]).map(f=>'f '+f.map(i=>i+1).join(' '))];files.push({name:'structure.obj',data:L.join('\n')});
+    const d=an.dowel;files.push({name:'README.txt',data:`Dowel Connector Forge kit: ${m.name}\n\nDowel: ${d.name} - ${usStr(d.d)} / ${mmStr(d.d)} ${shapeName(d.n)}\nFit clearance: +${state.conn.clear} mm on diameter. Wall ${state.conn.wall} mm. Socket depth ${state.conn.depth} mm.\n\nConnectors (print the quantity shown in each file name):\n${an.groups.map(g=>` ${g.label}: x${g.verts.length}, ${g.dirs.length} arms, joints ${g.verts.map(v=>v+1).join(' ')}${g.mirrorOf?' (mirror of '+g.mirrorOf+')':''}`).join('\n')}\n\nDowel cuts:\n${an.cutGroups.map(g=>` ${g.n} x ${toFraction(g.len/25.4,16)}" (${g.len.toFixed(1)} mm)`).join('\n')}\n\nPanels: SVG files at 1:1 in mm. The solid line is the cut line (with ${state.struct.seam.toFixed(1)} mm seam allowance) and the dashed line is the stitch line.\nSTL units are millimeters. Connectors are pre-oriented to need the least support.\n`});
+    download((m.name||'structure').replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'-kit.zip',makeZip(files));$('#kitNote').textContent=`Kit saved: ${an.groups.length} connector STL(s), cut list, ${an.panels.length} panel template(s).`}
+  catch(e){$('#kitNote').textContent='Kit failed: '+e.message}busy=false;setProg('#prog2',null)});
+$('#saveProj').addEventListener('click',()=>{const o={app:'dowel-connector-forge',v:1,unit:state.unit,dowels:state.dowels,conn:state.conn,struct:Object.assign({},state.struct,{sel:[]}),sketch:SK.pts};download('connector-project.json',JSON.stringify(o),'application/json')});
+$('#loadProj').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{try{const o=JSON.parse(t);const num=v=>typeof v==='number'&&isFinite(v),got=v=>v&&typeof v==='object'?v:{}; // jumpstart-3d: checked, see okDowels
+  const c=got(o.conn),st=got(o.struct),conn=sameKind(state.conn,c),struct=sameKind(state.struct,st),dw=okDowels(o.dowels);
+  if(Array.isArray(c.arms))conn.arms=c.arms.filter(a=>a&&num(a.az)&&num(a.el)).slice(0,64).map(a=>({az:a.az,el:a.el,dowelId:typeof a.dowelId==='string'?a.dowelId:null}));
+  if(!Object.hasOwn(PRESETS,conn.preset))delete conn.preset;if(!Object.hasOwn(SHAPES,struct.shape))delete struct.shape;
+  if(st.params&&typeof st.params==='object')struct.params=Object.fromEntries(Object.entries(st.params).filter(e=>num(e[1])));
+  { const sh=struct.shape||state.struct.shape; if(struct.params&&st.params._shape===sh&&SHAPES[sh].p.every(p=>num(struct.params[p[0]])))struct.params._shape=sh } // jumpstart-3d: whose sizes these are; without it renderShapeParams puts the defaults back
+  if(st.model&&typeof st.model==='object'){const m=parseStructureText(JSON.stringify({V:st.model.V||[],E:st.model.E||[],F:st.model.F||[]}));m.name=String(st.model.name||'Structure').slice(0,200);struct.model=m}
+  if(dw)state.dowels=dw;Object.assign(state.conn,conn);Object.assign(state.struct,struct,{sel:[]});
+  if(Array.isArray(o.sketch))SK.pts=o.sketch.filter(p=>Array.isArray(p)&&num(p[0])&&num(p[1])).slice(0,500).map(p=>[p[0],p[1]]);
+  if(Object.hasOwn(UNITS,o.unit)){state.unit=o.unit;$('#unit').value=o.unit}saveDowels();initUI();refresh(false)}catch(err){alert('Could not load: '+err.message)}})});
+
+/* ---------------- View buttons ---------------- */
+$('#vFit').onclick=fitView;$('#vIso').onclick=()=>setCam(-2.2,0.5);$('#vTop').onclick=()=>setCam(-PI/2,1.55);$('#vFront').onclick=()=>setCam(-PI/2,0.02);$('#vSide').onclick=()=>setCam(0,0.02);
+$('#vShot').onclick=()=>{draw();$('#gl').toBlob(b=>b&&download('view.png',b))};
+
+/* ---------------- Init ---------------- */
+function initUI(){
+  $('#unit').value=state.unit;setUnitLabels();syncLenInputs();renderDowelSelects();renderDowelTable();renderPresets();renderArms();renderShapeSel();renderShapeParams();
+  const c=state.conn;$('#fit').value=c.fit;$('#clear').value=c.clear;$('#hub').value=c.hub;$('#hubScale').value=c.hubScale;$('#ribs').checked=c.ribs;$('#ribN').value=c.ribN;$('#ribH').value=c.ribH;
+  $('#pin').checked=c.pin;$('#pinD').value=c.pinD;$('#segs').value=c.segs;$('#orient').value=c.orient;$('#quality').value=c.quality;$('#pA').value=c.pA;$('#pN').value=c.pN;$('#pE').value=c.pE;
+  ['showHubs','showPanels','showDowels'].forEach(id=>$('#'+id).checked=state.struct[id]);
+  if(!$('#skW').value){$('#skW').value=+fromMM(609.6).toFixed(2);$('#skH').value=+fromMM(304.8).toFixed(2);$('#skPeak').value=+fromMM(152.4).toFixed(2)}
+}
+state.unit=Object.hasOwn(UNITS,store.get('unit'))?store.get('unit'):'in'; // jumpstart-3d: a unit it knows
+initGL();
+autoDepth();applyPreset();initUI();
+// starter structure
+(function(){state.struct.params={};renderShapeParams();const def=SHAPES.box;const p=Object.assign({},state.struct.params);const m=def.gen(p);m.name=def.label;m.F=m.F||[];state.struct.model=m})();
+state.view='conn';refresh(false);setTimeout(drawSketch,50);
+</script>
+</body>
+</html>

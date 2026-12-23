@@ -17,8 +17,9 @@ import { evalExpr } from "./params.js";
 import { MAX_SLOTS } from "./paint3mf.js";
 import { GEAR_DEFAULTS } from "./gearlib.js";
 import { JIG_DEFAULTS } from "./jigs.js";
-import { pruneAssets, usedAssetEntries } from "./meshstore.js";
+import { fontsUsed, pruneAssets, tooManyCopies, usedAssetEntries } from "./meshstore.js";
 import { cleanMarbleRun } from "./marbleguard.js";
+import { cleanFitcase, cleanGameboard, cleanLamp, FONT_NAME, PICTURE } from "./makerguard.js"; // jumpstart-3d: the makers of the JumpStart original 3.0.8.90
 import { checkBendStep } from "./bendmath.js"; // jumpstart-3d: the JumpStart original 3.0.8.5 Bender steps open from links
 
 // ---------------------------------------------------------------- limits (named, and tested at their edges)
@@ -35,6 +36,9 @@ export const LIMITS = {
   // jumpstart-3d: the JumpStart original 2.9.3 parts. Browser folders; a rack of at most 400 teeth; outline pieces across the whole design; the pairs of
   // outline pieces the crossing check may compare before it gives up (a real gear needs a few per piece). Box Maker: compartments x bins.
   FOLDERS: 256, FOLDER_NAME: 60, RACK_TEETH: 400, OUTLINE_SEGMENTS: 20000, OUTLINE_PAIRS: 4e6, OUTLINE_HOLES: 16, BIN_WORK: 1600,
+  // jumpstart-3d: the JumpStart original 3.0.8.90. A maker's part or a storage piece carries several outlines, a case one hole per cup; group parts the engine
+  // bridges into one (each round measures all of them); the pieces of one cut; words on a trophy's front; folders inside folders
+  PART_OUTLINES: 600, PART_HOLES: 200, CONNECT: 64, PIECES: 200, EMBOSSED: 8, FOLDER_DEPTH: 16,
 };
 const SITE = "https://maxsikorski.github.io/jumpstart-3d/"; // the community website; a file:// copy shares this address, never its own path
 const PREFIX = "js3d=";
@@ -155,6 +159,7 @@ export async function readFragment(frag) { return validateEnvelope(await decodeF
 export function snapshot(doc) {
   const d = JSON.parse(JSON.stringify(pruneAssets(doc))); // as a project file reads it back: a failed parameter's NaN is null
   delete d._updated; // storage time
+  delete d.chatBuilder; // jumpstart-3d: the Chat Builder's messages are the maker's own, not part of the shape
   for (const b of d.bodies || []) delete b._key; // the scene's cache on each body, not part of the design
   return d;
 }
@@ -207,13 +212,13 @@ const DOC_KEYS = new Set(["v", "id", "name", "mode", "created", "seq", "grid", "
 const PIPE_COIL_SECTIONS = new Set(["circle", "square", "triangle", "triangle-in", "rect", "rounded", "oval", "half", "pentagon", "hexagon", "octagon", "star", "cross"]);
 // the part kinds of the Fasteners dialog (FASTENER_KINDS in fasteners.js, which this module does not import; test/sharelink.test.mjs compares)
 export const FASTENER_KINDS = new Set(["hexbolt", "shcs", "button", "flat", "set", "wood", "rod", "nut", "nyloc", "sqnut", "washer", "lockw", "insert", "dowel", "cutter"]);
-const BODY_KEYS = new Set(["id", "name", "seq", "color", "hole", "hidden", "m", "node", "brick", "media", "locked", "fastener", "bin", "binLid", "binPart", "hinge", "hingePart", "gear", "gearPart", "folder", "jig", "jigPart", "kit", "autoform", "scan"]); // autoform, scan: jumpstart-3d: a formed sheet's settings (bender.js) and a scan's triangle count (scanstudio.js), the JumpStart original 3.0.8.62 // kit: jumpstart-3d: the shape library object a body came from (the JumpStart original 3.0.8.5) // fastener: the Fasteners dialog's settings (the JumpStart original 2.7.8, with our thread fit)
-const NODE_TYPES = new Set(["prim", "extrude", "revolve", "sweep", "pipe", "coil", "group", "loft", "mirror", "placed", "mesh", "step"]);
-const NODE_KEYS = new Set(["t", "id", "name", "color", "hidden", "kind", "p", "mods", "exprs", "exprUnits", "children", "sketch", "profiles", "dist", "mode", "dist2", "axis", "axisWorld", "angle", "path", "orient", "taper", "tilt", "tiltDir", "twist", "chain", "section", "size", "size2", "cr", "points", "inner", "arm", "rot", "hollow", "wall", "edgeSegs", "railEdgeSegs", "railScale", "sections", "rail", "ruled", "closed", "src", "srcM", "srcBody", "plane", "asset", "k", "left", "pitch", "turns", "pos", "d", "h", "stretch", "keepPos", "regions", "op", "parts", "bottom", "firstPart", "fullDetail", "multi"]); // multi: jumpstart-3d: a multicolor group (the JumpStart original 3.0.8.5)
+const BODY_KEYS = new Set(["id", "name", "seq", "color", "hole", "hidden", "m", "node", "brick", "media", "locked", "fastener", "bin", "binLid", "binPart", "hinge", "hingePart", "gear", "gearPart", "folder", "jig", "jigPart", "kit", "autoform", "scan", "storageOf", "fitcase", "fitPart", "lamp", "lampPart", "lampGen", "gameboard", "gameboardPart", "gbGen"]); // storageOf ... gbGen: jumpstart-3d: the makers of the JumpStart original 3.0.8.90 // autoform, scan: jumpstart-3d: a formed sheet's settings (bender.js) and a scan's triangle count (scanstudio.js), the JumpStart original 3.0.8.62 // kit: jumpstart-3d: the shape library object a body came from (the JumpStart original 3.0.8.5) // fastener: the Fasteners dialog's settings (the JumpStart original 2.7.8, with our thread fit)
+const NODE_TYPES = new Set(["prim", "extrude", "revolve", "sweep", "pipe", "coil", "group", "loft", "mirror", "placed", "mesh", "step", "storage", "embossed"]);
+const NODE_KEYS = new Set(["t", "id", "name", "color", "hidden", "kind", "p", "mods", "exprs", "exprUnits", "children", "sketch", "profiles", "dist", "mode", "dist2", "axis", "axisWorld", "angle", "path", "orient", "taper", "tilt", "tiltDir", "twist", "chain", "section", "size", "size2", "cr", "points", "inner", "arm", "rot", "hollow", "wall", "edgeSegs", "railEdgeSegs", "railScale", "sections", "rail", "ruled", "closed", "src", "srcM", "srcBody", "plane", "asset", "k", "left", "pitch", "turns", "pos", "d", "h", "stretch", "keepPos", "regions", "op", "parts", "bottom", "firstPart", "fullDetail", "multi", "connect", "idx", "items", "axisAt", "axisGap", "axisAngle", "axisEdge", "g"]); // g: jumpstart-3d: see newGeometry // connect ... axisEdge: jumpstart-3d: the JumpStart original 3.0.8.90 // multi: jumpstart-3d: a multicolor group (the JumpStart original 3.0.8.5)
 const PRIM_KINDS = new Set(["box", "cylinder", "tube", "cone", "pyramid", "prism", "wedge", "sphere", "hemisphere", "torus", "text", "star", "heart", "roof", "roundroof", "paraboloid", "gem", "capsule", "arrow", "spring"]);
 const CHILD_KEYS = new Set(["node", "m", "hole", "color", "name", "hidden", "id", "seq"]);
-const MOD_TYPES = new Set(["fillopen", "fillet", "chamfer", "hole", "bool", "keeppiece", "halfspace", "sketchsplit", "splitface", "offset", "shell", "emboss", "facepat", "thread", "scale", "pattern", "bend"]); // bend: jumpstart-3d: Fold and Curve (the JumpStart original 3.0.8.5)
-const MOD_KEYS = new Set(["keep", "id", "seq", "t", "exprs", "exprUnits", "angle", "at", "ax1", "ax2", "cax", "cbDepth", "cbDia", "center", "chain", "smart", "clear", "closed", "cn", "count", "csAngle", "csDia", "curves", "d", "depth", "dia", "dir", "edges", "face", "faces", "feats", "flip", "k", "kind", "left", "length", "m", "mode", "n", "n1", "n2", "o", "op", "p", "piece", "pitch", "plane", "poly", "r", "s1", "s2", "sets", "side", "sym", "th", "through", "tip", "tool", "what", "size", "x", "str", "font", "along", "mirror", "reverse", "sketch", "tapped", "hidden", "src", "sole", "rib", "kh", "u", "sgn", "f", "pos", "a", "b", "q", "dirName"]); // u … dirName: jumpstart-3d: bend steps
+const MOD_TYPES = new Set(["fillopen", "fillet", "chamfer", "hole", "bool", "keeppiece", "halfspace", "sketchsplit", "splitface", "offset", "shell", "emboss", "facepat", "thread", "scale", "pattern", "bend", "piece", "honeycomb"]); // bend: jumpstart-3d: Fold and Curve (the JumpStart original 3.0.8.5)
+const MOD_KEYS = new Set(["keep", "id", "seq", "t", "exprs", "exprUnits", "angle", "at", "ax1", "ax2", "cax", "cbDepth", "cbDia", "center", "chain", "smart", "clear", "closed", "cn", "count", "csAngle", "csDia", "curves", "d", "depth", "dia", "dir", "edges", "face", "faces", "feats", "flip", "k", "kind", "left", "length", "m", "mode", "n", "n1", "n2", "o", "op", "p", "piece", "pitch", "plane", "poly", "r", "s1", "s2", "sets", "side", "sym", "th", "through", "tip", "tool", "what", "size", "x", "str", "font", "along", "mirror", "reverse", "sketch", "tapped", "hidden", "src", "sole", "rib", "kh", "u", "sgn", "f", "pos", "a", "b", "q", "dirName", "taper", "pic", "c", "v", "all", "i", "style", "axis", "cell", "wall", "stretch", "spin", "core", "centerH", "spine", "base", "sheets", "fold", "open", "smooth", "g", "look"]); // u … dirName: jumpstart-3d: bend steps
 const SKETCH_KEYS = new Set(["id", "name", "seq", "plane", "pts", "ents", "hidden", "onBody", "faceCenter", "fromFace", "cons", "image"]);
 const ENT_KEYS = {
   line: ["a", "b"], circle: ["c", "r"], arc: ["c", "a", "b"], spline: ["pts", "closed"], point: ["p"], text: ["p", "str", "size", "angle", "font"],
@@ -237,14 +242,94 @@ function positive(v, what) { if (!(num(v, what) > 0 && v <= LIMITS.MEASURE)) thr
 function nonnegative(v, what) { if (!(num(v, what) >= 0 && v <= LIMITS.MEASURE)) throw damaged(what); }
 function count(v, max, what) { if (!Number.isInteger(v) || v < 1 || v > max) throw damaged(what); }
 
+// jumpstart-3d: fields only one kind of step has; on any other step they are as unknown as any other field
+const ONLY_ON = { bend: ["taper"], emboss: ["pic"], piece: ["c", "v", "all", "i", "look"], honeycomb: ["style", "axis", "cell", "wall", "stretch", "spin", "core", "centerH", "spine", "base", "sheets", "fold", "open", "smooth"] };
+const within = (v, lo, hi, what) => { if (!(num(v, what) >= lo && v <= hi)) throw damaged(what); };
+const wholeWithin = (v, lo, hi, what) => { within(v, lo, hi, what); if (!Number.isInteger(v)) throw damaged(what); };
+// jumpstart-3d: the mark on steps made since the JumpStart original 3.0.8.90 (advanced.js featureNode): they use its newer geometry, a step without it is built as before
+const newGeometry = (o) => { if (o.g !== undefined && o.g !== 90) throw damaged("a step's version"); };
+const oneOf = (v, list, what) => { if (!list.includes(v)) throw damaged(what); };
+const optional = (o, checks) => { for (const [k, check] of Object.entries(checks)) if (o[k] !== undefined) check(o[k]); };
+const spot = (v, what) => { if (vec(v, 3, what).some((x) => Math.abs(x) > LIMITS.MEASURE)) throw damaged(what); };
+
+// jumpstart-3d: the pieces of a body a cut went right through: { c, v } this body's piece (its middle and volume), and, when the app made it, the same
+// list "all" on every sibling with this one's place in it (i)
+function pieceStep(m) {
+  const piece = (p, what) => { spot(p.c, what); if (!(num(p.v, what) > 0 && p.v <= LIMITS.MEASURE ** 3)) throw damaged(what); };
+  piece(m, "a separated piece");
+  if (m.n !== undefined) wholeWithin(m.n, 1, LIMITS.PIECES, "a piece count");
+  if (m.look !== undefined && !(typeof m.look === "string" && /^[0-9a-z]{1,16}$/.test(m.look))) throw damaged("a separated piece"); // how it looked when it was separated
+  if ((m.all === undefined) !== (m.i === undefined)) throw damaged("a separated piece");
+  if (m.all === undefined) return;
+  for (const p of arr(m.all, "the pieces of a cut", LIMITS.PIECES)) { obj(p, "a piece of a cut"); allow(p, new Set(["c", "v"]), "a piece of a cut"); piece(p, "a piece of a cut"); }
+  wholeWithin(m.i, 0, m.all.length - 1, "a piece number");
+}
+function honeycombStep(m) {
+  const len = (v) => nonnegative(v, "a honeycomb size");
+  optional(m, {
+    style: (v) => oneOf(v, ["ball", "straight", "paper"], "a honeycomb style"), axis: (v) => oneOf(v, ["x", "y", "z"], "a honeycomb direction"),
+    cell: (v) => within(v, 1, 1000, "a honeycomb cell"), wall: (v) => within(v, 0.2, 50, "a honeycomb wall"), stretch: (v) => within(v, 40, 300, "a honeycomb stretch"), spin: (v) => within(v, -360, 360, "a honeycomb turn"),
+    core: len, spine: len, base: len, centerH: (v) => within(v, 0, 100, "a honeycomb middle"),
+    sheets: (v) => wholeWithin(v, 6, 96, "honeycomb sheets"), fold: (v) => within(v, 0, 1000, "a honeycomb fold"), open: (v) => within(v, 10, 100, "a honeycomb opening"), smooth: (v) => oneOf(v, [6, 10, 16], "honeycomb smoothness"),
+  });
+}
+// a traced picture raised on a surface: outlines in pixels inside W x H (a trace may lie up to 1 outside)
+function tracedPicture(p) {
+  obj(p, "a traced picture"); allow(p, new Set(["loops", "W", "H"]), "a traced picture");
+  within(p.W, 1, PICTURE.SIDE, "a picture width"); within(p.H, 1, PICTURE.SIDE, "a picture height");
+  let points = 0;
+  for (const loop of arr(p.loops, "picture outlines", PICTURE.LOOPS)) {
+    points += arr(loop, "a picture outline", PICTURE.POINTS).length;
+    if (loop.length < 3 || points > PICTURE.POINTS) throw damaged("a picture outline");
+    for (const q of loop) { vec(q, 2, "a picture point"); within(q[0], -1, p.W + 1, "a picture point"); within(q[1], -1, p.H + 1, "a picture point"); }
+  }
+}
+// raised words or a picture on another shape's surface (Trophy Maker): each item names a spot, the way out (n) and the way along (x)
+function embossedItem(m) {
+  obj(m, "raised words"); allow(m, new Set(["str", "size", "font", "depth", "p", "n", "x", "pic"]), "raised words");
+  text(m.str, "raised words", 200); within(m.size, 0.1, LIMITS.MEASURE, "a text size"); within(m.depth, 0.01, 100, "a text depth");
+  spot(m.p, "a text spot"); normal(m.n, "a text direction"); normal(m.x, "a text direction");
+  if (Math.abs(m.x[0] * m.n[0] + m.x[1] * m.n[1] + m.x[2] * m.n[2]) / (Math.hypot(...m.x) * Math.hypot(...m.n)) > 0.999) throw damaged("a text direction");
+  if (m.pic !== undefined) tracedPicture(m.pic);
+}
+function storageSettings(p) {
+  obj(p, "storage settings"); allow(p, new Set(["style", "n", "wall", "floor", "clear", "lip", "lid", "finger", "side", "pull", "rot"]), "storage settings");
+  optional(p, {
+    style: (v) => oneOf(v, ["bins", "drawers"], "a storage style"), n: (v) => wholeWithin(v, 1, 10, "a storage count"),
+    wall: (v) => within(v, 0.8, 100, "a storage wall"), floor: (v) => within(v, 0.8, 100, "a storage floor"), clear: (v) => within(v, 0.05, 5, "a storage clearance"), lip: (v) => within(v, 2, 100, "a storage lip"),
+    lid: (v) => bool(v, "a storage lid"), finger: (v) => bool(v, "a storage finger hole"),
+    side: (v) => oneOf(v, ["front", "back", "left", "right", "top", "bottom"], "a storage side"), pull: (v) => oneOf(v, ["none", "finger", "knob", "knobOff"], "a storage handle"),
+    rot: (r) => { // a pure turn: three directions of length 1, square to each other, right-handed, and no move
+      mat16(r, "a storage turn");
+      const [a, b, c] = [0, 4, 8].map((k) => r.slice(k, k + 3)), dot = (u, w) => u[0] * w[0] + u[1] * w[1] + u[2] * w[2], near = (x, y) => Math.abs(x - y) <= 1e-6;
+      const turned = near(dot(a, a), 1) && near(dot(b, b), 1) && near(dot(c, c), 1) && near(dot(a, b), 0) && near(dot(a, c), 0) && near(dot(b, c), 0) && near(dot([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c), 1);
+      if (!turned || r[12] !== 0 || r[13] !== 0 || r[14] !== 0) throw damaged("a storage turn");
+    },
+  });
+}
+// a world axis { o, d } (makers' round parts, and resolved revolves)
+function worldAxis(a) { obj(a, "a revolve axis"); allow(a, new Set(["o", "d"]), "a revolve axis"); spot(a.o, "a revolve axis"); normal(a.d, "a revolve axis"); }
+// where a sketch revolve's axis goes (revolveaxis.js)
+function revolveOptions(n, sketched) {
+  const what = "a revolve axis";
+  if (n.t !== "revolve" || !sketched) { if (["axisAt", "axisGap", "axisAngle", "axisEdge"].some((k) => n[k] !== undefined)) throw damaged(what); return; }
+  if (n.axis != null) text(n.axis, what, 64);
+  if (n.axisEdge != null) {
+    const e = obj(n.axisEdge, what); allow(e, new Set(["a", "b"]), what); spot(e.a, what); spot(e.b, what);
+    if (!(Math.hypot(...e.a.map((x, i) => x - e.b[i])) > 1e-6)) throw damaged(what);
+  } else if (n.axis === "E") throw damaged(what);
+  optional(n, { axisAt: (v) => oneOf(v, ["origin", "side1", "side2", "world"], what), axisGap: (v) => within(v, 0, 10000, "a revolve gap"), axisAngle: (v) => within(v, -360, 360, "a revolve axis angle") });
+}
+
 // jumpstart-3d: an extrude that carries its outline: { regions: [{ outer: [segment], holes?: [[segment]] }], plane: { o, x, n }, dist, mode }.
-// Segments are lines { t, a, b } and three-point arcs { t, a, b, m } in the plane (what bins.js writes); nothing else reaches the kernel.
+// Segments are lines { t, a, b }, three-point arcs { t, a, b, m } (what bins.js writes) and curves { t: "bez", a, b, spans } (a storage piece's
+// copy of a sketched shape) in the plane; nothing else reaches the kernel. A revolve can carry its outline the same way (lamp and board parts).
 // jumpstart-3d: the JumpStart original 2.9.3 gears add a loop that is one whole circle { t: "circle", c, r } (a bore, a ring's rim, a lightening hole).
 // Every loop must be closed, every piece must have length, and no loop may cross or touch itself (except neighbours at their shared end):
 // the kernel makes each loop a face, and a loop that crosses itself is no face. How the holes lie against the outer loop and each other is
 // left to the kernel, which cuts each hole from the outline as a flat boolean: the app makes such outlines itself (a big gear's lightening
 // holes overlap; a big keyway on a small gear cuts into its teeth). An arc is checked as its two chords.
-function inlineExtrude(n, ctx) {
+function inlineOutline(n, ctx) {
   const pt = (v) => { vec(v, 2, "an outline point"); if (Math.abs(v[0]) > LIMITS.MEASURE || Math.abs(v[1]) > LIMITS.MEASURE) throw damaged("an outline point"); };
   const piece = () => { if (++ctx.outline > LIMITS.OUTLINE_SEGMENTS) throw tooBig("This design has too many outline pieces for a link."); };
   const same = (p, q) => Math.abs(p[0] - q[0]) <= 1e-9 && Math.abs(p[1] - q[1]) <= 1e-9;
@@ -263,7 +348,11 @@ function inlineExtrude(n, ctx) {
       const g = obj(l[i], "an outline piece");
       if (g.t === "line") allow(g, new Set(["t", "a", "b"]), "an outline line");
       else if (g.t === "arc") { allow(g, new Set(["t", "a", "b", "m"]), "an outline arc"); pt(g.m); }
-      else throw unsupported("an outline piece");
+      else if (g.t === "bez") {
+        allow(g, new Set(["t", "a", "b", "spans"]), "an outline curve");
+        if (!arr(g.spans, "outline curve", 2000).length) throw damaged("an outline curve");
+        for (const s of g.spans) { if (!Array.isArray(s) || s.length !== 4) throw damaged("an outline curve"); s.forEach(pt); piece(); }
+      } else throw unsupported("an outline piece");
       pt(g.a); pt(g.b); piece();
       if (g.t === "arc") { // three points on one line make no arc
         const ux = g.m[0] - g.a[0], uy = g.m[1] - g.a[1], vx = g.b[0] - g.a[0], vy = g.b[1] - g.a[1];
@@ -273,26 +362,41 @@ function inlineExtrude(n, ctx) {
       // (gearlib.js's keyway bore ends that way)
       if (i === l.length - 1 && g.t === "line" && Math.hypot(g.a[0] - l[0].a[0], g.a[1] - l[0].a[1]) <= 1e-6) continue;
       poly.push(g.a); if (g.t === "arc") poly.push(g.m);
+      if (g.t === "bez") g.spans.forEach((s, k) => { if (k) poly.push(s[0]); poly.push([0, 1].map((j) => (s[0][j] + 3 * s[1][j] + 3 * s[2][j] + s[3][j]) / 8)); }); // each span's start and middle
     }
     for (let i = 0; i < l.length; i++) if (!same(l[i].b, l[(i + 1) % l.length].a)) throw damaged("an outline that is not closed");
     return poly;
   };
   // the app writes one outline per extrude, with at most 9 holes (a gear's bore and 8 lightening holes): each hole is a cut in the engine
-  const regions = arr(n.regions, "outlines", ctx.jig ? 600 : 1);
+  const regions = arr(n.regions, "outlines", ctx.parts ? LIMITS.PART_OUTLINES : 1);
   if (!regions.length) throw damaged("an empty outline");
   for (const r of regions) {
-    obj(r, "an outline"); allow(r, new Set(["outer", "holes"]), "an outline");
+    obj(r, "an outline");
+    if (ctx.resolved && r.text !== undefined) { allow(r, new Set(["text"]), "an outline"); outlineText(r.text); continue; }
+    allow(r, new Set(["outer", "holes"]), "an outline");
     const loops = [loop(r.outer)];
-    if (r.holes !== undefined) for (const h of arr(r.holes, "outline holes", LIMITS.OUTLINE_HOLES)) loops.push(loop(h));
+    if (r.holes !== undefined) for (const h of arr(r.holes, "outline holes", ctx.parts ? LIMITS.PART_HOLES : LIMITS.OUTLINE_HOLES)) loops.push(loop(h));
     simpleOutline(loops, ctx);
   }
   const pl = obj(n.plane, "an outline plane"); allow(pl, new Set(["o", "x", "n"]), "an outline plane");
   vec(pl.o, 3, "plane"); if (pl.o.some((x) => Math.abs(x) > LIMITS.MEASURE)) throw damaged("plane"); normal(pl.x, "plane direction"); normal(pl.n, "plane normal");
   // jumpstart-3d: the plane's x must lie across n, not along it (no plane can be built from two parallel directions)
   if (Math.abs(pl.x[0] * pl.n[0] + pl.x[1] * pl.n[1] + pl.x[2] * pl.n[2]) / (Math.hypot(...pl.x) * Math.hypot(...pl.n)) > 0.999) throw damaged("plane direction");
+  if (n.t === "revolve") { // a full or part turn round an axis in the world, or (resolved) round a line { a, b } of its own plane
+    if (n.axisWorld != null) worldAxis(n.axisWorld);
+    else { const a = obj(n.axis, "a revolve axis"); allow(a, new Set(["a", "b"]), "a revolve axis"); pt(a.a); pt(a.b); if (!(Math.hypot(a.b[0] - a.a[0], a.b[1] - a.a[1]) > 1e-6)) throw damaged("a revolve axis"); }
+    if (n.angle !== undefined) within(n.angle, -360, 360, "a revolve angle");
+    return;
+  }
   if (!(Math.abs(num(n.dist, "a distance")) <= LIMITS.MEASURE)) throw damaged("a distance");
   if (n.mode !== undefined && !["one", "sym", "two"].includes(n.mode)) throw damaged("an extrude mode");
   if (n.dist2 !== undefined && !(Math.abs(num(n.dist2, "a distance")) <= LIMITS.MEASURE)) throw damaged("a distance");
+}
+
+// a sketch's words as an outline (a storage piece's copy of a sketched shape)
+function outlineText(s) {
+  obj(s, "outline words"); allow(s, new Set(["str", "size", "x", "y", "angle", "font"]), "outline words");
+  text(s.str, "outline words", LIMITS.STRING); positive(s.size, "a text size"); for (const k of ["x", "y", "angle"]) if (s[k] !== undefined) num(s[k], "outline words");
 }
 
 // loops[0] is the outer polygon, the rest are holes; each is checked on its own. Pieces go in a grid so a big gear (thousands of pieces) is cheap to check; a
@@ -394,7 +498,7 @@ function scan(root) {
         entries++;
         if (DANGER.has(k)) throw damaged("a reserved name");
         const x = v[k];
-        if (typeof x === "number") measure(k, x);
+        if (typeof x === "number") { if (k === "v" && Array.isArray(v.c)) { if (!Number.isFinite(x)) throw damaged("a number is not finite"); } else measure(k, x); } // jumpstart-3d: { c, v }: a piece's volume in mm³, checked in pieceStep
         else if (typeof x === "string") { if (x.length > ((k === "data" || k === "src" || k === "key") ? LIMITS.JSON_BYTES : LIMITS.STRING)) throw tooBig("This design has text too long for a link."); }
         else if (x !== null && typeof x === "object") stack.push([x, depth + 1, k]);
         else if (typeof x !== "boolean" && x !== null) throw damaged("unexpected data");
@@ -460,11 +564,17 @@ export function validateEnvelope(env) {
   // assets and media: embedded data only, 256 KiB of decoded bytes in all
   const assets = doc.assets === undefined ? {} : obj(doc.assets, "assets");
   for (const [k, a] of Object.entries(assets)) {
+    if (isObj(a) && a.kind === "font") throw unsupported("a font of your own"); // jumpstart-3d: first, its id has a colon
     id(k, "an asset id"); obj(a, "an asset"); allow(a, new Set(["kind", "name", "data"]), "an asset");
     if (a.kind !== "mesh" && a.kind !== "step") throw unsupported("a " + String(a.kind).slice(0, 16).replace(/[^\w ]/g, "?") + " asset");
     text(a.name, "an asset name"); text(a.data, "asset data", LIMITS.JSON_BYTES);
     ctx.assetBytes += base64Bytes(a.data, "asset data");
     ctx.assets[k] = a.kind;
+  }
+  // jumpstart-3d: every font named anywhere: one of ours by its key. A font of your own is far too big for a link, and without it the letters would change
+  for (const f of fontsUsed([doc.bodies, doc.sketches])) {
+    if (typeof f !== "string" || !FONT_NAME.test(f)) throw damaged("a font name");
+    if (f.startsWith("user-")) throw unsupported("a font of your own");
   }
   const image = (src, what) => { const m = IMAGE.exec(src); if (!m) throw unsupported(what + " from outside the design"); ctx.assetBytes += base64Bytes(m[1], what); };
   const media = doc.media === undefined ? {} : obj(doc.media, "media");
@@ -543,13 +653,22 @@ export function validateEnvelope(env) {
   const planes = arr(doc.planes === undefined ? [] : doc.planes, "planes", LIMITS.SKETCHES), plid = new Set();
   for (const p of planes) { obj(p, "a plane"); allow(p, PLANE_KEYS, "a plane"); id(p.id, "a plane id"); if (plid.has(p.id)) throw damaged("duplicate plane id"); plid.add(p.id); if (p.name !== undefined) text(p.name, "a plane name"); }
 
-  // jumpstart-3d: the JumpStart original 2.9.3 Browser folders: flat (no folder inside a folder), shown as text only
+  // jumpstart-3d: the JumpStart original 2.9.3 Browser folders, shown as text only; 3.0.8.90: folders inside folders (parent), and groups
   const folders = arr(doc.folders === undefined ? [] : doc.folders, "folders", LIMITS.FOLDERS), fid = new Set();
   for (const f of folders) {
-    obj(f, "a folder"); allow(f, new Set(["id", "name", "open"]), "a folder");
+    obj(f, "a folder"); allow(f, new Set(["id", "name", "open", "parent", "group"]), "a folder");
     id(f.id, "a folder id"); if (fid.has(f.id)) throw damaged("duplicate folder id"); fid.add(f.id);
     if (!text(f.name, "a folder name", LIMITS.FOLDER_NAME).trim()) throw damaged("a folder name");
     bool(f.open, "a folder open");
+    if (f.group !== undefined) bool(f.group, "a folder group");
+  }
+  const parents = new Map(folders.map((f) => [f.id, f.parent]));
+  for (const f of folders) {
+    let depth = 1;
+    for (let p = f.parent; p !== undefined; p = parents.get(p)) {
+      if (typeof p !== "string" || !fid.has(p)) throw damaged("a folder in a missing folder");
+      if (++depth > LIMITS.FOLDER_DEPTH) throw damaged("folders nested in a loop, or too deep");
+    }
   }
 
   // bodies
@@ -597,6 +716,10 @@ export function validateEnvelope(env) {
     if (b.jig !== undefined) jigSettings(b.jig);
     if (b.jig !== undefined && b.jigPart !== undefined) throw damaged("conflicting jig roles");
     const ref = (v) => { id(v, "a part body id"); };
+    // jumpstart-3d: the makers of the JumpStart original 3.0.8.90: their settings are rebuilt from the makers' own tables (makerguard.js)
+    for (const [k, clean] of [["fitcase", cleanFitcase], ["lamp", cleanLamp], ["gameboard", cleanGameboard]]) if (b[k] !== undefined) b[k] = clean(obj(b[k], "a " + k));
+    for (const k of ["storageOf", "fitPart", "lampPart", "gameboardPart"]) if (b[k] !== undefined) ref(b[k]);
+    for (const k of ["lampGen", "gbGen"]) if (b[k] !== undefined) wholeWithin(b[k], 0, 4096, "a part's step count");
     for (const k of ["binLid", "binPart", "hingePart", "gearPart", "jigPart"]) if (b[k] !== undefined) ref(b[k]);
     if (b.bin !== undefined) {
       const o = obj(b.bin, "a bin");
@@ -636,11 +759,12 @@ export function validateEnvelope(env) {
       if (o.kind !== undefined) text(o.kind, "hinge name");
       for (const k of ["bId", "pinId"]) if (o[k] != null) ref(o[k]);
     }
-    ctx.jig = b.jig !== undefined || b.jigPart !== undefined;
+    ctx.parts = ["jig", "jigPart", "fitcase", "fitPart", "lamp", "lampPart", "gameboard", "gameboardPart"].some((k) => b[k] !== undefined); // jumpstart-3d: parts made of many outlines
     node(obj(b.node, "a body shape"), ctx, "a shape");
-    ctx.jig = false;
+    ctx.parts = false;
   }
   for (const r of ctx.bodyRefs) if (!bid.has(r)) throw damaged("a mirror points at a missing body");
+  if (tooManyCopies(doc).size) throw tooBig("This design repeats its bodies (mirrors of mirrors, or patterns of patterns) more often than a link can open."); // jumpstart-3d
   const byId = new Map(bodies.map((b) => [b.id, b]));
   for (const b of bodies) {
     const check = (o, key, matches) => {
@@ -662,6 +786,16 @@ export function validateEnvelope(env) {
     if (b.jig) for (const k of Object.keys(b.jig.ids)) check(b.jig.ids, k, (target) => target.jigPart === b.id);
     check(b, "jigPart", (target) => !!target.jig && Object.values(target.jig.ids).includes(b.id));
   }
+  // jumpstart-3d: the 3.0.8.90 makers' sets agree both ways, or the reference is dropped: a part the person deleted, or (in the original's own
+  // files) a copied set that still names the first one's parts. Editing a set only ever touches bodies that agree
+  for (const [main, part] of [["fitcase", "fitPart"], ["lamp", "lampPart"], ["gameboard", "gameboardPart"]]) {
+    for (const b of bodies) if (b[main]) {
+      for (const [k, x] of Object.entries(b[main].ids)) if (x === b.id || byId.get(x)?.[part] !== b.id) delete b[main].ids[k];
+      if (b[main].items) b[main].items = b[main].items.filter((x) => x !== b.id && byId.has(x));
+    }
+    for (const b of bodies) if (b[part] !== undefined && !Object.values(byId.get(b[part])?.[main]?.ids || {}).includes(b.id)) delete b[part];
+  }
+  for (const b of bodies) if (b.storageOf !== undefined && !byId.has(b.storageOf)) delete b.storageOf;
   gearSets(bodies, byId, doc);
   if (doc.printPaint !== undefined) printPaint(doc.printPaint, bid);
   return doc;
@@ -825,8 +959,8 @@ function node(n, ctx, what) {
     if (n.p.rv !== undefined) { if (n.kind !== "box") throw damaged("corner radius"); nonnegative(n.p.rv, "corner radius"); }
     bounds({ ...n.p, exprs: n.exprs, exprUnits: n.exprUnits }, ctx, [["turns", LIMITS.TURNS, "turns"], ["sides", n.kind === "pyramid" ? LIMITS.PYRAMID_SIDES : LIMITS.SIDES, "sides"], ["points", LIMITS.POINTS, "points"]]);
     for (const [k, v] of Object.entries(n.p)) { if (!/^[A-Za-z0-9_]{1,16}$/.test(k)) throw damaged("a size name"); if (typeof v !== "number" && typeof v !== "string" && typeof v !== "boolean") throw damaged("a size"); }
-  } else if (t === "extrude" && n.sketch === undefined && n.profiles === undefined) {
-    inlineExtrude(n, ctx); // jumpstart-3d: the JumpStart original 2.9.5 Box Maker parts carry their own outline (regions on a plane), no sketch
+  } else if ((t === "extrude" || t === "revolve") && n.sketch === undefined && n.profiles === undefined) {
+    inlineOutline(n, ctx); // jumpstart-3d: the JumpStart original 2.9.5 Box Maker parts carry their own outline (regions on a plane), no sketch
   } else if (t === "extrude" || t === "revolve" || t === "sweep") {
     sk(n.sketch);
     arr(n.profiles, "profiles", LIMITS.SKETCH_ITEMS);
@@ -854,6 +988,15 @@ function node(n, ctx, what) {
     if (t === "mirror" && n.srcBody !== undefined) { id(n.srcBody, "a mirrored body"); ctx.bodyRefs.push(n.srcBody); } // a live mirror of another body
     else { node(obj(n.src, "a copied shape"), ctx, what); mat16(n.srcM, "a copied shape placement"); }
     if (t === "mirror") { obj(n.plane, "a mirror plane"); vec(n.plane.o, 3, "plane"); normal(n.plane.n, "plane normal"); }
+  } else if (t === "storage" || t === "embossed") { // jumpstart-3d: the JumpStart original 3.0.8.90: one piece of a Storage from Shape set; raised words on a shape
+    // src is a copy of the shape as the engine reads it, so it carries its outlines and follows no other body
+    const was = [ctx.parts, ctx.resolved, ctx.bodyRefs.length];
+    ctx.parts = ctx.resolved = true;
+    node(obj(n.src, "a copied shape"), ctx, what);
+    [ctx.parts, ctx.resolved] = was;
+    if (ctx.bodyRefs.length !== was[2]) throw damaged("a copied shape that follows a body");
+    if (t === "storage") { storageSettings(n.p === undefined ? {} : n.p); wholeWithin(n.idx, 0, 10, "a storage piece number"); }
+    else { const items = arr(n.items, "raised words", LIMITS.EMBOSSED); if (!items.length) throw damaged("raised words"); items.forEach(embossedItem); }
   } else if (t === "mesh" || t === "step") {
     if (typeof n.asset !== "string" || !Object.hasOwn(ctx.assets, n.asset) || ctx.assets[n.asset] !== (t === "mesh" ? "mesh" : "step")) throw damaged("a model asset is missing");
   }
@@ -873,6 +1016,15 @@ function node(n, ctx, what) {
   if (n.edgeSegs !== undefined) { if (t !== "sweep" && t !== "pipe") throw damaged("a sweep or pipe path"); segments(n.edgeSegs); }
   if ((n.railEdgeSegs !== undefined || n.railScale !== undefined) && t !== "sweep") throw damaged("a sweep rail");
   if (n.fullDetail !== undefined && (t !== "mesh" || !bool(n.fullDetail, "the full-detail flag"))) throw damaged("the full-detail flag");
+  // jumpstart-3d: the JumpStart original 3.0.8.90
+  if ((n.idx !== undefined && t !== "storage") || (n.items !== undefined && t !== "embossed")) throw damaged("a shape setting");
+  newGeometry(n);
+  revolveOptions(n, n.sketch !== undefined || n.profiles !== undefined);
+  if (n.op !== undefined && (t !== "group" || !["intersect", "compound", "union", "cut"].includes(n.op))) throw damaged("a group's operation");
+  if (n.connect !== undefined) {
+    if (t !== "group") throw damaged("the connect flag");
+    if (bool(n.connect, "the connect flag") && n.children.length > LIMITS.CONNECT) throw tooBig(`This design joins more parts into one than a link can open (at most ${LIMITS.CONNECT}). Use a project file for this design.`);
+  }
   if (n.multi !== undefined && (t !== "group" || typeof n.multi !== "boolean")) throw damaged("the multicolor flag"); // jumpstart-3d: kits; false too (recoloured, or Multicolor unticked)
   if (n.parts !== undefined && (t !== "step" || !bool(n.parts, "the parts flag"))) throw damaged("the parts flag"); // STEP parts (#173): one body per part of an imported file
   exprs(n, ctx);
@@ -896,6 +1048,12 @@ function node(n, ctx, what) {
         if (m.tool !== undefined) node(obj(m.tool, "a cutting shape"), ctx, what);
         if (m.m !== undefined) mat16(m.m, "a cutting shape placement");
       } else if (m.src !== undefined && !(m.t === "keeppiece" && m.src === "import")) throw damaged("a modifier source"); // STEP parts (#173): the piece of an imported file
+      for (const [t, keys] of Object.entries(ONLY_ON)) for (const k of keys) if (m.t !== t && m[k] !== undefined) throw unsupported("a modifier has " + k); // jumpstart-3d
+      newGeometry(m);
+      if (m.t === "piece") pieceStep(m);
+      if (m.t === "honeycomb") honeycombStep(m);
+      if (m.t === "emboss" && m.pic !== undefined) tracedPicture(m.pic);
+      if (m.t === "thread" && isObj(m.face) && m.face.r !== undefined) positive(m.face.r, "a thread's radius");
       if (m.t === "bend") { try { checkBendStep(m); } catch (e) { throw damaged("a bend step"); } if (m.dirName !== undefined) text(m.dirName, "a bend direction", 16); } // jumpstart-3d: Fold and Curve
       else if (m.u !== undefined || m.sgn !== undefined || m.f !== undefined || m.pos !== undefined || m.a !== undefined || m.b !== undefined || m.q !== undefined || m.dirName !== undefined) throw damaged("a modifier setting"); // jumpstart-3d: bend-only fields
       if (m.t === "fillopen") {

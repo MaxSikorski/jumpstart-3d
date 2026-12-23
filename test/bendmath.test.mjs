@@ -57,12 +57,13 @@ test("checkBendStep refuses damaged steps with a friendly message", () => {
     { u: -1e12 }, { n: -3e8 }, { u: "constructor" }, { n: "__proto__" }, { u: 3 }, { u: 1.5 }, { u: 2, n: 2 }, { u: "z", n: 2 },
     { angle: NaN }, { angle: Infinity }, { angle: "90" }, { angle: 1e9 }, { angle: {} },
     { r: -Infinity }, { r: 1e300 }, { r: "1" }, { f: NaN }, { pos: 1e12 }, { a: NaN }, { b: "x" },
-    { q: "constructor" }, { q: "toString" }, { q: "__proto__" }, { q: 5 }, { kind: "twist" }, { kind: {} }, { sgn: 2 }, { sgn: "1" }, { side: 0 },
+    { q: "constructor" }, { q: "toString" }, { q: "__proto__" }, { q: 5 }, { kind: "twist", taper: -1 }, { kind: "twist", taper: 101 }, { kind: "twist", angle: 3601 }, { kind: {} }, { sgn: 2 }, { sgn: "1" }, { side: 0 },
   ];
   for (const b of bad) {
     const m = { ...FOLD, ...b };
     assert.throws(() => checkBendStep(m), (e) => /^Bend: this step's .+ is damaged\. Edit the bend, or delete it\.$/.test(e.message), JSON.stringify(b, (k, v) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v)));
   }
+  assert.doesNotThrow(() => checkBendStep({ ...FOLD, kind: "twist", angle: 3600, taper: 95 })); // the twist of the JumpStart original 3.0.8.73
   assert.throws(() => checkBendStep(null), /damaged/);
   assert.throws(() => checkBendStep("bend"), /damaged/);
 });

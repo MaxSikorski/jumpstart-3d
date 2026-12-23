@@ -118,7 +118,7 @@ export function initBridgeGen(app, { edit, need, idList, ready, api }) {
       stored = list.map(({ index }) => { const f = r.data.faceInfo[index]; return f.n ? { c: f.c, t: f.t, n: f.n } : { c: f.c, t: f.t }; });
     }
     const tid = uid("t");
-    store.update((doc) => { const x = findBody(doc, id); (x.textures = x.textures || []).push({ id: tid, seq: nextSeq(doc), faces: stored, ...layer }); }, "Texture");
+    store.update((doc) => { const x = findBody(doc, id); (x.textures = x.textures || []).push({ id: tid, seq: nextSeq(doc), g: 90, faces: stored, ...layer }); }, "Texture");
     return { body: id, texture: tid, faces: stored === "all" ? "all" : stored.length };
   }
   async function drawing(opts = {}) {
