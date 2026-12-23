@@ -1,19 +1,43 @@
 // Text outlines on the main thread (for drawing and picking sketch text).
 // The kernel builds the exact solid from the same fonts.
 import opentype from "opentype.js";
-import { fontBytes } from "./fonts.js";
+import { fontBytes, hasFont, fontEpoch, fontHooks } from "./fonts.js"; // jumpstart-3d: fontEpoch, fontHooks
 import { pointInPoly, polyArea } from "./regions.js";
 
-const fonts = {};
+// jumpstart-3d: a font's data may come after the page first draws text in it (morefonts.js), and a font of your own goes with its design: what was
+// read or drawn before the fonts changed is thrown away
+let fonts = new Map(), epoch = -1;
+function freshFonts() { if (epoch !== fontEpoch()) { epoch = fontEpoch(); fonts = new Map(); cache.clear(); } }
 export function getFont(name) {
-  const n = ["sans", "serif", "mono"].includes(name) ? name : "sans";
-  if (!fonts[n]) fonts[n] = opentype.parse(fontBytes(n));
-  return fonts[n];
+  freshFonts(); // jumpstart-3d
+  if (typeof name === "string" && name && !hasFont(name) && fontHooks.want) fontHooks.want(name); // jumpstart-3d: listed but not here yet: fetch it, Rounded sans meanwhile
+  // every font the Text tool offers (before, only the three classic ones were known here, so the
+  // sketch showed — and measured — other fonts as the rounded sans)
+  const n = hasFont(name) ? name : "sans";
+  if (!fonts.has(n)) {
+    try {
+      const b = fontBytes(n);
+      fonts.set(n, opentype.parse(b instanceof Uint8Array ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : b));
+    } catch (e) { fonts.set(n, n === "sans" ? null : getFont("sans")); }
+  }
+  return fonts.get(n);
+}
+
+// a font file someone loads (TTF, OTF or WOFF): its outlines must be readable, and it must have
+// at least the basic letters
+export function readFontFile(u8) {
+  const f = opentype.parse(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
+  const n = [..."AaBb0"].filter((ch) => f.charToGlyph(ch).index > 0).length;
+  if (!n) throw new Error("this font has no ordinary letters");
+  const nm = f.names || {};
+  const pick = (o) => (o && (o.en || Object.values(o)[0])) || "";
+  return { font: f, name: (pick(nm.fullName) || pick(nm.fontFamily) || "My font").slice(0, 40) };
 }
 
 const cache = new Map();
 // Closed polylines (sketch coordinates) for a text spec {str, size, x, y, angle, font}
 export function textContours(t) {
+  freshFonts(); // jumpstart-3d
   const key = JSON.stringify([t.str, t.size, t.x, t.y, t.angle, t.font]);
   if (cache.has(key)) return cache.get(key);
   const font = getFont(t.font);

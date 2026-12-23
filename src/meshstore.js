@@ -9,9 +9,23 @@ export function nodeAssets(node, ids = new Set()) {
   return ids;
 }
 
+// jumpstart-3d: fonts are used by name, not by asset id: every value of a font field, anywhere in value. A field added later with one of
+// these names is covered by itself.
+const FONT_FIELDS = new Set(["font", "artFont", "textFont"]);
+export function fontsUsed(value, fonts = new Set()) {
+  if (!value || typeof value !== "object") return fonts;
+  for (const [key, v] of Object.entries(value)) {
+    if (v && typeof v === "object") fontsUsed(v, fonts);
+    else if (v != null && FONT_FIELDS.has(key)) fonts.add(v);
+  }
+  return fonts;
+}
+
 export function usedAssetEntries(doc) {
   if (!doc.assets) return [];
   const ids = nodeAssets(doc.bodies);
+  // jumpstart-3d: a font of your own ("font:<key>") is kept while a body or a sketch names it; without this a save lost it
+  if (Object.keys(doc.assets).some((id) => id.startsWith("font:"))) for (const key of fontsUsed([doc.bodies, doc.sketches])) ids.add("font:" + key);
   return Object.entries(doc.assets).filter(([id]) => ids.has(id));
 }
 
@@ -120,3 +134,54 @@ export async function embedMeshDoc(doc, read) {
 }
 
 export const isPlainMesh = (node) => node?.t === "mesh" && !node.mods?.length;
+
+// jumpstart-3d: a live mirror stands for the whole recipe of its body. Two mirrors of a body that is two mirrors of a body ... double at each step, so 6 KB
+// of file could fill the memory. Each body gets so many shapes and features (outlines count too, 20 pieces for one), then a plain error.
+export const MAX_NODES = 20000;
+const MAX_DESIGN_NODES = 300000; // all bodies together
+export const TOO_MANY = "This body repeats itself too many times to build (mirrors of mirrors, or patterns of patterns). Delete some of them.";
+export const spend = (work, cost) => { if (!((work.left -= cost) >= 0)) throw Object.assign(new Error(TOO_MANY), { tooMany: true }); };
+export const outlineCost = (regions) => (Array.isArray(regions) ? regions.reduce((n, r) => [r?.outer, ...(Array.isArray(r?.holes) ? r.holes : [])].reduce((k, loop) => k + (Array.isArray(loop) ? loop.length : 0), n), 0) / 20 : 0);
+export const ownCost = (node) => 1 + (Array.isArray(node.mods) ? node.mods.length : 0);
+
+// jumpstart-3d: the ids of the bodies that would go over, worked out without expanding anything: each body's count is kept, so a file made to
+// double opens at once with that body marked. resolveNode's own limit stays the judge for what this only estimates (bodies that follow each other in a loop).
+export function tooManyCopies(doc) {
+  const byId = new Map(), sketches = new Map((doc.sketches || []).map((s) => [s?.id, s])), sizes = new Map(), over = new Set();
+  for (const b of doc.bodies) if (b && b.node && !byId.has(b.id)) byId.set(b.id, b);
+  const sizeOf = (id) => {
+    let e = sizes.get(id);
+    if (e) return e;
+    sizes.set(id, (e = { n: 0, busy: true, loop: false }));
+    e.n = cost(byId.get(id).node, e);
+    e.busy = false;
+    return e;
+  };
+  const follow = (id, e) => {
+    if (!byId.has(id)) return 1;
+    const src = sizeOf(id);
+    if (src.busy || src.loop) e.loop = true;
+    // a followed recipe is written out again for each follower, so its length counts as well
+    src.text ??= JSON.stringify(byId.get(id).node).length / 1000;
+    return src.busy ? 1 : src.n + src.text;
+  };
+  const cost = (node, e) => {
+    if (!node || typeof node !== "object") return 0;
+    let n = ownCost(node) + outlineCost(node.regions) + (sketches.get(node.sketch)?.ents?.length || 0) / 20;
+    n += node.t === "mirror" && node.srcBody ? follow(node.srcBody, e) : cost(node.src, e);
+    for (const c of Array.isArray(node.children) ? node.children : []) n += cost(c?.node, e);
+    const tools = new Map();
+    for (const m of Array.isArray(node.mods) ? node.mods : []) {
+      if (m?.t === "bool") { const k = cost(m.tool, e); tools.set(m.id, k); n += k; }
+      else if (m?.t === "pattern" && Array.isArray(m.feats)) for (const id of m.feats) n += 1 + (tools.get(id) || 0);
+    }
+    return n;
+  };
+  let total = 0;
+  for (const id of byId.keys()) {
+    let n = Infinity;
+    try { const e = sizeOf(id); n = e.loop ? Math.max(e.n, MAX_NODES) : e.n; } catch (e) { /* nested too deeply to follow */ }
+    if (n <= MAX_NODES && total + n <= MAX_DESIGN_NODES) total += n; else over.add(id);
+  }
+  return over;
+}

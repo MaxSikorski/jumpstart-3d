@@ -1,6 +1,6 @@
 {
   "name": "replicad-opencascadejs",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "description": "OpencascadeJS custom build for replicad",
   "author": "Steve Genoud <steve@sgenoud.com>",
   "homepage": "",
@@ -41,11 +41,12 @@
   "scripts": {
     "build": "npm run generateConfig && npm run buildSingle && npm run buildMulti",
     "generateConfig": "ytt -f build-source/ --output-files build-config",
-    "buildSingle": "cd build-config && docker run --rm -v \"$(pwd):/src\" -u \"$(id -u):$(id -g)\" ghcr.io/taucad/opencascade.js:canary-ebd263f1-single-threaded link custom_build_single.yml && mkdir -p ../dist && mv replicad_single.js replicad_single.wasm replicad_single.d.ts ../dist/ && cd -",
-    "buildMulti": "cd build-config && docker run --rm -v \"$(pwd):/src\" -u \"$(id -u):$(id -g)\" ghcr.io/taucad/opencascade.js:canary-ebd263f1-multi-threaded link custom_build_multi.yml && mkdir -p ../dist && mv replicad_multi.js replicad_multi.wasm replicad_multi.d.ts ../dist/ && cd -",
+    "buildSingle": "cd build-config && docker run --rm -v \"$(pwd):/src\" -u \"$(id -u):$(id -g)\" ghcr.io/taucad/opencascade.js:3.1.0-single-threaded link custom_build_single.yml && mkdir -p ../dist && mv replicad_single.js replicad_single.wasm replicad_single.d.ts ../dist/ && cd -",
+    "buildMulti": "cd build-config && docker run --rm -v \"$(pwd):/src\" -u \"$(id -u):$(id -g)\" ghcr.io/taucad/opencascade.js:3.1.0-multi-threaded link custom_build_multi.yml && mkdir -p ../dist && mv replicad_multi.js replicad_multi.wasm replicad_multi.d.ts ../dist/ && cd -",
     "test": "vitest run"
   },
   "devDependencies": {
     "vitest": "^4.1.10"
-  }
+  },
+  "gitHead": "5e4ad9bb5a35bb9ae0571e91c25fa1897ba0570c"
 }

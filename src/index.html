@@ -151,6 +151,10 @@ button { cursor: pointer; }
 .bb-dd[aria-expanded="true"] { background: var(--panel-2); border-color: var(--line-2); }
 .bb-menu { position: fixed; z-index: 1500; min-width: 240px; max-width: 300px; background: var(--panel, #fff); color: var(--text, #1b2330); border: 1px solid var(--line, #d6dbe3); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.18); padding: 4px; display: flex; flex-direction: column; }
 .bb-menu[hidden] { display: none; }
+.bb-menu.grouped { display: grid; grid-template-columns: repeat(2, minmax(240px, 1fr)); max-width: min(620px, calc(100vw - 8px)); column-gap: 6px; }
+.bb-menu.grouped[hidden] { display: none; }
+.bb-menu.grouped .rm-head { grid-column: 1 / -1; }
+@media (max-width: 560px) { .bb-menu.grouped { grid-template-columns: 1fr; } }
 .bb-menu .bb-mi { display: grid; grid-template-columns: 24px 1fr; grid-template-rows: auto auto; justify-content: start; align-items: center; text-align: left; height: auto; padding: 6px 8px; column-gap: 8px; width: 100%; }
 .bb-menu .bb-mi svg { grid-row: 1 / span 2; }
 .bb-menu .bb-mi .lbl { font-weight: 600; }
@@ -279,6 +283,11 @@ button { cursor: pointer; }
 .vp-label.measure { background: #1f4fa8; color: #fff; border-color: #1f4fa8; font-weight: 600; font-size: 12.5px; padding: 4px 7px; }
 .vp-label.measure.aux { background: var(--panel); color: var(--ink); border-color: #1f4fa8; }
 .rmenu { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 4px; display: flex; flex-direction: column; min-width: 190px; }
+.rmenu.grouped { display: grid; grid-template-columns: repeat(3, minmax(190px, 1fr)); gap: 2px 10px; padding: 8px; max-width: min(760px, calc(100vw - 8px)); }
+@media (max-width: 760px) { .rmenu.grouped { grid-template-columns: repeat(2, minmax(160px, 1fr)); } }
+@media (max-width: 460px) { .rmenu.grouped { grid-template-columns: 1fr; } }
+.rmenu .rm-sec { display: flex; flex-direction: column; break-inside: avoid; margin-bottom: 6px; }
+.rmenu .rm-head, .bb-menu .rm-head { font: 800 12px/1.2 var(--f-label, inherit); letter-spacing: .07em; text-transform: uppercase; color: var(--accent, #1f5fd1); background: var(--accent-soft, #e6efff); border-left: 4px solid var(--accent, #1f5fd1); border-radius: 5px; padding: 7px 10px 6px; margin: 4px 0 4px; }
 .rmenu button { display: flex; align-items: center; gap: 9px; border: 0; background: none; color: var(--ink); font-size: 12.5px; padding: 6px 10px 6px 6px; border-radius: 5px; text-align: left; }
 .rmenu button svg { width: 22px; height: 22px; flex: none; }
 .rmenu button:disabled { opacity: .4; cursor: default; background: none; }
@@ -467,6 +476,9 @@ button { cursor: pointer; }
 .tree .node.sel { background: var(--accent-soft); color: var(--accent); }
 .tree .node.infolder { padding-left: 26px; }
 .tree .node.fold .nm { font-weight: 600; }
+.tree .node.fold .grp-ico { display: inline-flex; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--accent, #2f66c8); }
+.tree .node.fold .grp-ico svg { width: 14px; height: 14px; }
+.tree .node.fold.grp .nm { color: var(--ink-1, inherit); }
 .tree .node .fold-tog { font-size: 12px; width: 18px; }
 .tree .node.drop { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
 .tree .node.fold-out { color: var(--ink-3); font-size: 12px; padding: 2px 6px; }
@@ -521,6 +533,10 @@ select.num { font-family: var(--f-ui); }
 /* a choice with many options: a grid of buttons that wraps instead of running off the panel */
 .seg.seg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 1px; background: var(--line); margin: 0 0 6px; }
 .seg.seg-grid button { border-right: 0; min-height: 34px; line-height: 1.2; }
+/* Storage from Shape: the six sides and the handles fit the panel (three and two to a line) */
+.row > .seg { min-width: 0; }
+#st-side.seg-grid { grid-template-columns: repeat(3, 1fr); margin: 0; }
+#st-pull.seg-grid { grid-template-columns: repeat(2, 1fr); margin: 0; }
 .picklist { border: 1px dashed var(--line); border-radius: 5px; padding: 6px 8px; font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 8px; min-height: 18px; }
 .picklist.active { border-color: var(--accent-2); border-style: solid; background: var(--accent-soft); }
 .picklist b { color: var(--accent); font-weight: 600; }
@@ -629,6 +645,8 @@ input[type=range] { accent-color: var(--accent); width: 100%; min-width: 0; }
 .snapctl button svg { width: 14px; height: 14px; }
 .snapctl button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--hover-line); color: var(--accent); }
 .snapctl select:disabled { opacity: .45; }
+#grid-toggle[aria-pressed="false"] { color: var(--ink-3); }
+#grid-toggle[aria-pressed="false"] svg { opacity: .5; }
 .menu button[aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--accent); }
 .keys-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 22px; }
 .keys-sec h3 { margin: 0 0 8px; font: 600 12.5px/1 var(--f-label); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
@@ -722,6 +740,7 @@ input[type=range] { accent-color: var(--accent); width: 100%; min-width: 0; }
 .engine.err small, .engine.err i { display: none; }
 @keyframes engine-in { from { opacity: 0; } }
 #loading .sp-bar, #loading .sp-msg { display: none; }
+.toast button { pointer-events: auto; margin-left: 8px; }
 
 /* loading */
 /* ---------------------------------------------------------------- splash */
@@ -787,6 +806,15 @@ input[type=range] { accent-color: var(--accent); width: 100%; min-width: 0; }
 .edge-card .ec-row span { color: var(--ink-2); }
 .edge-card .ec-row b { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
 .edge-card .ec-foot { margin-top: 5px; font-size: 11px; color: var(--ink-3); }
+.edge-card .ec-body { display: flex; align-items: center; gap: 4px; margin: 2px 0 4px; }
+.edge-card .ec-name { flex: 1; min-width: 0; font: inherit; font-size: 12.5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg, transparent); color: var(--ink); }
+.edge-card .ec-ib { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink-2); cursor: pointer; padding: 3px; }
+.edge-card .ec-ib svg { width: 16px; height: 16px; }
+.edge-card .ec-ib:hover:not(:disabled) { color: var(--accent, #2f66c8); border-color: currentColor; }
+.edge-card .ec-ib.danger:hover:not(:disabled) { color: #c0392b; }
+.edge-card .ec-ib[aria-pressed="true"] { color: #c99a10; }
+.edge-card .ec-ib:disabled { opacity: .4; cursor: default; }
+.edge-card .ec-size span { color: var(--ink-3); }
 .dimlabel.sizetag { border-style: dashed; border-color: var(--accent-2); color: var(--accent-2); background: color-mix(in srgb, var(--panel) 88%, transparent); font-weight: 500; opacity: .85; box-shadow: none; }
 .dimlabel.sizetag:hover { opacity: 1; border-style: solid; background: var(--accent-2); color: #fff; }
 .dimlabel.on { background: var(--accent-2); color: #fff; border-color: var(--accent-2); }
@@ -803,6 +831,19 @@ body.fp-on .toasts { position: fixed; z-index: 175 !important; }
 body.ls-on .toasts { position: fixed; z-index: 175 !important; } /* jumpstart-3d: notes about the design's diorama show over the Layerscape window */
 .flexigen iframe { width: 100%; height: 100%; border: 0; display: block; }
 .flexigen.neon { background: #07030f; }
+.flexigen[hidden] { display: none !important; }
+.tr-sum { font-weight: 600; margin: 0 0 6px; } .tr-sum span { font-weight: 400; color: var(--ink-2, #667); }
+.tr-cats { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 6px; }
+.tr-cats button { font-size: 12px; padding: 3px 8px; border-radius: 12px; border: 1px solid var(--line, #ccd); background: transparent; color: inherit; cursor: pointer; }
+.tr-cats button[aria-pressed="true"] { background: var(--accent, #2f66c8); color: #fff; border-color: transparent; }
+.tr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; max-height: 240px; overflow: auto; margin: 6px 0 8px; padding-right: 2px; }
+.tr-item { font-size: 12px; padding: 6px 4px; border: 1px solid var(--line, #ccd); border-radius: 6px; background: var(--panel, #fff); color: inherit; cursor: pointer; line-height: 1.2; }
+.tr-item[aria-pressed="true"] { border-color: #c99a10; background: rgba(232, 184, 48, 0.18); font-weight: 600; }
+.tr-swatches { display: flex; gap: 6px; margin: 6px 0; } .tr-swatches button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(0,0,0,.2); cursor: pointer; }
+.tr-swatches button[aria-pressed="true"] { outline: 3px solid #c99a10; outline-offset: 1px; }
+.pic-align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 6px 0 2px; }
+.pic-align .btn { padding: 4px 4px; font-size: 12px; }
+.pic-ov .pic-guide { stroke: #e8457a; stroke-width: 1; stroke-dasharray: 5 4; }
 .snapctl .unit-toggle { margin-right: 6px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--accent, #1f4fa8); background: transparent; color: var(--accent, #1f4fa8); font: 700 12px/1.2 var(--f-ui, sans-serif); cursor: pointer; white-space: nowrap; }
 .section-chip { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ink); box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 12.5px; font-weight: 600; }
 .section-chip[hidden] { display: none; }
@@ -2383,7 +2424,12 @@ details.chat-msg.hint > summary { cursor: pointer; color: var(--ink-2); }
         <button data-perf="high" role="menuitemradio" title="Fewer pixels; lighter shadows">High <small>most laptops, Chromebooks</small></button>
         <button data-perf="ultra" role="menuitemradio" title="The sharpest picture and softest shadows, for powerful computers">Ultra <small>powerful computers</small></button>
         <div class="menu-note">Every tool works the same in every mode; only how the view is drawn changes.</div>
-        <button id="tm-chatbuilder" role="menuitemcheckbox" aria-checked="false" title="Type what you want made and it is built for you, with a chat that helps you refine it. Works fully offline. Off unless you turn it on.">Chat Builder <small>off</small></button>
+        <div class="menu-head">Building speed</div>
+        <button data-engines="auto" role="menuitemradio" title="Uses up to four processor cores, as this computer's memory allows (fewer on battery, one on phones, iPads and computers with little memory)">Auto <small id="engines-auto-note"></small></button>
+        <button data-engines="save" role="menuitemradio" title="One geometry engine: the least memory, for old or crowded computers">Save memory <small>one engine</small></button>
+        <button data-engines="max" role="menuitemradio" title="Every processor core the memory allows, even on battery">Maximum <small>every core</small></button>
+        <div class="menu-note">More engines build separate parts at the same time. The results are the same; only the speed changes.</div>
+        <button id="tm-chatbuilder" role="menuitemcheckbox" aria-checked="false" title="Type what you want made and it is built for you, with a chat that helps you refine it and can use the program's tools (hinges, fasteners, gears…). Works fully offline. Off unless you turn it on.">Chat Builder <small>off</small></button>
         <hr>
         <div class="menu-head">Sketch lines</div>
         <div class="sk-widths" id="sk-widths" role="group" aria-label="Sketch line width"></div>
@@ -2479,6 +2525,8 @@ details.chat-msg.hint > summary { cursor: pointer; color: var(--ink-2); }
     <span id="selinfo" class="mono"></span>
     <div class="snapctl">
     <button id="unit-toggle" class="unit-toggle" title="Units for every size you see and type: click to switch between millimetres and inches">mm · millimetres</button>
+    <button id="grid-toggle" aria-pressed="true" title="Show or hide the grid (G). Snapping still works with the grid hidden."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></svg>Grid</button>
+    <button id="pen-toggle" aria-pressed="false" title="Pen &amp; Touch mode, for touch screens and styluses: the pen draws and picks like a mouse, fingers move the view (one finger orbits, two pan and zoom), two-finger tap undoes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.5-5.5L16 4l4 4L9.5 18.5z"/><path d="M13.5 6.5l4 4"/></svg>Pen</button>
     <button id="snap-toggle" aria-pressed="true" title="Snapping on or off (Shift+S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4"/></svg>Snap</button>
     <select id="snap" aria-label="Snap step" title="Snap step: how far a drag or an arrow key moves a shape. Off · free moves freely (to 0.01 mm). Shift+S turns snapping on or off."> <!-- jumpstart-3d: move step -->
       <option value="0">Off · free</option><option value="0.1">0.1 mm</option><option value="0.25">0.25 mm</option><option value="0.5">0.5 mm</option><option value="1" selected>1 mm</option><option value="2">2 mm</option><option value="5">5 mm</option><option value="10">10 mm</option>
@@ -2504,7 +2552,7 @@ details.chat-msg.hint > summary { cursor: pointer; color: var(--ink-2); }
     <h1 class="sp-title">JumpStart <b>3D</b></h1>
     <p class="sp-tag">Design it · Build it · Print it</p>
     <!-- jumpstart-3d: match version.js before the app loads. -->
-    <p class="sp-ver" id="sp-ver">Version 3.0.8.62 · community build 44</p>
+    <p class="sp-ver" id="sp-ver">Version 3.0.8.90 · community build 45</p>
     <div class="sp-bar"><i id="loading-bar"></i></div>
     <p class="sp-msg" id="loading-msg">Starting the geometry engine…</p>
   </div>

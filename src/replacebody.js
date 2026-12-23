@@ -40,8 +40,8 @@ export async function replacementAsset(bytes, data, assets, cachedAssets) {
   return { asset, probeKey: `inspect:replace:${asset}:${digest}` };
 }
 
-const ownerOfPart = { gearPart: "gear", jigPart: "jig", binPart: "bin", binLid: "bin", hingePart: "hinge" };
-const origins = ["gear", "jig", "fastener", "bin", "hinge", "sculpt", "codeCad", "turned", ...Object.keys(ownerOfPart)];
+const ownerOfPart = { gearPart: "gear", jigPart: "jig", binPart: "bin", binLid: "bin", hingePart: "hinge", fitPart: "fitcase", lampPart: "lamp", gameboardPart: "gameboard" }; // jumpstart-3d: the last three, makers of the JumpStart original 3.0.8.90
+const origins = ["gear", "jig", "fastener", "bin", "hinge", "sculpt", "codeCad", "turned", "fitcase", "lamp", "gameboard", "storageOf", "lampGen", "gbGen", ...Object.keys(ownerOfPart)];
 export function replaceBodyNode(doc, body, node) {
   const removedJoints = new Set();
   if (origins.some(key => body[key])) {

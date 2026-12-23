@@ -39,7 +39,7 @@ const importFile = (name, bytes) => page.evaluate(([name, bytes]) => window.__ap
 async function whenBuilt(n, timeout = 90_000) {
   await page.waitForFunction((n) => {
     const a = window.__app, s = a.scene, k = a.kernel;
-    if (!k.ready || k.inflight || k.queue.size || s.busy()) return false;
+    if (!k.ready || k.building() || k.queue.size || s.busy()) return false;
     const bs = window.__store.doc.bodies;
     return bs.length === n && bs.every((b) => { const v = s.views.get(b.id); return v && !v.pending && (v.data || s.errors.has(b.id)); });
   }, n, { timeout });
@@ -376,7 +376,7 @@ test("a design of more than 160 bodies keeps the saved meshes of the body being 
   await page.evaluate(() => window.__store.setPreview((doc) => { doc.bodies[0].node.p.w += 1; }));
   await page.waitForFunction(() => {
     const k = window.__app.kernel, b = window.__store.view.bodies[0];
-    return !!(b._key && k.has(b._key) && !k.inflight && !k.queue.size);
+    return !!(b._key && k.has(b._key) && !k.building() && !k.queue.size);
   }, null, { timeout: 60_000 });
   expect(await page.evaluate((k) => ({ saved: window.__app.kernel.has(k), size: window.__app.kernel.meshes.size }), savedKey), "the saved body's mesh (baseOf reads it) while the preview is open").toMatchObject({ saved: true });
   await page.evaluate(() => window.__store.setPreview(null));

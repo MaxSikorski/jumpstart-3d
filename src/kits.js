@@ -418,6 +418,8 @@ export const KIT_CATS = [
   ["food", "Food", food],
   ["things", "Things & toys", things],
 ];
+// the part makers, for other makers (Trophy Maker) that build ready-made objects the same way
+export const PARTS = { C, X, Y, N, box, cyl, ocyl, ball, egg, cone, ocone, hemi, ohemi, tube, torus, wedge, roof, rroof, pyr, prism, caps, ocaps, star, heart, parab, gem, text, hole };
 export const KITS = new Map();
 for (const [cat, , list] of KIT_CATS) for (const [id, name, parts] of list) KITS.set(id, { id, name, cat, parts: parts.filter((p) => !(p[0] === "tube" && p[1].w <= 1)) });
 export const MORE = new Map(MORE_SHAPES.map(([id, name, kind, p, color]) => [id, { id, name, kind, p, color }]));
@@ -425,7 +427,7 @@ export const MORE = new Map(MORE_SHAPES.map(([id, name, kind, p, color]) => [id,
 // the center of a shape in its own frame (shapes stand on z = 0)
 function centerOf(kind, p) { return [0, 0, kind === "torus" ? (p.tube ?? p.h ?? 4) / 2 : (p.h ?? 10) / 2]; }
 const D2R = Math.PI / 180;
-function partMatrix(kind, p, c, rot) {
+export function partMatrix(kind, p, c, rot) {
   const k = centerOf(kind, p);
   return new THREE.Matrix4().makeTranslation(c[0], c[1], c[2])
     .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rot[0] * D2R, rot[1] * D2R, rot[2] * D2R, "XYZ")))

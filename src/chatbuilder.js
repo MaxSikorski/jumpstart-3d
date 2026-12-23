@@ -5,7 +5,9 @@
 // studio's history) and Undo takes it back. The chat is kept in the design (doc.chatBuilder), so it
 // is saved in the project file and carries on when the file is opened again.
 // Entirely self-contained: no network, no outside services; the language understanding is the
-// small set of rules below. Off unless turned on (theme menu ◐ → Chat Builder).
+// small set of rules below. Off unless turned on (Customize menu → Chat Builder). It can also use
+// the program's own tools: it makes hinges, fasteners and gears to the sizes asked for, and finds
+// and opens any other tool ("open the storage from shape tool", "how do I make a lattice?").
 import * as THREE from "three";
 import { store, findBody, IDENTITY, nextSeq } from "./store.js";
 import { uid } from "./util.js";
@@ -15,9 +17,16 @@ import { ASSETS } from "./gameassets.js";
 import { RULE_WHEN, RULE_DO, SKIES, MUSIC, CAMERAS, WEATHER } from "./gameruntime.js";
 import { FURN } from "./archfurn.js";
 import { DOORS, WINDOWS } from "./arch.js";
+import { FASTENER_KINDS, sizesFor, defaultLength, fastenerPart } from "./fasteners.js";
+import { HINGE_TYPES, hingeParts } from "./hinges.js";
+import { gearSet } from "./gearlib.js"; // jumpstart-3d: his gears.js is gearlib.js here
 
 const PREF = "jumpstart3d.chatbuilder";
 const MAXMSG = 400;
+// jumpstart-3d: the chat in an opened file is outside data. Only who said what is kept, at a sane length; its buttons (c) are not: a click on
+// one is sent as the person's own command, so a file could put words in their mouth
+const MAXTEXT = 2000;
+export const savedChat = (c) => (Array.isArray(c?.msgs) ? c.msgs : []).slice(-MAXMSG).filter((m) => typeof m?.t === "string").map((m) => ({ r: m.r === "u" ? "u" : "b", t: m.t.slice(0, MAXTEXT) }));
 
 // ------------------------------------------------------------------ words → meaning
 const NUMW = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, dozen: 12, couple: 2, pair: 2, few: 3, several: 4, half: 0.5, double: 2, twice: 2, triple: 3, thrice: 3 };
@@ -113,6 +122,8 @@ function quoted(t) {
 
 // ------------------------------------------------------------------ the module
 export function initChatBuilder(app) {
+  // jumpstart-3d: off unless turned on (Customize menu → Chat Builder, or Tool search). The JumpStart original 3.0.8.78 turned it on
+  // for everyone; here the AI chat has the corner and Simple stays simple
   let enabled = false;
   try { enabled = localStorage.getItem(PREF) === "1"; } catch (e) {}
   // the session: what was said, and what the chat is working on
@@ -212,8 +223,8 @@ export function initChatBuilder(app) {
   function persist() { if (store.doc) store.doc.chatBuilder = { v: 1, msgs: log }; app.projects && app.projects.changed && app.projects.changed(); }
   store.on((kind) => {
     if (kind === "load") {
-      const c = store.doc && store.doc.chatBuilder;
-      log = c && Array.isArray(c.msgs) ? c.msgs.filter((m) => m && typeof m.t === "string").slice(-MAXMSG) : [];
+      log = savedChat(store.doc && store.doc.chatBuilder); // jumpstart-3d
+      if (store.doc && store.doc.chatBuilder !== undefined) store.doc.chatBuilder = { v: 1, msgs: log }; // jumpstart-3d: nothing else from the file is saved again
       ctx.focus = []; ctx.pending = null;
       if (!panel.hidden) render();
     } else if (store.doc && store.doc.chatBuilder !== undefined && (store.doc.chatBuilder.msgs !== log)) {
@@ -224,15 +235,24 @@ export function initChatBuilder(app) {
 
   // ---------------------------------------------------------------- one message
   function send(text) {
+    // (parts still being made by their tools: this message is answered once they're done)
     heard(text);
+    // jumpstart-3d: checked again when its turn comes, so a second waiting message doesn't run while the first one's parts are being made
+    const turn = () => (partsBusy ? partsQueue.then(turn) : answerAndSay(text));
+    if (partsBusy) { turn(); return null; }
+    return answerAndSay(text);
+  }
+  // jumpstart-3d: combining full-detail meshes answers later (groupBodiesChecked), so a reply may be a promise
+  function answerAndSay(text) {
+    const reply = answer(text);
+    const report = (r) => { if (r) say(r.t, r.c); return r; };
+    return reply?.then ? reply.then(report) : report(reply);
+  }
+  function answer(text) {
     let reply;
     try { reply = understand(text); }
     catch (e) { console.warn(e); reply = { t: "Something went wrong while I was building that, so I stopped. Nothing half-made was left behind. Could you say it another way?" }; }
-    const report = (answer) => {
-      if (answer) say(answer.t, answer.c);
-      return answer;
-    };
-    return reply?.then ? reply.then(report) : report(reply);
+    return reply;
   }
   function understand(raw) {
     const text = raw.trim();
@@ -253,6 +273,8 @@ export function initChatBuilder(app) {
     if (has(t, /\b(help|what can you (do|make|build)|what do you know|examples?|ideas?|how does this work|what can i (say|ask))\b/)) return helpReply();
     if (has(t, /^\s*(undo|take (that|it) back|go back|oops|revert)\b/)) return doUndo();
     if (has(t, /^\s*(redo|put it back|bring it back)\b/)) return doRedo();
+    // the program's own tools: "open the storage from shape tool", "how do I make a lattice?"
+    { const r = toolIntent(text, t); if (r) return r; }
     const m = curMode();
     // a game wanted from outside the studio: open it
     if (m !== "game" && has(t, /\b(game|platformer|racing game|race game|maze game|rpg|level for)\b/) && has(t, /\b(make|create|build|start|new|design|want|let'?s)\b/) && app.gameStudio) {
@@ -287,7 +309,7 @@ export function initChatBuilder(app) {
     const m = curMode();
     if (m === "game") return { t: "In Game Studio I can: start a game from a template ('make a racing game'), add things ('add 5 coins', 'add 3 goblins in a row'), set the mood ('make it night', 'make it rain', 'happy music'), set lives, a timer or how to win ('win at 20 points'), add rules ('when the score reaches 10, show a message'), change things ('make the dragon bigger', 'remove the coins') and play it.", c: ["Make a 2D platformer", "Add 5 coins", "Make it night", "Play it"] };
     if (m === "arch") return { t: "In Architect I can: draw rooms ('a room 4 by 5 m', 'a house 12 by 9 m'), add doors and windows ('a front door', 'windows on every wall'), raise walls ('walls 2.7 m tall'), add a floor and a roof ('a gable roof') and furniture ('add a bed, a sofa and a table').", c: ["A room 4 by 5 m", "Add a front door", "Add a gable roof"] };
-    return { t: `I can make shapes (box, cylinder, ball, cone, pyramid, ring, tube, star, heart, text…) and things: ${RECIPE_NAMES.slice(0, 18).join(", ")} and more. Give sizes like '40 x 30 x 20 mm' or '50 tall'. Then change it: bigger / smaller / taller, round the corners, a color, make it hollow, add a hole, write text on it, copy it 4 times, move it up 10, turn it 90°, put it on top of the box, combine them. Press Labels (at the top of this chat) to name every face, edge and hole, then use the names: 'round A-E2 2 mm', 'push A-F3 in 4', 'make A-H1 8 mm', 'sketch on A-F1'.`, c: ["Make a mug", "A keychain that says ALEX", "A box 40 x 30 x 20", "A table"] };
+    return { t: `I can make shapes (box, cylinder, ball, cone, pyramid, ring, tube, star, heart, text…) and things: ${RECIPE_NAMES.slice(0, 18).join(", ")} and more. Give sizes like '40 x 30 x 20 mm' or '50 tall'. Then change it: bigger / smaller / taller, round the corners, a color, make it hollow, add a hole, write text on it, copy it 4 times, move it up 10, turn it 90°, put it on top of the box, combine them. Press Labels (at the top of this chat) to name every face, edge and hole, then use the names: 'round A-E2 2 mm', 'push A-F3 in 4', 'make A-H1 8 mm', 'sketch on A-F1'. I can also use the program's tools: hinges ('a print-in-place hinge 50 mm long'), fasteners ('4 M3 x 16 socket screws', 'an M5 nut', 'a 1/4-20 bolt 1 inch long'), gears ('a gear pair 20 and 40 teeth') and any other tool ('open the storage from shape tool', 'how do I make a lattice?').`, c: ["Make a mug", "A hinge 50 mm long", "An M3 x 20 bolt", "A gear pair 20 and 40 teeth"] };
   }
   function doUndo() {
     if (curMode() === "game") { document.getElementById("gs-undo") && document.getElementById("gs-undo").click(); return { t: "Undone." }; }
@@ -296,6 +318,262 @@ export function initChatBuilder(app) {
   function doRedo() {
     if (curMode() === "game") { document.getElementById("gs-redo") && document.getElementById("gs-redo").click(); return { t: "Redone." }; }
     const l = store.redo(); return l ? { t: `Redone: ${l}.` } : { t: "There's nothing to redo." };
+  }
+
+  // ================================================================ the program's own tools
+  // Any tool can be found by what it is called or what it does, and opened (switching mode first
+  // when it lives in another one). Hinges, fasteners and gears are made straight away, to the
+  // sizes asked for, as the same editable parts their tools make (double-click to change them).
+  const TOOL_STOP = new Set("a an the to for me my please can could would you i we want need like lets let's use using open show start run launch bring up go get find where is are how do does did what which tool tools thing it some there way of in on with into make making made create build draw design add new please just really this that them very".split(" "));
+  const toolWords = (t) => words(t).filter((w) => !TOOL_STOP.has(w) && w.length > 1);
+  // loose: a single word may match (only when a tool was asked for by name)
+  function findTools(t, loose) {
+    const ts = app.toolSearch;
+    if (!ts || !ts.find) return [];
+    const ws = toolWords(t);
+    if (!ws.length) return [];
+    let r = [];
+    try {
+      r = ts.find(ws.join(" "));
+      if (!r.length) r = ts.find(ws.map(sing).join(" "));
+      // one word fewer at a time ("open the lovely lattice tool")
+      if (!r.length && ws.length > 1 && ws.length <= 5) for (let i = 0; i < ws.length && !r.length; i++) r = ts.find(ws.filter((_, j) => j !== i).map(sing).join(" "));
+      if (!r.length && loose) for (const w of ws) { if (w.length < 4) continue; r = ts.find(sing(w)); if (r.length) break; }
+    } catch (e) { r = []; }
+    return r;
+  }
+  function runTool(tool) {
+    try {
+      if (app.command && app.command.cancel) app.command.cancel();
+      if (tool.run) tool.run(); else if (tool.fn) tool.fn();
+      return true;
+    } catch (e) { console.warn(e); return false; }
+  }
+  // say what the tool is and offer to open it (and the next best ones)
+  function offerTool(list, lead) {
+    const t0 = list[0];
+    const more = list.slice(1, 3).filter((x) => x.label !== t0.label);
+    const desc = t0.title && t0.title !== t0.label ? t0.title.replace(/\s+/g, " ").slice(0, 220) + (t0.title.length > 220 ? "…" : "") : "";
+    const r = { t: `${lead}${desc ? " " + desc + (/[.!?…]$/.test(desc) ? "" : ".") : ""} Open it?`, c: ["Open " + t0.label, ...more.map((x) => "Open " + x.label), "No"] };
+    ctx.pending = { answer: (a, low) => {
+      if (/^\s*(yes|yeah|yep|sure|ok|okay|please|do it|go|open( it)?)\b\s*$/.test(low) || low.trim() === ("open " + t0.label).toLowerCase()) { runTool(t0); return { t: `Opened ${t0.label}. Tell me if you want something else.` }; }
+      const pick = more.find((x) => low.trim() === ("open " + x.label).toLowerCase());
+      if (pick) { runTool(pick); return { t: `Opened ${pick.label}.` }; }
+      return undefined;
+    } };
+    return r;
+  }
+  function toolIntent(text, t) {
+    // "open / use / start / launch / show me the … (tool)"
+    const opener = /^\s*(please\s+)?(open|use|start|launch|run|show me|bring up|go to|take me to|switch to|turn on)\b/.test(t);
+    const toolish = /\b(tool|tools|maker|generator|studio|app|panel|menu|window|mode|workspace|tab|dialog|wizard|library)\b/.test(t);
+    const howto = /^\s*(how (do|can|could|would|should) (i|you|we)|how to|where('?s| is| are| can i find| do i find)|is there (a|an) (way|tool)|what tool|which tool|can (i|you) (make|do|use))\b/.test(t);
+    // (things the chat does itself stay with it: "use it as a lid", "show me what you made")
+    if (opener && (toolish || words(t).length <= 6) && !/\b(it|that|this|them|what)\b/.test(t.replace(/^\s*(please\s+)?(open|use|start|launch|run|show me|bring up|go to|take me to)\s+/, "")) && !/^\s*switch to (beginner|advanced|architect|chisel)\b/.test(t)) {
+      const list = findTools(t, true);
+      if (list.length) {
+        const t0 = list[0];
+        runTool(t0);
+        const more = list.slice(1, 3).filter((x) => x.label !== t0.label);
+        if (more.length) ctx.pending = { answer: (a, low) => { const pick = more.find((x) => low.trim() === ("open " + x.label).toLowerCase()); if (pick) { runTool(pick); return { t: `Opened ${pick.label}.` }; } return undefined; } };
+        return { t: `Opened ${t0.label} (${t0.group}).` + (more.length ? " If you meant another one:" : ""), c: more.map((x) => "Open " + x.label) };
+      }
+      if (toolish) return { t: "I couldn't find a tool by that name. Try another word for what it does (like 'round', 'cut', 'bins' or 'hinge'), or press the magnifier at the top to search all the tools." };
+    }
+    if (howto) {
+      // what the chat can make itself is answered by making it
+      if (/\b(hinge|bolt|nut|screw|washer|gear|cog)s?\b/.test(t)) return null;
+      const list = findTools(t.replace(/^\s*(how (do|can|could|would|should) (i|you|we)|how to|where('?s| is| are| can i find| do i find)|is there (a|an) (way|tool)( to)?|what tool|which tool|can (i|you) (make|do|use))\b/, " "), false);
+      if (list.length) return offerTool(list, `Use ${list[0].label} (${list[0].group}).`);
+    }
+    return null;
+  }
+
+  // ---- hinges, fasteners and gears: made by their own tools, set up from the words
+  const isCadTools = () => app.advanced && app.advanced.hinge;
+  // open a tool already set up, press OK, and wait for it to finish; one after another
+  let partsQueue = Promise.resolve(), partsBusy = 0;
+  function makeWithTool(open, n, label) {
+    partsBusy++;
+    const before = new Set(store.doc.bodies.map((b) => b.id));
+    const one = (i) => new Promise((res) => {
+      try { if (app.command && app.command.cancel) app.command.cancel(); open(i); } catch (e) { console.warn(e); res(false); return; }
+      const def = app.command;
+      setTimeout(() => {
+        if (app.command === def) app.submitCommand();
+        const t0 = performance.now();
+        const wait = () => { if (app.command !== def || performance.now() - t0 > 40000) { if (app.command === def && def.cancel) def.cancel(); res(true); return; } setTimeout(wait, 120); };
+        wait();
+      }, 60);
+    });
+    partsQueue = partsQueue.then(async () => { for (let i = 0; i < n; i++) await one(i); const made = store.doc.bodies.filter((b) => !before.has(b.id)).map((b) => b.id); if (made.length) { ctx.lastMade = made; focus(made); } }).catch((e) => console.warn(e)).then(() => { partsBusy--; });
+    return partsQueue;
+  }
+  const spotAt = (w, i, step) => { const a = freeSpot(w + (step || 0) * i); return [r1(a[0] + (step || 0) * i), r1(a[1])]; };
+  // how many: the first number said that isn't a size ("4 M3 x 16 screws", "two hinges")
+  function countOf(t) {
+    const toks = t.trim().split(/\s+/);
+    for (let i = 0; i < toks.length; i++) {
+      const w = toks[i];
+      const v = /^\d+$/.test(w) ? +w : w === "pair" && toks[i - 1] === "a" ? 2 : NUMW[w] != null && NUMW[w] >= 2 && !["half", "double", "twice", "triple", "thrice", "few", "several"].includes(w) ? NUMW[w] : null;
+      if (v == null) { if (/\d/.test(w)) return 1; continue; }
+      const nx = toks[i + 1] || "", pv = toks[i - 1] || "";
+      if (/^(mm|cm|m|in|inch|inches|ft|feet|millimet|centimet|"|teeth|tooth|t|knuckles?|long|wide|tall|thick|degrees?|%|x|×|by|and)$/.test(nx) || /^(x|×|by|m|length|of)$/.test(pv)) return 1;
+      return clampN(v, 1, 12);
+    }
+    return 1;
+  }
+  function partsIntent(text, t, dims, col) {
+    if (!isCadTools()) return null;
+    const wantsHinge = /\bhinges?\b/.test(t), wantsGear = /\b(gears?|cogs?|cogwheels?|rack and pinion|planetary|sun and planets?|ring gear|pinion)\b/.test(t);
+    const wantsFast = /\b(bolts?|nuts?|washers?|screws?|heat[- ]?set|threaded inserts?|inserts?|dowel pins?|threaded rods?|grub screws?|set screws?|nylocs?)\b/.test(t) && !/\bscrew ?holes?\b/.test(t);
+    if (!wantsHinge && !wantsGear && !wantsFast) return null;
+    // (a question about one, not a request: "what is a hinge?")
+    if (/^\s*(what('?s| is| are)|why|explain)\b/.test(t) && !VERB_MAKE.test(t)) return null;
+    if (wantsHinge) return hingeIntent(text, t);
+    if (wantsGear) return gearIntent(text, t);
+    return fastenerIntent(text, t);
+  }
+  // a change to the hinge, gears or fastener just made: "make it longer", "more teeth", "add threads"
+  function partFollow(text, t) {
+    if (!isCadTools()) return null;
+    const ids = (app.sel && app.sel.length ? app.sel : ctx.lastMade || []).slice().reverse();
+    let b = null, kind = null;
+    for (const id of ids) { const x = findBody(store.doc, id); if (!x) continue; if (x.hinge) { b = x; kind = "hinge"; break; } if (x.gear) { b = x; kind = "gear"; break; } if (x.fastener) { b = x; kind = "fastener"; break; } if (x.hingePart) { b = findBody(store.doc, x.hingePart); kind = "hinge"; if (b) break; } if (x.gearPart) { b = findBody(store.doc, x.gearPart); kind = "gear"; if (b) break; } }
+    if (!b) return null;
+    // a new part asked for by name is made new ("a gear 30 teeth"), not a change
+    if (/^\s*(an?|one|another|\d+)\s/.test(t) && !/\binstead\b/.test(t)) return null;
+    const edit = (open) => { makeWithTool(open, 1, kind).then(() => { ctx.lastMade = ids.slice().reverse(); }); };
+    const more = /\b(longer|bigger|larger|more|thicker|wider|taller)\b/.test(t), less = /\b(shorter|smaller|less|fewer|thinner|narrower)\b/.test(t);
+    if (kind === "hinge") {
+      const o = {};
+      if (/\b(living|flex(ible)?|bendy)\b/.test(t)) o.type = "living"; else if (/\bpin hinge|with a pin\b/.test(t)) o.type = "pin"; else if (/\bprint[- ]in[- ]place\b/.test(t)) o.type = "pip";
+      const L = lenNear(t, /^\s*(long|length)\b/);
+      if (L) o.len = clampN(L, 10, 400); else if (/\b(longer|shorter)\b/.test(t)) o.len = clampN(r1(b.hinge.len * (more ? 1.5 : 1 / 1.5)), 10, 400);
+      if (/\bscrew ?holes?|with screws\b/.test(t)) o.screws = !/\b(no|without|remove)\b/.test(t);
+      const kn = t.match(/\b(\d+)\s*knuckles?\b/); if (kn) o.knuckles = clampN(+kn[1], 3, 15); else if (/\bknuckles?\b/.test(t) && (more || less)) o.knuckles = clampN((b.hinge.knuckles || 5) + (more ? 2 : -2), 3, 15);
+      if (/\b(thicker|wider) barrel|bigger barrel\b/.test(t)) o.dia = clampN((b.hinge.dia || 8) * 1.25, 4, 40);
+      if (!Object.keys(o).length) return null;
+      edit(() => app.advanced.hinge(b.id, { o }));
+      return { t: `Changed the hinge: ${Object.entries(o).map(([k, v]) => k === "len" ? "now " + say1(v) + " long" : k === "type" ? (HINGE_TYPES.find((x) => x[0] === v) || [, v])[1].toLowerCase() : k === "screws" ? (v ? "with screw holes" : "no screw holes") : k === "knuckles" ? v + " knuckles" : "a wider barrel").join(", ")}.`, c: ["Make it longer", "Add screw holes", "Undo"] };
+    }
+    if (kind === "gear") {
+      const go = b.gear.o || {}, o = {};
+      if (/\bteeth\b/.test(t) && (more || less)) { const k = more ? 1.5 : 1 / 1.5; o.z = clampN(Math.round((go.z || 20) * k), 6, 200); o.z2 = clampN(Math.round((go.z2 || 40) * k), 6, 200); }
+      const tz = t.match(/\b(\d+)\s*teeth\b/); if (tz) o.z = clampN(+tz[1], 6, 200);
+      if (/\b(thicker|thinner)\b/.test(t)) o.thick = clampN(r1((go.thick || 8) * (more ? 1.5 : 1 / 1.5)), 1, 100);
+      const th = lenNear(t, /^\s*thick\b/); if (th) o.thick = th;
+      if (/\b(bigger|smaller|larger)\b/.test(t) && !o.z) o.m = clampN(r1((go.m || 2) * (more ? 1.5 : 1 / 1.5) * 10) / 10, 0.3, 10);
+      const bore = lenNear(t, /^\s*(hex |round |d[- ]?)?(bore|shaft|axle|hole)\b/); if (bore) o.boreD = bore;
+      if (/\bhex (bore|shaft|hole)\b/.test(t)) o.bore = "hex"; else if (/\bd[- ]?shaft\b/.test(t)) o.bore = "d"; else if (/\bround (bore|hole)\b/.test(t)) o.bore = "round";
+      if (/\bspokes?\b/.test(t)) o.spokes = !/\b(no|without|remove)\b/.test(t);
+      if (!Object.keys(o).length) return null;
+      edit(() => app.advanced.gears({ o }, b.id));
+      let info = []; try { info = gearSet({ ...go, ...o }).info; } catch (e) {}
+      return { t: `Changed the gears. ${info.slice(0, 2).join(" ")}`.trim(), c: ["More teeth", "Thicker gears", "Undo"] };
+    }
+    if (kind === "fastener") {
+      const f = b.fastener, p = {};
+      if (/\b(matching|same size|to fit|that fits)\b/.test(t) && /\b(nut|washer|insert|bolt|screw)s?\b/.test(t)) {
+        const k = /\bwasher/.test(t) ? "washer" : /\binsert/.test(t) ? "insert" : /\bnut/.test(t) ? "nut" : /\bbolt/.test(t) ? "hexbolt" : "shcs";
+        const kk = FASTENER_KINDS.find((x) => x.id === k), size = f.size, std = kk.metricOnly ? "metric" : f.std;
+        if (!sizesFor(k, std).includes(size)) return { t: `There's no ${kk.label.toLowerCase()} in ${size}.` };
+        const len = kk.len ? f.len : null, name = fastenerPart(k, std, size, len, {}).name;
+        makeWithTool(() => app.advanced.fastener({ kind: k, std, size, len, threads: false, at: spotAt(20, 0, 0) }), 1, "fastener");
+        return { t: `Made a matching ${name}.`, c: ["Add a matching washer", "Undo"] };
+      }
+      if (/\bthreads?\b|\bthreaded\b/.test(t)) p.threads = !/\b(no|without|remove|plain)\b/.test(t);
+      const L = lenNear(t.replace(/\bm\s?\d+(?:\.\d+)?/, " "), /^\s*(long|length)\b/);
+      if (L) p.len = L; else if (/\b(longer|shorter)\b/.test(t) && f.len) p.len = clampN(r1(f.len * (more ? 1.5 : 1 / 1.5)), 2, 500);
+      if (/\b(bigger|smaller|larger|thicker|thinner)\b/.test(t) && !/\b(longer|shorter)\b/.test(t)) { const all = sizesFor(f.kind, f.std), i = all.indexOf(f.size), j = clampN(i + (more ? 1 : -1), 0, all.length - 1); if (j !== i) { p.size = all[j]; p.len = defaultLength(f.kind, f.std, p.size); } }
+      const mm = t.match(/\bm\s?(\d+(?:\.\d+)?)\b/); if (mm && sizesFor(f.kind, "metric").includes("M" + mm[1])) { p.size = "M" + mm[1]; p.std = "metric"; }
+      if (!Object.keys(p).length) return null;
+      // all the fasteners just made ("make them longer")
+      const all = ids.map((id) => findBody(store.doc, id)).filter((x) => x && x.fastener).reverse();
+      makeWithTool((i) => app.advanced.fastener(p, all[i].id), all.length, kind).then(() => { ctx.lastMade = ids.slice().reverse(); });
+      let name = ""; try { const q = { ...f, ...p }; name = fastenerPart(q.kind, q.std, q.size, q.len, { threads: q.threads }).name; } catch (e) {}
+      return { t: `Changed ${all.length > 1 ? "all " + all.length : "it"}: ${name}${p.threads ? ", with a modeled thread" : p.threads === false ? ", plain (no thread)" : ""}.`, c: ["Make it longer", "Add a matching nut", "Undo"] };
+    }
+    return null;
+  }
+  function lenNear(t, re) {
+    const { nums } = parseNums(t, DU());
+    for (const n of nums) { if (n.pct || n.deg) continue; const after = t.slice(n.end, n.end + 14); if (re.test(after)) return n.mm; }
+    return null;
+  }
+  function hingeIntent(text, t) {
+    const o = {};
+    o.type = /\b(living|flex(ible|y)?|bendy|bend)\b/.test(t) ? "living" : /\b(pin hinge|with a pin|screw pin|m2|m3|filament pin|printed pin|separate pin)\b/.test(t) ? "pin" : "pip";
+    if (o.type === "pin") o.pin = /\bm3\b/.test(t) ? "m3" : /\bm2\b/.test(t) ? "m2" : /\bprinted pin\b/.test(t) ? "printed" : "filament";
+    const L = lenNear(t, /^\s*(long|length|wide)\b/) || (t.match(/\blength (?:of )?(\d+(?:\.\d+)?)/) || [])[1] && +t.match(/\blength (?:of )?(\d+(?:\.\d+)?)/)[1] || (parseNums(t, DU()).nums.find((n) => n.unit && !n.pct && !n.deg) || {}).mm;
+    if (L) o.len = clampN(L, 10, 400);
+    const kn = t.match(/\b(\d+)\s*knuckles?\b/); if (kn) o.knuckles = clampN(+kn[1], 3, 15);
+    const dia = lenNear(t, /^\s*(barrel|diameter|dia|across)\b/) || (t.match(/\b(?:barrel|diameter) (\d+(?:\.\d+)?)/) || [])[1];
+    if (dia && o.type !== "living") o.dia = clampN(+dia, 4, 40);
+    if (/\b(screw holes|with screws|screwed|mounting holes)\b/.test(t)) o.screws = true;
+    let info;
+    try { const hi = hingeParts(o).info || {}; info = o.type === "living" ? (hi.strip ? `The bending strip is ${say1(hi.strip)} thin: print it in PETG, PP or TPU.` : "") : `${hi.knuckles} knuckles, a ${say1(hi.pinD)} pin in a ${say1(hi.hole)} hole${o.type === "pip" ? ": it prints already put together and turns straight off the plate" : ""}.`; } catch (e) { return { t: `That hinge can't be made: ${e.message}. Try a longer hinge or fewer knuckles.`, c: ["A hinge 60 mm long", "A hinge with 3 knuckles"] }; }
+    const n = countOf(t);
+    makeWithTool((i) => app.advanced.hinge(null, { o, at: spotAt((o.len || 40) + 10, i, (o.len || 40) + 15) }), n, "hinge");
+    const kind = (HINGE_TYPES.find((x) => x[0] === o.type) || HINGE_TYPES[0])[1].toLowerCase().replace(/ hinge$/, "");
+    const len = o.len || 40;
+    return { t: `Made ${n > 1 ? n + " " + kind + " hinges" : "a " + kind + " hinge"}, ${say1(len)} long${o.knuckles ? `, with ${o.knuckles} knuckles` : ""}${o.type === "pin" ? ` (the pin: ${o.pin === "m3" ? "an M3 screw" : o.pin === "m2" ? "an M2 screw" : o.pin === "printed" ? "a printed pin" : "a piece of 1.75 mm filament"})` : ""}. ${info} Double-click it in the Browser to change it, or use Join to fix a leaf to your part.`.replace(/\s+/g, " "), c: ["Make it longer", "A living hinge instead", "Add screw holes", "Undo"], ...(ctx.lastPart = { kind: "hinge", o }, {}) };
+  }
+  function gearIntent(text, t) {
+    const o = {};
+    o.type = /\b(rack|pinion)\b/.test(t) ? "rack" : /\b(planet|planetary|sun)\b/.test(t) ? "planet" : /\b(ring gear|internal)\b/.test(t) ? "ring" : /\b(pair|two gears|2 gears|gears that mesh|meshing|gear train|gears)\b/.test(t) || (t.match(/\b\d+\s*(?:teeth|tooth|t)\b/g) || []).length > 1 ? "pair" : "spur";
+    const teeth = [...t.matchAll(/\b(\d+)\s*(?:-\s*)?(?:teeth|tooth|t)\b/g)].map((m) => +m[1]);
+    const and = t.match(/\b(\d+)\s+and\s+(\d+)\s*(?:teeth|tooth|t)\b/);
+    if (and) { teeth.length = 0; teeth.push(+and[1], +and[2]); }
+    if (teeth[0]) o.z = clampN(teeth[0], 6, 200);
+    if (teeth[1]) o.z2 = clampN(teeth[1], 6, 200);
+    if (o.type === "planet") { if (teeth[0]) { o.zs = clampN(teeth[0], 6, 100); delete o.z; } if (teeth[1]) { o.zp = clampN(teeth[1], 6, 100); delete o.z2; } const np = t.match(/\b(\d)\s*planets?\b/); if (np) o.nPlanets = clampN(+np[1], 2, 6); }
+    const ratio = t.match(/\b(\d+(?:\.\d+)?)\s*(?::|to)\s*(\d+(?:\.\d+)?)\s*(?:ratio)?\b/);
+    if (ratio && o.type === "pair" && !teeth.length) { const a = +ratio[1], b = +ratio[2]; o.z = 20; o.z2 = clampN(Math.round(20 * (b / a)), 6, 200); }
+    const mod = t.match(/\bmodule\s*(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*module\b/); if (mod) o.m = clampN(+(mod[1] || mod[2]), 0.3, 10);
+    const th = lenNear(t, /^\s*(thick|deep|wide face|face width)\b/); if (th) o.thick = clampN(th, 1, 100);
+    const bore = lenNear(t, /^\s*(bore|shaft|axle|hole)\b/) || ((t.match(/\b(?:bore|shaft|axle|hole) (?:of )?(\d+(?:\.\d+)?)/) || [])[1]);
+    if (bore) o.boreD = clampN(+bore, 0.5, 100);
+    if (/\bhex (bore|shaft|hole)\b/.test(t)) o.bore = "hex"; else if (/\bd[- ]?shaft\b/.test(t)) o.bore = "d"; else if (/\bkey ?way\b/.test(t)) o.bore = "key"; else if (/\bno (bore|hole)\b/.test(t)) o.bore = "none";
+    if (/\bspokes?\b/.test(t)) o.spokes = true;
+    if (/\bhub\b/.test(t)) o.hub = true;
+    let set;
+    try { set = gearSet(o); } catch (e) { return { t: `Those gears can't be made: ${e.message}.`, c: ["A gear 20 teeth", "A gear pair 20 and 40 teeth"] }; }
+    makeWithTool(() => app.advanced.gears({ o, at: spotAt(80, 0, 0) }), 1, "gears");
+    const what = { spur: "a gear", pair: "a pair of gears that mesh", ring: "a ring gear", rack: "a rack and pinion", planet: "a planetary gear set" }[o.type];
+    return { t: `Made ${what}. ${set.info.slice(0, 3).join(" ")} They can turn together in Motion. Double-click one in the Browser to change the teeth, size or bore.`.replace(/\s+/g, " "), c: ["More teeth", "A 5 mm hex bore", "Thicker gears", "Undo"] };
+  }
+  function fastenerIntent(text, t) {
+    const pick = (re, id) => (re.test(t) ? id : null);
+    const kind = pick(/\bthreaded rods?\b/, "rod") || pick(/\b(nyloc|nylon lock nut|lock ?nuts?)\b/, "nyloc") || pick(/\bsquare nuts?\b/, "sqnut") || pick(/\bnuts?\b/, "nut")
+      || pick(/\b(lock washers?|split washers?|spring washers?)\b/, "lockw") || pick(/\bwashers?\b/, "washer") || pick(/\b(heat[- ]?set|threaded inserts?|inserts?)\b/, "insert")
+      || pick(/\bdowel( pins?)?\b|\bpins?\b/, "dowel") || pick(/\b(set|grub) screws?\b/, "set") || pick(/\bwood screws?\b/, "wood") || pick(/\b(countersunk|counter-sunk|flat head|flathead)\b/, "flat")
+      || pick(/\bbutton( head)?\b/, "button") || pick(/\b(socket|cap screw|allen|shcs)\b/, "shcs") || pick(/\bhex( head)? bolts?\b|\bbolts?\b/, "hexbolt") || "shcs";
+    const K = FASTENER_KINDS.find((k) => k.id === kind);
+    // the size: M3, M2.5, #6-32, 1/4-20, 1/4"
+    let std = null, size = null, len = null;
+    const mm = t.match(/\bm\s?(\d+(?:\.\d+)?)(?:\s*[x×]\s*(\d+(?:\.\d+)?))?/);
+    const inch = t.match(/(#\d+|\d+\/\d+)\s*(?:"|in(?:ch)?)?\s*-\s*(\d+)/) || t.match(/\b(\d+\/\d+)\s*(?:"|inch)/);
+    if (mm) { std = "metric"; size = "M" + mm[1]; if (mm[2]) len = +mm[2]; }
+    else if (inch) { std = "inch"; const name = inch[1].startsWith("#") ? `${inch[1]}-${inch[2]}` : inch[2] ? `${inch[1]}"-${inch[2]}` : null; const all = sizesFor(kind, "inch"); size = name && all.includes(name) ? name : all.find((z) => z.startsWith(inch[1] + (inch[1].startsWith("#") ? "-" : '"'))) || null; }
+    if (!std) std = getUnit() === "in" ? "inch" : "metric";
+    if (K && K.metricOnly) std = "metric";
+    const sizes = sizesFor(kind, std);
+    if (size && !sizes.includes(size)) { const near = sizes.map((z) => ({ z, d: Math.abs(parseFloat(z.replace(/^M/, "")) - parseFloat(size.replace(/^M/, ""))) })).sort((a, b) => a.d - b.d)[0]; return { t: `There's no ${size} ${K.label.toLowerCase()} in the library. The nearest is ${near.z}. Make that?`, c: [`Yes, ${near.z}`, "No"], ...ask((a, low) => (/\b(yes|sure|ok)\b/.test(low) ? fastenerIntent(text, t.replace(/\bm\s?\d+(?:\.\d+)?/, near.z.toLowerCase())) : undefined)) }; }
+    if (!size) size = sizes.includes(std === "inch" ? '1/4"-20' : "M3") ? (std === "inch" ? '1/4"-20' : "M3") : sizes[0];
+    if (K && K.len) {
+      if (!len) len = lenNear(t.replace(/\bm\s?\d+(?:\.\d+)?/, " "), /^\s*(long|length|in length)\b/);
+      if (!len) { const ln = t.match(/\blength (?:of )?(\d+(?:\.\d+)?)\s*(mm|cm|in|inch|inches)?/); if (ln) len = +ln[1] * (ln[2] === "cm" ? 10 : /^in/.test(ln[2] || "") ? 25.4 : 1); }
+      if (!len && std === "inch") { const il = t.match(/\b(\d+(?:\.\d+)?|\d+\/\d+)\s*(?:"|inch(?:es)?)\s*long\b/); if (il) len = (il[1].includes("/") ? il[1].split("/").reduce((a, b) => a / b) : +il[1]) * 25.4; }
+      if (!len) len = defaultLength(kind, std, size);
+      len = clampN(len, 1, 500);
+    } else len = null;
+    const threads = /\b(modeled |real |with )?threads?\b|\bthreaded\b/.test(t) && !/\bthreaded (rod|insert)/.test(t.replace(/\bwith threads\b/, "")) || /\bwith threads\b/.test(t);
+    let name;
+    try { name = fastenerPart(kind, std, size, len, { threads }).name; } catch (e) { return { t: `That part can't be made: ${e.message}.` }; }
+    const n = countOf(t);
+    makeWithTool((i) => app.advanced.fastener({ kind, std, size, len, threads, at: spotAt(20, i, Math.max(12, (parseFloat(size.replace(/^M/, "")) || 6) * 3)) }), n, "fastener");
+    return { t: `Made ${n > 1 ? n + " × " : "a "}${name}${threads ? " with a modeled thread" : ""}. Double-click it in the Browser to change the size or length, or drag it onto a face or into a hole with Move.`, c: [threads ? "Make it without threads" : "Add threads", `Make ${n > 1 ? "them" : "it"} longer`, "Add a matching nut", "Undo"], ...(ctx.lastPart = { kind: "fastener", f: { kind, std, size, len, threads } }, {}) };
   }
 
   // ================================================================ Beginner / Advanced
@@ -539,6 +817,8 @@ export function initChatBuilder(app) {
     }
     // ---- a hole
     if (/\bholes?\b/.test(t) && !findRecipe(t)) return addHoles(text, t, dims);
+    // ---- parts made by the program's tools: hinges, gears, bolts, nuts, screws, washers…
+    { const r = partFollow(text, t) || partsIntent(text, t, dims, col); if (r) return r; }
     // ---- hollow
     if (/\b(hollow|shell|empty (it|inside)|open (top|it up))\b/.test(t) && !findRecipe(t)) {
       if (!B.length) return { t: "Make something first, then I can hollow it out.", c: ["A box 40 x 30 x 20", "A cylinder"] };
@@ -580,6 +860,8 @@ export function initChatBuilder(app) {
     const guesses = [];
     for (const w of words(t)) { if (w.length < 4 || /^(make|made|please|want|would|could|like|with|that|this|some|have|need|what|they|them|give|build|create|draw|design)$/.test(w)) continue; let b = null; const near = vocab.map((v) => ({ v, d: lev(w, v) })).filter((x) => x.d <= 2 && x.v !== w).sort((a, b) => a.d - b.d); guesses.push(...near.slice(0, 3).map((x) => x.v)); void b; }
     if (guesses.length) { const g2 = [...new Set(guesses)].slice(0, 3); return { t: `I'm not sure what you mean. Did you mean ${g2.map((g) => `"${g}"`).join(" or ")}?`, c: [...g2.map((g) => `Make a ${g}`), "What can you make?"] }; }
+    // ---- not something to build from shapes, but one of the program's tools does it
+    { const tl = findTools(t, false); if (tl.length) return offerTool(tl, `I can't build that from words alone, but the ${tl[0].label} tool does it (${tl[0].group}).`); }
     const noun = words(t).filter((w) => w.length > 3 && !/^(make|create|build|please|want|would|could|like|with|that|this|some|have|need)$/.test(w)).pop();
     return { t: noun && VERB_MAKE.test(t) ? `I don't know how to make a "${noun}" yet. I can build it from shapes with you: tell me the main shape first (for example "a cylinder 40 wide and 80 tall"), then add the parts one by one. Or pick one of these:` : "I didn't quite get that. Try telling me a thing to make and its size, or a change like 'make it bigger' or 'round the corners'.", c: ["What can you make?", "A box 40 x 30 x 20", "A mug", "A robot"] };
   }
@@ -1442,6 +1724,8 @@ export function initChatBuilder(app) {
 
   return {
     get enabled() { return enabled; }, setEnabled, open, close, send,
+    // (tests) once the parts being made are done
+    idle: () => partsQueue,
     get log() { return log; }, get isOpen() { return !panel.hidden; },
   };
 }

@@ -14,16 +14,30 @@ import { fullMeshAssets, MISSING_IMPORTED_ASSET } from "./fullmesh.js"; // jumps
 import { projectViews, countFaces, FACE_LIMIT } from "./drawingprojection.js"; // jumpstart-3d: body drawing
 import { bottomCentreOffset } from "./bodyplacement.js"; // jumpstart-3d: Replace
 import { bendMesh, checkBendStep } from "./bendmath.js"; // jumpstart-3d: checkBendStep, a saved step is checked first
+import { honeyCells, convexFromPlanes } from "./honeycomb.js";
 
 let OC = null;
 let featClock = null; // jumpstart-3d: perf panel feature timings for the current body
 // a face normal as a unit vector (replicad's isn't normalized on curved faces)
 const unitT = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
-export async function initKernel(opencascade, wasmBinary) {
-  OC = await opencascade({ wasmBinary, locateFile: (f) => f });
+// module: the engine already compiled (shared by the first engine, so the next start quicker)
+export async function initKernel(opencascade, wasmBinary, module = null) {
+  const opts = { locateFile: (f) => f };
+  let failed = null;
+  const fail = new Promise((_, rej) => { failed = rej; });
+  // (the engine's memory is kept, so it can say how much it holds)
+  const keep = (inst) => { for (const v of Object.values(inst.exports || {})) if (v instanceof WebAssembly.Memory) wasmMem = v; return inst; };
+  if (module) opts.instantiateWasm = (imports, done) => { WebAssembly.instantiate(module, imports).then((inst) => done(keep(inst), module), failed); return {}; };
+  else if (typeof WebAssembly !== "undefined" && wasmBinary) opts.instantiateWasm = (imports, done) => { WebAssembly.instantiate(wasmBinary, imports).then((r) => done(keep(r.instance), r.module), failed); return {}; };
+  else opts.wasmBinary = wasmBinary;
+  OC = await (opts.instantiateWasm ? Promise.race([opencascade(opts), fail]) : opencascade(opts));
   R.setOC(OC);
   for (const name of ["sans", "serif", "mono"]) await R.loadFont(fontBytes(name), name, true);
 }
+
+// how much memory this engine holds, in MB
+let wasmMem = null;
+export function engineMemMB() { try { const n = wasmMem ? wasmMem.buffer.byteLength : OC && (OC.HEAPU8 || OC.HEAP8) ? (OC.HEAPU8 || OC.HEAP8).length : 0; return Math.round(n / 1048576); } catch (e) { return 0; } }
 
 // ---------------------------------------------------------------- cache
 const cache = new Map(); // key -> Shape (owned by cache)
@@ -52,6 +66,7 @@ export function clearCache() {
   cache.clear();
   clearMeshCache(); // jumpstart-3d: Manifold results
   cacheNotes.clear();
+  try { for (const h of storageMemo.values()) h.parts.forEach((q) => { try { q.shape.delete(); } catch (e) {} }); storageMemo.clear(); } catch (e) {} // jumpstart-3d: Storage from Shape's pieces too
   try { for (const h of puzzleMemo.values()) h.shapes.forEach((sh) => { try { sh.delete(); } catch (e) {} }); puzzleMemo.clear(); } catch (e) {}
 }
 
@@ -356,6 +371,419 @@ function buildPrim(kind, p) {
 }
 
 // ---------------------------------------------------------------- text
+// Letters from a font's outlines. Fonts draw letters in different ways: most as outlines with
+// holes, but fonts made from variable fonts (Montserrat, Nunito, Oswald…) build a letter from
+// pieces that overlap, and script fonts (Pacifico, Lobster…) join letters by overlapping them.
+// The old way (replicad's text) took every outline as a separate shape and only sorted out
+// holes, so overlapping pieces came out wrong or went missing. Here each letter's outlines are
+// cleaned up (closed, no zero-length pieces), and when they cross each other they're combined
+// the way the font means them (filled where the outlines wind round, the "nonzero" rule):
+// biggest first, added when they run the same way as the letter's outside, cut out otherwise.
+// Letters that overlap each other are joined.
+function fontContours(commands) {
+  const out = [];
+  let segs = null, start = null, last = null;
+  const budget = { left: 3e7 }; // jumpstart-3d: segment pairs one letter may compare (a font from a file can hold any outline)
+  const P = (x, y) => [x, -y];
+  const finish = () => {
+    if (segs && segs.length) {
+      // closed exactly on its start
+      const e = segs[segs.length - 1];
+      if (samePt(e.p, start)) e.p = start; else segs.push({ t: "L", p: start });
+      // a outline that crosses itself (fonts made from variable fonts do: the two strokes of
+      // an x traced as one line) is split into simple loops where it crosses
+      start = trimSpurs(start, segs); // jumpstart-3d
+      for (const c of splitSelf(start, segs, 0, budget)) { const k = makeContour(c.start, c.segs); if (k) out.push(k); }
+    }
+    segs = null;
+  };
+  for (const c of commands) {
+    if (c.type === "M") { finish(); start = last = P(c.x, c.y); segs = []; continue; }
+    if (c.type === "Z") { finish(); continue; }
+    if (!segs) { start = last = P(c.x, c.y); segs = []; continue; }
+    const p = P(c.x, c.y);
+    if (samePt(p, last) && c.type === "L") continue;
+    if (c.type === "L") segs.push({ t: "L", p });
+    else if (c.type === "Q") { const c1 = P(c.x1, c.y1); segs.push(samePt(c1, last) || samePt(c1, p) ? { t: "L", p } : { t: "Q", p, c1 }); }
+    else if (c.type === "C") segs.push({ t: "C", p, c1: P(c.x1, c.y1), c2: P(c.x2, c.y2) });
+    if (samePt(p, last)) { segs.pop(); continue; } // a curve that goes nowhere
+    last = p;
+  }
+  finish();
+  return out;
+}
+// jumpstart-3d: two curves next to each other can cross just beside the corner they share (Rubik Bubbles' x), which leaves a hair-thin loop there and a solid
+// that isn't closed. The loop is cut off: both curves are ended where they cross. Only a loop under a tenth of the outline's size.
+// segs is changed in place; returns the outline's start, which moves when the loop is at the corner where it closes
+function trimSpurs(start, segs) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const g of segs) { x0 = Math.min(x0, g.p[0]); y0 = Math.min(y0, g.p[1]); x1 = Math.max(x1, g.p[0]); y1 = Math.max(y1, g.p[1]); }
+  const small = Math.max(x1 - x0, y1 - y0) / 10, N = 24;
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  // the part of a curve before t (end), or after it
+  const part = (q, g, t, X, end) => {
+    if (g.t === "L") return end ? { t: "L", p: X } : g;
+    if (g.t === "Q") return end ? { t: "Q", p: X, c1: mix(q, g.c1, t) } : { t: "Q", p: g.p, c1: mix(g.c1, g.p, t) };
+    const a = mix(q, g.c1, t), b = mix(g.c1, g.c2, t), c = mix(g.c2, g.p, t);
+    return end ? { t: "C", p: X, c1: a, c2: mix(a, b, t) } : { t: "C", p: g.p, c1: mix(b, c, t), c2: c };
+  };
+  const at = (a, c, t) => { const m = mix(a, c.t === "L" ? c.p : c.c1, t); return c.t === "L" ? m : c.t === "Q" ? mix(m, mix(c.c1, c.p, t), t) : mix(mix(m, mix(c.c1, c.c2, t), t), mix(mix(c.c1, c.c2, t), mix(c.c2, c.p, t), t), t); };
+  // points along a curve, closer and closer together toward the shared corner (the loops start within a hundredth of the curve)
+  const near = [...Array(N + 1)].map((_, i) => (i / N) ** 2), far = near.map((u) => 1 - u).reverse();
+  for (let k = 0; k < segs.length && segs.length > 2; k++) {
+    const next = (k + 1) % segs.length, g = segs[k], h = segs[next], q = k ? segs[k - 1].p : start;
+    if (g.t === "L" && h.t === "L") continue;
+    const A = far.map((u) => at(q, g, u)), B = near.map((u) => at(g.p, h, u));
+    let hit = null;
+    // (from the shared corner outwards; the loop's far side is the last crossing)
+    for (let i = A.length - 2; i >= 0 && Math.hypot(A[i + 1][0] - g.p[0], A[i + 1][1] - g.p[1]) < small; i--)
+      for (let j = 0; j < B.length - 1 && Math.hypot(B[j][0] - g.p[0], B[j][1] - g.p[1]) < small; j++) {
+        const X = segCross(A[i], A[i + 1], B[j], B[j + 1]);
+        if (X) hit = { X, s: (far[i] + far[i + 1]) / 2, t: (near[j] + near[j + 1]) / 2 };
+      }
+    if (!hit) continue;
+    // the exact crossing (Newton's method; the points above lie on short straight pieces)
+    let { s, t } = hit;
+    for (let it = 0; it < 6; it++) {
+      const e = 1e-6, P = at(q, g, s), Q = at(g.p, h, t), P1 = at(q, g, s + e), Q1 = at(g.p, h, t + e);
+      const a = (P1[0] - P[0]) / e, b = -(Q1[0] - Q[0]) / e, c = (P1[1] - P[1]) / e, d = -(Q1[1] - Q[1]) / e, det = a * d - b * c, x = Q[0] - P[0], y = Q[1] - P[1];
+      if (Math.abs(det) < 1e-12) break;
+      s += (x * d - b * y) / det; t += (a * y - c * x) / det;
+    }
+    if (Math.abs(s - hit.s) < 0.05 && Math.abs(t - hit.t) < 0.05 && s > 0 && s < 1 && t > 0 && t < 1) hit = { s, t, X: at(q, g, s) };
+    segs[k] = part(q, g, hit.s, hit.X, true);
+    segs[next] = part(g.p, h, hit.t, hit.X, false);
+    if (!next) start = hit.X;
+  }
+  return start;
+}
+const samePt = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
+function segPts(q, g, n = 8) {
+  if (g.t === "L") return [g.p];
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    out.push(g.t === "Q" ? [u * u * q[0] + 2 * u * t * g.c1[0] + t * t * g.p[0], u * u * q[1] + 2 * u * t * g.c1[1] + t * t * g.p[1]]
+      : [u * u * u * q[0] + 3 * u * u * t * g.c1[0] + 3 * u * t * t * g.c2[0] + t * t * t * g.p[0], u * u * u * q[1] + 3 * u * u * t * g.c1[1] + 3 * u * t * t * g.c2[1] + t * t * t * g.p[1]]);
+  }
+  return out;
+}
+function makeContour(start, segs) {
+  const poly = [start];
+  let q = start;
+  for (const g of segs) { poly.push(...segPts(q, g)); q = g.p; }
+  poly.pop();
+  if (poly.length < 3) return null;
+  let a = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < poly.length; i++) { const u = poly[i], v = poly[(i + 1) % poly.length]; a += u[0] * v[1] - v[0] * u[1]; x0 = Math.min(x0, u[0]); y0 = Math.min(y0, u[1]); x1 = Math.max(x1, u[0]); y1 = Math.max(y1, u[1]); }
+  a /= 2;
+  const span = Math.max(x1 - x0, y1 - y0);
+  if (!(Math.abs(a) > 1e-6 * span * span + 1e-9)) return null;
+  return { start, segs, poly, area: a, box: [x0, y0, x1, y1] };
+}
+// where segments p-q and r-s cross (strictly inside both), or null
+function segCross(p, q, r, s) {
+  const d = (q[0] - p[0]) * (s[1] - r[1]) - (q[1] - p[1]) * (s[0] - r[0]);
+  if (Math.abs(d) < 1e-14) return null;
+  const t = ((r[0] - p[0]) * (s[1] - r[1]) - (r[1] - p[1]) * (s[0] - r[0])) / d;
+  const u = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d;
+  const e = 1e-9;
+  if (t <= e || t >= 1 - e || u <= e || u >= 1 - e) return null;
+  return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+}
+function splitSelf(start, segs, depth, budget) { // jumpstart-3d: budget; when it runs out the outline is used as it is
+  if (depth > 24 || segs.length < 3 || !(budget.left > 0)) return [{ start, segs }];
+  const from = (k) => (k === 0 ? start : segs[k - 1].p);
+  // flattened pieces per segment
+  const pcs = segs.map((g, k) => { const a = from(k); return [a, ...segPts(a, g)]; });
+  // jumpstart-3d: each segment's box, so only segments that come near each other are compared point by point
+  const boxes = pcs.map((L) => L.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]));
+  for (let i = 0; i < segs.length; i++) {
+    if ((budget.left -= segs.length - i) <= 0) break;
+    for (let j = i + 2; j < segs.length; j++) {
+      if (!boxesMeet(boxes[i], boxes[j])) continue;
+      if (i === 0 && j === segs.length - 1) continue; // neighbours across the start
+      const A = pcs[i], B = pcs[j];
+      let X = null;
+      for (let a = 0; a < A.length - 1 && !X; a++) for (let b = 0; b < B.length - 1 && !X; b++) X = segCross(A[a], A[a + 1], B[b], B[b + 1]);
+      if (!X) continue;
+      // curves where it crosses become short lines, so it can be cut exactly
+      if (segs[i].t !== "L" || segs[j].t !== "L") {
+        const flat = [];
+        segs.forEach((g, k) => { if ((k === i || k === j) && g.t !== "L") for (const p of segPts(from(k), g, 24)) flat.push({ t: "L", p }); else flat.push(g); });
+        flat[flat.length - 1].p = start;
+        return splitSelf(start, flat, depth + 1, budget);
+      }
+      const loop1 = [{ t: "L", p: segs[i].p }, ...segs.slice(i + 1, j), { t: "L", p: X }].filter((g, k, arr) => !samePt(g.p, k ? arr[k - 1].p : X));
+      const loop2 = [{ t: "L", p: segs[j].p }, ...segs.slice(j + 1), ...segs.slice(0, i), { t: "L", p: X }].filter((g, k, arr) => !samePt(g.p, k ? arr[k - 1].p : X));
+      const fix = (L) => { if (L.length) L[L.length - 1].p = X; return L; };
+      return [...splitSelf(X, fix(loop1), depth + 1, budget), ...splitSelf(X, fix(loop2), depth + 1, budget)];
+    }
+  }
+  return [{ start, segs }];
+}
+function contourBlueprint(c) {
+  const sk = new R.BlueprintSketcher();
+  sk.movePointerTo(c.start);
+  for (const g of c.segs) {
+    if (g.t === "L") sk.lineTo(g.p);
+    else if (g.t === "Q") sk.quadraticBezierCurveTo(g.p, g.c1);
+    else sk.cubicBezierCurveTo(g.p, g.c1, g.c2);
+  }
+  return sk.close();
+}
+const boxesMeet = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+function polysCross(A, B) {
+  const n = A.length, m = B.length;
+  for (let i = 0; i < n; i++) {
+    const p = A[i], q = A[(i + 1) % n];
+    const bx0 = Math.min(p[0], q[0]), bx1 = Math.max(p[0], q[0]), by0 = Math.min(p[1], q[1]), by1 = Math.max(p[1], q[1]);
+    for (let j = 0; j < m; j++) {
+      const r = B[j], s = B[(j + 1) % m];
+      if (Math.max(r[0], s[0]) < bx0 || Math.min(r[0], s[0]) > bx1 || Math.max(r[1], s[1]) < by0 || Math.min(r[1], s[1]) > by1) continue;
+      const d1 = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+      const d2 = (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]);
+      const d3 = (s[0] - r[0]) * (p[1] - r[1]) - (s[1] - r[1]) * (p[0] - r[0]);
+      const d4 = (s[0] - r[0]) * (q[1] - r[1]) - (s[1] - r[1]) * (q[0] - r[0]);
+      if (((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0))) return true;
+    }
+  }
+  return false;
+}
+function insidePoly(pt, poly) {
+  let w = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < ((b[0] - a[0]) * (pt[1] - a[1])) / (b[1] - a[1]) + a[0]) w = !w;
+  }
+  return w;
+}
+// the shapes (Blueprint / CompoundBlueprint list) of one letter
+function glyphShapes(cs) {
+  if (!cs.length) return [];
+  cs = cs.slice().sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
+  let crossing = false;
+  // outlines that cross, or overlap along shared edges (some of a piece inside another, some
+  // out), need combining
+  const insideCount = (a, b) => { let n = 0; for (const q of a.poly) if (insidePoly(q, b.poly)) n++; return n; };
+  for (let i = 0; i < cs.length && !crossing; i++) for (let j = i + 1; j < cs.length; j++) {
+    if (!boxesMeet(cs[i].box, cs[j].box)) continue;
+    if (polysCross(cs[i].poly, cs[j].poly)) { crossing = true; break; }
+    const nj = insideCount(cs[j], cs[i]);
+    if (nj > 0 && nj < cs[j].poly.length) { crossing = true; break; }
+    if (nj === 0) { const ni = insideCount(cs[i], cs[j]); if (ni > 0) { crossing = true; break; } }
+  }
+  let parent = null, depth = null;
+  if (!crossing) {
+    parent = cs.map((c, i) => { for (let j = i - 1; j >= 0; j--) if (boxesMeet(cs[j].box, c.box) && insidePoly(c.poly[0], cs[j].poly)) return j; return -1; });
+    depth = cs.map(() => 0);
+    for (let i = 0; i < cs.length; i++) depth[i] = parent[i] < 0 ? 0 : depth[parent[i]] + 1;
+    // a hole that runs the same way as a filled outline (or a piece inside a piece): the font
+    // means them filled by winding, not as holes
+    const sign = Math.sign(cs[0].area);
+    if (cs.some((c, i) => Math.sign(c.area) !== (depth[i] % 2 ? -sign : sign))) crossing = true;
+  }
+  if (!crossing) {
+    // outlines and holes nest: depth decides (even = filled, odd = a hole in its parent)
+    const shapes = [];
+    for (let i = 0; i < cs.length; i++) {
+      if (depth[i] % 2) continue;
+      const holes = cs.map((c, k) => k).filter((k) => parent[k] === i && depth[k] % 2);
+      const outer = contourBlueprint(cs[i]);
+      shapes.push(holes.length ? new R.CompoundBlueprint([outer, ...holes.map((k) => contourBlueprint(cs[k]))]) : outer);
+    }
+    return shapes;
+  }
+  // outlines that cross: split them into the pieces they make, and keep the pieces the outlines
+  // wind round (the font's own "nonzero" fill rule), as flat faces: OpenCascade's face booleans
+  // are sturdy where replicad's 2D curve booleans fail on font curves
+  try { const f = nonzeroFace(cs); if (f) return faceShapes(f); } catch (e) {}
+  // (if that fails: add and cut, biggest first)
+  const sign = Math.sign(cs[0].area);
+  let f = null;
+  for (const c of cs) {
+    const piece = xyFace(contourBlueprint(c));
+    if (Math.sign(c.area) === sign) f = f ? faceBool(f, piece, false) : piece;
+    else if (f) f = faceBool(f, piece, true);
+  }
+  return f ? faceShapes(f) : [];
+}
+function windingAt(p, cs) {
+  let w = 0;
+  for (const c of cs) {
+    const P = c.poly;
+    for (let a = 0; a < P.length; a++) {
+      const u = P[a], v = P[(a + 1) % P.length];
+      const side = (v[0] - u[0]) * (p[1] - u[1]) - (p[0] - u[0]) * (v[1] - u[1]);
+      if (u[1] <= p[1]) { if (v[1] > p[1] && side > 0) w++; } else if (v[1] <= p[1] && side < 0) w--;
+    }
+  }
+  return w;
+}
+function nonzeroFace(cs) {
+  const faces = cs.map((c) => xyFace(contourBlueprint(c)));
+  const L = new OC.NCollection_List_TopoDS_Shape();
+  for (const f of faces) L.Append(f.wrapped);
+  const op = new OC.BRepAlgoAPI_BuilderAlgo();
+  let split = null;
+  try {
+    op.SetArguments(L); op.Build();
+    if (op.HasErrors()) return null;
+    split = R.cast(op.Shape());
+  } finally { op.delete(); L.delete(); faces.forEach((f) => f.delete()); }
+  let x0 = Infinity, x1 = -Infinity;
+  for (const c of cs) { x0 = Math.min(x0, c.box[0]); x1 = Math.max(x1, c.box[2]); }
+  const m = split.mesh({ tolerance: Math.max(1e-3, (x1 - x0) * 0.01), angularTolerance: 0.5 });
+  const all = split.faces, keep = [], seen = new Set();
+  all.forEach((f, i) => {
+    const g = m.faceGroups[i];
+    let ok = false;
+    if (g && g.count >= 3 && !seen.has(f.hashCode)) {
+      seen.add(f.hashCode);
+      const T = m.triangles, P = m.vertices;
+      // the middle of the face's biggest triangle: inside it, away from its edges
+      let best = -1, ba = -1;
+      for (let t = g.start; t < g.start + g.count; t += 3) {
+        const a = T[t] * 3, b = T[t + 1] * 3, c = T[t + 2] * 3;
+        const ar = Math.abs((P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[c] - P[a]) * (P[b + 1] - P[a + 1]));
+        if (ar > ba) { ba = ar; best = t; }
+      }
+      const a = T[best] * 3, b = T[best + 1] * 3, c = T[best + 2] * 3;
+      const q = [(P[a] + P[b] + P[c]) / 3, (P[a + 1] + P[b + 1] + P[c + 1]) / 3];
+      ok = windingAt(q, cs) !== 0;
+    }
+    if (ok) keep.push(f); else f.delete();
+  });
+  split.delete();
+  if (!keep.length) return null;
+  const comp = R.makeCompound(keep);
+  const u = unified(comp);
+  if (u) { comp.delete(); return u; }
+  return comp;
+}
+// a flat face on the XY plane (u = x, v = y) from a blueprint or a blueprint with holes
+function xyFace(bp) {
+  const sk = new R.Drawing(bp).sketchOnPlane("XY");
+  const f = sk.face();
+  return f;
+}
+function faceBool(a, b, cut) {
+  const op = cut ? new OC.BRepAlgoAPI_Cut() : new OC.BRepAlgoAPI_Fuse();
+  const L1 = new OC.NCollection_List_TopoDS_Shape(); L1.Append(a.wrapped);
+  const L2 = new OC.NCollection_List_TopoDS_Shape(); L2.Append(b.wrapped);
+  try {
+    op.SetArguments(L1); op.SetTools(L2); op.Build();
+    if (op.HasErrors()) throw new Error("letter outlines didn't combine");
+    const sh = op.Shape();
+    if (sh.IsNull()) throw new Error("letter outlines didn't combine");
+    const r = R.cast(sh);
+    const u = unified(r);
+    if (u) { r.delete(); return u; }
+    return r;
+  } finally { op.delete(); L1.delete(); L2.delete(); }
+}
+// flat faces back to blueprints: each face's outline, with its holes. Built from the edges'
+// points (lines stay lines, curves become smooth cubic pieces through points along them), not
+// from replicad's face-parameter curves, which misbehaved on faces made by booleans.
+function faceShapes(shape) {
+  const out = [];
+  for (const f of shape.faces) {
+    const loops = [];
+    for (const w of f.wires) {
+      const pieces = [];
+      for (const e of w.edges) {
+        let t = "";
+        try { t = e.geomType; } catch (err) {}
+        const k = t === "LINE" ? 1 : 8;
+        const pts = [];
+        for (let i = 0; i <= k; i++) { try { const v = e.pointAt(i / k); const q = v.toTuple(); pts.push([q[0], q[1]]); v.delete && v.delete(); } catch (err) {} }
+        e.delete();
+        if (pts.length >= 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) > 1e-7) pieces.push({ line: k === 1, pts });
+      }
+      w.delete();
+      const loop = chainPieces(pieces);
+      if (loop) loops.push(loop);
+    }
+    f.delete();
+    if (!loops.length) continue;
+    loops.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
+    const outer = loopBlueprint(loops[0]);
+    const holes = loops.slice(1).map(loopBlueprint);
+    out.push(holes.length ? new R.CompoundBlueprint([outer, ...holes]) : outer);
+  }
+  return out;
+}
+// edge pieces in any order and direction -> one closed loop
+function chainPieces(pieces) {
+  if (!pieces.length) return null;
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-4;
+  const left = pieces.slice(1), loop = [pieces[0]];
+  let end = pieces[0].pts[pieces[0].pts.length - 1];
+  while (left.length) {
+    let k = left.findIndex((p) => near(p.pts[0], end));
+    if (k < 0) { k = left.findIndex((p) => near(p.pts[p.pts.length - 1], end)); if (k >= 0) left[k].pts.reverse(); }
+    if (k < 0) break;
+    const p = left.splice(k, 1)[0];
+    loop.push(p);
+    end = p.pts[p.pts.length - 1];
+  }
+  const start = loop[0].pts[0];
+  let area = 0, prev = start;
+  for (const p of loop) for (const q of p.pts.slice(1)) { area += prev[0] * q[1] - q[0] * prev[1]; prev = q; }
+  return { start, pieces: loop, area: area / 2 };
+}
+function loopBlueprint(L) {
+  const sk = new R.BlueprintSketcher();
+  sk.movePointerTo(L.start);
+  let cur = L.start;
+  L.pieces.forEach((p, n) => {
+    const last = n === L.pieces.length - 1;
+    const P = p.pts.slice(1);
+    if (last) P[P.length - 1] = L.start;
+    if (p.line) { sk.lineTo(P[P.length - 1]); cur = P[P.length - 1]; return; }
+    // Catmull-Rom through the points, as cubic Béziers
+    const Q = [cur, ...P];
+    for (let i = 0; i < Q.length - 1; i++) {
+      const p0 = Q[Math.max(0, i - 1)], p1 = Q[i], p2 = Q[i + 1], p3 = Q[Math.min(Q.length - 1, i + 2)];
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      sk.cubicBezierCurveTo(p2, c1, c2);
+    }
+    cur = P[P.length - 1];
+  });
+  return sk.close();
+}
+const shapeBox = (s) => { const [[a, b], [c, e]] = s.boundingBox.bounds; return [a, b, c, e]; };
+function fontDrawing(font, str, fontSize) {
+  try { return fontDrawingClean(font, str, fontSize); }
+  catch (e) {
+    if (/aren't in this font/.test(String(e && e.message))) throw e;
+    console.warn("text: falling back to plain outlines", e);
+    return new R.Drawing(R.organiseBlueprints(fontContours(font.getPath(str, 0, 0, fontSize).commands).map(contourBlueprint)));
+  }
+}
+function fontDrawingClean(font, str, fontSize) {
+  const glyphs = [];
+  for (const path of font.getPaths(str, 0, 0, fontSize)) {
+    const cs = fontContours(path.commands);
+    if (cs.length) glyphs.push({ cs, shapes: glyphShapes(cs), box: cs.reduce((b, c) => [Math.min(b[0], c.box[0]), Math.min(b[1], c.box[1]), Math.max(b[2], c.box[2]), Math.max(b[3], c.box[3])], [Infinity, Infinity, -Infinity, -Infinity]) });
+  }
+  if (!glyphs.length) throw new Error("These letters aren't in this font. Try another font.");
+  // letters that overlap a letter before them (joined script, tight kerning) are joined to it
+  const groups = [];
+  for (const g of glyphs) {
+    const hit = groups.find((gr) => gr.some((h) => boxesMeet(h.box, g.box) && g.cs.some((c) => h.cs.some((e) => boxesMeet(c.box, e.box) && (polysCross(c.poly, e.poly) || c.poly.some((q) => insidePoly(q, e.poly)) || e.poly.some((q) => insidePoly(q, c.poly)))))));
+    if (hit) hit.push(g); else groups.push([g]);
+  }
+  const all = [];
+  for (const gr of groups) {
+    if (gr.length === 1) { all.push(...gr[0].shapes); continue; }
+    let f = null;
+    for (const g of gr) for (const sh of g.shapes) { const piece = xyFace(sh); f = f ? faceBool(f, piece, false) : piece; }
+    if (f) all.push(...faceShapes(f));
+  }
+  if (!all.length) throw new Error("These letters aren't in this font. Try another font.");
+  return new R.Drawing(all.length === 1 ? all[0] : new R.Blueprints(all));
+}
 // size = height of capital letters in mm; (x, y) = left end of the baseline.
 function textDrawing(t) {
   const str = String(t.str || "").replace(/\s+$/, "");
@@ -364,7 +792,7 @@ function textDrawing(t) {
   const font = R.getFont(fontName);
   const cap = (font.tables.os2 && font.tables.os2.sCapHeight) || font.unitsPerEm * 0.7;
   const fontSize = clampPos(t.size || 10) * font.unitsPerEm / cap;
-  let d = R.drawText(str, { startX: 0, startY: 0, fontSize, fontFamily: fontName });
+  let d = fontDrawing(font, str, fontSize);
   // line the solid up with the outline the sketch shows (baseline at y = 0, text running +x)
   const pb = font.getPath(str, 0, 0, fontSize).getBoundingBox();
   const [lo] = d.boundingBox.bounds;
@@ -1258,6 +1686,17 @@ function normalOnEdge(f, e) {
     return [n.X(), n.Y(), n.Z()];
   } finally { for (const x of [c2, uv, pr, p, n]) try { x && x.delete(); } catch (err) {} }
 }
+// jumpstart-3d: the point and the outward normal of face f at u, v (each 0 to 1 over the face's range), read straight off the surface: no
+// projection, which leaks (see normalOnEdge; engine 1.2.1 still does it: 34 ellipsoids filled its 4 GB)
+function pointNormal(f, u, v) {
+  let pr, p, n;
+  try {
+    const b = OC.BRepTools.UVBounds(f.wrapped, 0, 0, 0, 0);
+    pr = new OC.BRepGProp_Face(f.wrapped, false); p = new OC.gp_Pnt(); n = new OC.gp_Vec();
+    pr.Normal(b.UMin + u * (b.UMax - b.UMin), b.VMin + v * (b.VMax - b.VMin), p, n);
+    return { p: [p.X(), p.Y(), p.Z()], n: Vec.norm([n.X(), n.Y(), n.Z()]) };
+  } finally { for (const x of [pr, p, n]) try { x && x.delete(); } catch (err) {} }
+}
 function chordRadii(shape, radius) {
   const out = new Map();
   const faces = shape.faces;
@@ -1845,6 +2284,789 @@ export function puzzleInfo(node) {
   return { count: hit.shapes.length, made: hit.made, skipped: hit.skipped, counts: hit.counts, boxes: hit.shapes.map((sh) => { const b = bboxOf(sh); return [b.min, b.max]; }), vols: hit.shapes.map((sh) => safeVolume(sh)) };
 }
 
+// ---------------------------------------------------------------- storage from a shape
+// The shape made into storage with exact solid modelling (clean, true faces and exact
+// clearances), not a grid: stacked bins that lock with a lip, or a case with shelves and drawers
+// that pull out of the front (-Y) whose fronts are the shape's own front. Works in the world's
+// directions (p.rot: the body's turn), and gives each piece back in the body's own coordinates.
+// Shapes that stand straight up (an extruded outline, a box, a cylinder…) are worked in 2D: the
+// outline moved in by the wall, exactly. Other shapes use a 3D offset; if even that can't be
+// made, it says so and the app falls back to the older grid method.
+const storageMemo = new Map();
+function storageGet(node) {
+  const key = stableKey({ src: node.src, p: node.p });
+  let hit = storageMemo.get(key);
+  if (!hit) {
+    hit = storageBuild(evalNode(node.src), node.p || {});
+    storageMemo.set(key, hit);
+    while (storageMemo.size > 3) { const k0 = storageMemo.keys().next().value; storageMemo.get(k0).parts.forEach((q) => { try { q.shape.delete(); } catch (e) {} }); storageMemo.delete(k0); }
+  }
+  return hit;
+}
+function storagePiece(node) {
+  const hit = storageGet(node);
+  const q = hit.parts[node.idx | 0];
+  if (!q) throw new Error("This storage piece is no longer there: make the storage again.");
+  return q.shape.clone();
+}
+export function storageInfo(node) {
+  const hit = storageGet({ src: node.src, p: node.p });
+  const nSolids = (sh) => { let k = 0; try { for (const x of sh.solids || []) { k++; x.delete && x.delete(); } } catch (e) { k = 1; } return k || 1; };
+  return { parts: hit.parts.map((q) => ({ name: q.name, color: q.color, vol: safeVolume(q.shape), solids: nSolids(q.shape) })), info: hit.info, how: hit.how };
+}
+const slabZ = (a, b, B) => R.makeBox([B.min[0] - 50, B.min[1] - 50, a], [B.max[0] + 50, B.max[1] + 50, b]);
+function cutOK(a, b) { if (!b) return a; const r = a.cut(b); return r; }
+function fuseOK(a, b) { if (!b) return a; return a.fuse(b); }
+function commonOK(a, b) { const r = commonAll(a, b); if (!r) throw new Error("Storage: a cut didn't work on this shape"); return r; }
+// jumpstart-3d: a merge that changes the volume is wrong (it took a quarter off a trophy's baseball: a sphere with a split seam), so the shape stays as it was
+function cleanSolid(sh) {
+  const v = safeVolume(sh); // measured first: the merge can touch the shape it is given
+  const u = unified(sh);
+  if (!u) return sh;
+  if (Math.abs(safeVolume(u) - v) > 1e-3 * Math.abs(v)) { u.delete(); return sh; }
+  return u;
+}
+// the flat outline at the bottom of a shape that stands straight up, or null
+function uprightProfile(S, B) {
+  const eps = 1e-4 * Math.max(1, B.max[2] - B.min[2]);
+  const caps = [];
+  for (const f of S.faces) {
+    let ok = false;
+    try {
+      const plane = f.geomType === "PLANE";
+      const n = f.normalAt(); const nz = n.z; n.delete && n.delete();
+      const c = f.center; const cz = c.z; c.delete && c.delete();
+      if (plane && Math.abs(Math.abs(nz) - 1) < 1e-6) {
+        if (Math.abs(cz - B.min[2]) < eps) { caps.push(f); continue; }
+        if (Math.abs(cz - B.max[2]) < eps) ok = true;
+      } else {
+        ok = true;
+        for (const [u, v] of [[0.2, 0.2], [0.8, 0.5], [0.5, 0.8], [0.5, 0.5]]) if (Math.abs(pointNormal(f, u, v).n[2]) > 1e-5) { ok = false; break; } // jumpstart-3d: pointNormal, was normalAt(q)
+      }
+    } catch (e) { ok = false; }
+    f.delete();
+    if (!ok) { caps.forEach((x) => x.delete()); return null; }
+  }
+  if (caps.length !== 1) { caps.forEach((x) => x.delete()); return null; }
+  return caps[0];
+}
+// the turn that brings each side to the front (-Y), column-major
+export const STORAGE_SIDE_ROT = {
+  back: [-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  left: [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  right: [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  top: [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1],
+  bottom: [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1],
+};
+const STORAGE_SIDE_NAME = { front: "front", back: "back", left: "left side", right: "right side", top: "top", bottom: "bottom" };
+function storageBuild(src, p) {
+  const o = { style: "bins", n: 3, wall: 2.4, floor: 2, clear: 0.3, lip: 5, lid: true, finger: true, ...p };
+  // drawers out of another side: the shape is turned so that side faces the front (-Y), worked
+  // out, and turned back
+  // (the top and the bottom: the shape is tipped forward or back so that face is the front; the
+  // drawers then stack front to back and pull straight up or down)
+  let rot = p.rot || null;
+  // jumpstart-3d: from a file it could be anything; the way back assumes a pure turn
+  if (rot) {
+    const col = (i) => [rot[i * 4], rot[i * 4 + 1], rot[i * 4 + 2]], [a, b, c] = [0, 1, 2].map(col), near = (x, y) => Math.abs(x - y) < 1e-4;
+    if (!(rot.length === 16 && rot.every(Number.isFinite) && near(Vec.dot(a, a), 1) && near(Vec.dot(b, b), 1) && near(Vec.dot(c, c), 1) && near(Vec.dot(a, b), 0) && near(Vec.dot(a, c), 0) && near(Vec.dot(b, c), 0)
+      && near(a[0] * (b[1] * c[2] - b[2] * c[1]) - b[0] * (a[1] * c[2] - a[2] * c[1]) + c[0] * (a[1] * b[2] - a[2] * b[1]), 1) && near(rot[12], 0) && near(rot[13], 0) && near(rot[14], 0))) throw new Error("Storage: this body's turn is damaged. Make the storage again.");
+  }
+  const Rz = o.style === "drawers" ? STORAGE_SIDE_ROT[o.side || "front"] || null : null;
+  if (Rz) {
+    const Rb = rot || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    // Rz · Rb (column-major)
+    const m = new Array(16).fill(0);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let v = 0; for (let k = 0; k < 4; k++) v += Rz[k * 4 + i] * Rb[j * 4 + k]; m[j * 4 + i] = v; }
+    rot = m;
+  }
+  let S = rot ? transformShape(src, rot) : src;
+  S = cleanSolid(S);
+  const B = bboxOf(S);
+  const z0 = B.min[2], z1 = B.max[2], H = z1 - z0;
+  const t = Math.max(0.8, +o.wall || 2.4), c = Math.max(0.05, +o.clear || 0.3), fl = Math.max(0.8, +o.floor || 2), n = Math.max(1, Math.min(10, Math.round(+o.n || 3))), L = Math.max(2, +o.lip || 5);
+  const vS = safeVolume(S);
+  let F = uprightProfile(S, B);
+  // an outline made of long free-form curves (a traced or freehand outline) is too much for the
+  // exact offset: it's redrawn as a fine chain of straight pieces (0.3 mm long at most, within
+  // a few thousandths of a mm of the curve), which offsets quickly and exactly. Where the
+  // pieces meet smoothly the display hides the joins.
+  if (F && profileHeavy(F)) {
+    const P = polygonFace(F, 0.15);
+    // the shape itself is then the same straight-sided outline, so every cut works on flat faces
+    if (P) { F.delete(); F = P; S.delete(); S = prism2(F, z0, H); }
+  }
+  // the inside, moved in by d from the outside (exactly, in 2D, for upright shapes)
+  const innerCache = new Map();
+  const inner = (d) => {
+    const k = d.toFixed(5);
+    if (innerCache.has(k)) return innerCache.get(k).clone();
+    let sh = null;
+    if (F) {
+      const f2 = insetFace(F, d);
+      if (!f2) throw new Error(`The wall (${d.toFixed(1)} mm) is too thick for this shape: make it thinner.`);
+      const base = f2.translate([0, 0, -1]);
+      sh = R.basicFaceExtrusion(base, new R.Vector([0, 0, H + 2]));
+      base.delete();
+    } else {
+      const dc = clearOfRadii(S, d); // jumpstart-3d: shell hang guard
+      sh = dc ? offsetSolid(S, -dc, vS, false) : null;
+      if (!sh) throw new Error("GRID: this shape's inside can't be offset exactly");
+    }
+    innerCache.set(k, sh);
+    return sh.clone();
+  };
+  const parts = [];
+  const colors = ["#5b8fd6", "#e0a43a", "#6cbf84", "#d46a8c", "#8a7fd6", "#4fb8b3", "#d9875b", "#9bb85a"];
+  // An upright outline without holes: every piece is a stack of flat slabs (the outline, a ring
+  // between two outlines…) extruded and glued together: exact, and many times quicker than
+  // cutting solids, so even a traced outline with hundreds of edges takes seconds.
+  let holesInF = 0;
+  if (F) { for (const w of F.wires) { holesInF++; w.delete(); } holesInF--; }
+  // (drawers out of the top or the bottom are worked out by the general way, which opens them
+  // toward the top)
+  const upDown = o.style === "drawers" && (o.side === "top" || o.side === "bottom");
+  if (F && !holesInF && !upDown) {
+    const r = storageStacked(S, F, B, o, { t, c, fl, n, L, z0, z1, H, colors });
+    S.delete(); F.delete();
+    innerCache.forEach((x) => x.delete());
+    finish(r.parts, rot);
+    return r;
+  }
+  if (o.style !== "drawers") {
+    if (!F && !o.lid) throw new Error("GRID: an open top on a shape that isn't upright");
+    if (H < n * (L + c + fl + 2)) throw new Error(`These ${n} bins would be too short to hold anything: use fewer bins or a shorter lip.`);
+    const cut = (m) => z0 + (H * m) / n, lid = o.lid && n > 1;
+    for (let tier = 0; tier < n; tier++) {
+      const a = tier ? cut(tier) : z0 - 1, b = tier < n - 1 ? cut(tier + 1) : z1 + 1, top = tier === n - 1, isLid = top && lid;
+      const floorZ = tier ? a + L + c + fl : z0 + fl;
+      let piece = commonOK(S.clone(), slabZ(a, b, B));
+      // the hollow: open on top (a lid is open underneath and closed by the skin on top)
+      const cavTop = isLid ? z1 - (F ? fl : 0) : (top ? z1 + 2 : b + 1);
+      const cav = commonOK(inner(t), slabZ(isLid ? a - 1 : floorZ, cavTop, B));
+      piece = cutOK(piece, cav);
+      // above a lower bin: a rebate (the inner half of the wall taken off) for its lip
+      if (tier) piece = cutOK(piece, commonOK(inner(t / 2), slabZ(a - 1, a + L + c, B)));
+      // the lip: the inner half of the wall standing up into the bin above, less the clearance
+      if (!top) { const ring = cutOK(commonOK(inner(t / 2 + c), slabZ(b - 0.01, b + L, B)), inner(t)); piece = fuseOK(piece, ring); }
+      parts.push({ name: isLid ? "Lid" : `Bin ${tier + 1}`, color: colors[tier % colors.length], shape: cleanSolid(piece) });
+    }
+    innerCache.forEach((x) => x.delete());
+    finish(parts, rot);
+    return { parts, how: F ? "exact" : "exact3d", info: `${n} ${lid ? "pieces: " + (n - 1) + " bin" + (n > 2 ? "s" : "") + " and a lid" : "bins"}, each locking onto the one below with a ${L} mm lip.` };
+  }
+  // ---------------- drawers in a case (upright shapes)
+  if (!F || holesInF || upDown) {
+    const r = storageGeneral(S, B, o, { t, c, fl, n, z0, z1, H, colors, vS });
+    S.delete(); if (F) F.delete();
+    innerCache.forEach((x) => x.delete());
+    finish(r.parts, rot);
+    return r;
+  }
+  const Fi = insetFace(F, t);
+  if (!Fi) throw new Error(`The wall (${t} mm) is too thick for this shape: make it thinner.`);
+  // where the drawers go: the inside, plus everything in front of it (-Y) inside the outline:
+  // the case can have nothing there, or the drawers couldn't slide out. That front part of the
+  // outline becomes the drawer fronts.
+  const sweep = sweepFrontFace(Fi);
+  const openF = commonAll(prism2(F, z0 - 1, 1), prism2(sweep, z0 - 1, 1));
+  sweep.delete();
+  if (!openF) throw new Error("No drawer fits: the inside of this shape doesn't reach the front (-Y).");
+  const openFace = bottomFaceOf(openF, z0 - 1); openF.delete();
+  // the case's walls (sides and back) in 2D, and the same grown by the clearance
+  const zi0 = z0 + t, zi1 = z1 - t;
+  if (!(zi1 - zi0 > n * (fl + 2 * c + 4) + (n - 1) * t)) throw new Error(`${n} drawers don't fit in this height: use fewer drawers.`);
+  const levels = [];
+  const gap = (zi1 - zi0 - (n - 1) * t) / n;
+  for (let m = 0; m < n; m++) { const lo = zi0 + m * (gap + t); levels.push([lo, lo + gap]); }
+  // the case: the shape less each level's opening
+  let caseS = S.clone();
+  const openSolids = levels.map(([lo, hi]) => prism2(openFace, lo, hi - lo));
+  for (const os of openSolids) caseS = cutOK(caseS, os);
+  parts.push({ name: "Case", color: "#9aa3ad", shape: cleanSolid(caseS) });
+  // the walls the drawer must clear: outline less the opening, grown by the clearance
+  const wallsBig = (() => {
+    const w = prism2(F, z0 - 2, H + 4).cut(prism2(openFace, z0 - 3, H + 6));
+    // grown sideways only: offset in 3D by c then cut to height (the walls are upright)
+    const g = offsetSolid(w, c, safeVolume(w), true);
+    w.delete();
+    return g;
+  })();
+  levels.forEach(([lo, hi], m) => {
+    let d = prism2(openFace, lo + c, hi - lo - 2 * c);
+    if (wallsBig) d = cutOK(d, wallsBig);
+    // hollow: the drawer's own walls; open on top
+    const dFace = bottomFaceOf(d, lo + c);
+    const cavF = dFace ? insetFace(dFace, t) : null;
+    if (dFace) dFace.delete();
+    if (cavF) { const cv = prism2(cavF, lo + c + fl, hi - lo + 1); cavF.delete(); d = cutOK(d, cv); }
+    // a finger hole through the front, a little above the middle
+    if (o.finger !== false) {
+      const bb = bboxOf(d), hz = hi - lo - 2 * c, r = Math.max(4, Math.min(13, hz * 0.17));
+      const cx = frontX(d, S, (bb.min[0] + bb.max[0]) / 2), cz = lo + c + hz * 0.62;
+      const cyl = R.makeCylinder(r, (bb.max[1] - bb.min[1]) * 0.5 + 2, [cx, bb.min[1] - 1, cz], [0, 1, 0]);
+      const keep = prism2(Fi, z0 - 2, H + 4); // only through the front, not the inside
+      const hole = cyl.cut(keep); keep.delete();
+      d = cutOK(d, hole);
+    }
+    parts.push({ name: "Drawer " + (m + 1), color: colors[m % colors.length], shape: cleanSolid(d) });
+  });
+  if (wallsBig) wallsBig.delete();
+  openSolids.forEach((x) => x.delete());
+  openFace.delete(); Fi.delete(); F.delete();
+  innerCache.forEach((x) => x.delete());
+  finish(parts, rot);
+  return { parts, how: "exact", info: `A case with ${n} drawer${n > 1 ? "s" : ""} that pull out of the ${STORAGE_SIDE_NAME[o.side || "front"] || "front"}${o.finger !== false ? ", each with a finger hole" : ""}.` };
+  function finish(list, r) {
+    if (!r) return;
+    // back into the body's own directions (r is a pure turn: its inverse is its transpose)
+    const inv = [r[0], r[4], r[8], 0, r[1], r[5], r[9], 0, r[2], r[6], r[10], 0, 0, 0, 0, 1];
+    for (const q of list) q.shape = transformShape(q.shape, inv);
+  }
+}
+function profileHeavy(face) {
+  let n = 0, free = 0;
+  for (const e of face.edges) { n++; let g = ""; try { g = e.geomType; } catch (err) {} if (g === "BSPLINE_CURVE" || g === "BEZIER_CURVE" || g === "OTHER_CURVE") free++; e.delete(); }
+  return n > 60 || free > 4;
+}
+// Douglas–Peucker on a closed ring: drop points within tol of the line through their neighbours
+function simplifyRing(ring, tol) {
+  const n = ring.length;
+  if (n < 8) return ring;
+  // split at the point farthest from the first, so each half is an open run
+  let far = 0, fd = -1;
+  for (let i = 1; i < n; i++) { const d = Math.hypot(ring[i][0] - ring[0][0], ring[i][1] - ring[0][1]); if (d > fd) { fd = d; far = i; } }
+  const run = (a, b) => { // indices a..b (wrapping), returns kept indices excluding b
+    const idx = []; for (let i = a; ; i = (i + 1) % n) { idx.push(i); if (i === b) break; }
+    const keep = new Uint8Array(idx.length); keep[0] = keep[idx.length - 1] = 1;
+    const stack = [[0, idx.length - 1]];
+    while (stack.length) {
+      const [s0, e0] = stack.pop(); const A = ring[idx[s0]], Bp = ring[idx[e0]];
+      const dx = Bp[0] - A[0], dy = Bp[1] - A[1], L = Math.hypot(dx, dy) || 1e-12;
+      let md = -1, mi = -1;
+      for (let i = s0 + 1; i < e0; i++) { const P = ring[idx[i]]; const d = Math.abs((P[0] - A[0]) * dy - (P[1] - A[1]) * dx) / L; if (d > md) { md = d; mi = i; } }
+      if (md > tol) { keep[mi] = 1; stack.push([s0, mi], [mi, e0]); }
+    }
+    return idx.filter((_, i) => keep[i] && i < idx.length - 1);
+  };
+  return [...run(0, far), ...run(far, 0)].map((i) => ring[i]);
+}
+function polygonFace(face, step) {
+  const z = face.center.z;
+  { let len = 0; for (const e of face.edges) { try { len += e.length; } catch (err) {} e.delete(); } step = Math.max(step, len / 6000); } // jumpstart-3d: at most about 6000 pieces round a very long outline
+  const rings = [];
+  for (const w of face.wires) {
+    // the wire's edges in order round the loop
+    const pieces = [];
+    for (const e of w.edges) {
+      let g = "", len = 0;
+      try { g = e.geomType; len = e.length; } catch (err) {}
+      const k = g === "LINE" ? 1 : Math.max(4, Math.ceil(len / step));
+      const pts = [];
+      for (let i = 0; i <= k; i++) { try { const v = e.pointAt(i / k); pts.push([v.x, v.y]); v.delete && v.delete(); } catch (err) {} }
+      e.delete();
+      if (pts.length > 1) pieces.push({ line: true, pts });
+    }
+    w.delete();
+    const loop = chainPieces(pieces);
+    if (!loop) continue;
+    const ring = [loop.start];
+    for (const pc of loop.pieces) for (const q of pc.pts.slice(1)) { const l = ring[ring.length - 1]; if (Math.hypot(q[0] - l[0], q[1] - l[1]) > 1e-6) ring.push(q); }
+    if (Math.hypot(ring[0][0] - ring[ring.length - 1][0], ring[0][1] - ring[ring.length - 1][1]) < 1e-6) ring.pop();
+    // fewer pieces where the outline is nearly straight (stays within 0.01 mm of the curve)
+    const simple = simplifyRing(ring, 0.01);
+    if (simple.length >= 3) rings.push({ ring: simple, area: Math.abs(loop.area) });
+  }
+  if (!rings.length) return null;
+  rings.sort((a, b) => b.area - a.area);
+  const wire = (ring) => { const sk = new R.BlueprintSketcher(); sk.movePointerTo(ring[0]); for (let i = 1; i < ring.length; i++) sk.lineTo(ring[i]); return sk.close(); };
+  const bp = rings.length === 1 ? wire(rings[0].ring) : new R.CompoundBlueprint(rings.map((r) => wire(r.ring)));
+  try { return new R.Drawing(bp).sketchOnPlane("XY", z).face(); } catch (e) { return null; }
+}
+
+
+// Drawers in any shape (a ball, an egg, a figure…): each drawer is an upright box-like piece
+// that fits inside the shape all the way up its level (the overlap of the shape's slices at
+// that level, moved in by the wall), so it can slide straight out; its front is the shape's own
+// surface. Levels go where the shape is wide enough: on a round shape the drawers don't reach
+// the narrow top and bottom. The rest of the case is hollowed out (when the shape's inside can
+// be offset) so it isn't a solid lump.
+function sectionFaceAt(S, z, B) {
+  const d = 0.05;
+  const r = commonAll(S.clone(), slabZ(z, z + d, B));
+  if (!r) return null;
+  let best = null, ba = 0;
+  for (const f of r.faces) {
+    let keep = false, a = 0;
+    try { const c = f.center; keep = f.geomType === "PLANE" && Math.abs(c.z - z) < 1e-4; if (keep) a = R.measureArea(f); } catch (e) {}
+    if (keep && a > ba) { if (best) best.delete(); best = f; ba = a; } else f.delete();
+  }
+  r.delete();
+  return best ? { f: best, a: ba } : null;
+}
+function storageGeneral(S, B, o, k) {
+  const { t, c, fl, n, z0, z1, H, colors } = k;
+  if (!o.pull) o.pull = o.finger === false ? "none" : "finger";
+  // the shape's slices up its height: where it's wide enough for drawers
+  const K = 28, areas = [];
+  for (let i = 0; i <= K; i++) { const z = z0 + t + ((H - 2 * t) * i) / K; const sf = sectionFaceAt(S, z, B); areas.push({ z, a: sf ? sf.a : 0 }); if (sf) sf.f.delete(); }
+  const amax = Math.max(...areas.map((q) => q.a));
+  if (!(amax > 0)) throw new Error("No drawer fits in this shape.");
+  let iMax = areas.findIndex((q) => q.a === amax), lo = iMax, hi = iMax;
+  const enough = (q) => q.a >= amax * 0.45;
+  while (lo > 0 && enough(areas[lo - 1])) lo--;
+  while (hi < K && enough(areas[hi + 1])) hi++;
+  const zA = areas[lo].z, zB = areas[hi].z;
+  if (!(zB - zA > n * (fl + 2 * c + 4) + (n - 1) * t)) throw new Error(`${n} drawers don't fit in this shape's wide part: use fewer drawers.`);
+  const gap = (zB - zA - (n - 1) * t) / n, levels = [];
+  for (let m = 0; m < n; m++) { const a = zA + m * (gap + t); levels.push([a, a + gap]); }
+  const parts = [], knobs = [], opens = [];
+  levels.forEach(([a, b], m) => {
+    // the room that's inside the shape (by a wall) at every height of the level
+    let D = null;
+    for (let s2 = 0; s2 <= 4; s2++) {
+      const z = a + ((b - a) * s2) / 4;
+      const sf = sectionFaceAt(S, Math.min(z, b - 0.06), B);
+      if (!sf) { if (D) D.delete(); D = null; break; }
+      const inF = insetFace(sf.f, t);
+      sf.f.delete();
+      if (!inF) { if (D) D.delete(); D = null; break; }
+      if (!D) D = inF; else { const zz = D.center.z; const moved = prism2(inF, zz, 0.001); inF.delete(); const fl2 = bottomFaceOf(moved, zz); moved.delete(); const nd = fl2 ? faceOp2(D, fl2, "common") : null; if (fl2) fl2.delete(); D.delete(); D = nd; if (!D) break; }
+    }
+    if (!D) return;
+    const Dz = prism2(D, 0, 0.001); const Df = bottomFaceOf(Dz, 0); Dz.delete(); D.delete(); D = Df;
+    if (!D) return;
+    D = frontWindow(D);
+    const open = sweepFrontFace(D);
+    opens.push([open, a, b, D]);
+  });
+  if (!opens.length) throw new Error("No drawer fits in this shape.");
+  // the case: the shape less the openings, hollowed inside away from them when it can be
+  let caseS = S.clone();
+  for (const [open, a, b] of opens) { const P = prism2(open, a, b - a); const nc = caseS.cut(P); P.delete(); caseS.delete(); caseS = nc; }
+  try {
+    const tc = clearOfRadii(S, t); // jumpstart-3d: shell hang guard
+    const inner = tc ? offsetSolid(S, -tc, k.vS, false) : null;
+    if (inner) {
+      let hollow = inner;
+      for (const [open, a, b] of opens) { const g = offsetFace(open, t); const P = prism2(g || open, a - t, b - a + 2 * t); if (g) g.delete(); const nh = hollow.cut(P); P.delete(); hollow.delete(); hollow = nh; }
+      const nc = caseS.cut(hollow); hollow.delete();
+      if (safeVolume(nc) > 1) { caseS.delete(); caseS = nc; } else nc.delete();
+    }
+  } catch (e) {}
+  parts.push({ name: "Case", color: "#9aa3ad", shape: cleanSolid(caseS) });
+  opens.forEach(([open, a, b, D], m) => {
+    // the drawer: the shape inside its opening less the clearance (its front is the shape's own
+    // surface), hollowed: a floor, its own walls, open on top
+    const oc = insetFace(open, c);
+    const outerP = prism2(oc || open, a + c, b - a - 2 * c);
+    if (oc) oc.delete();
+    let d = commonAll(S.clone(), outerP);
+    if (!d) return;
+    // (the work is done turned so the drawers come out toward -Y; out of the top, a drawer is a
+    // lift-out bin open at the top: open toward -Y here; out of the bottom, a cup whose floor is
+    // the shape's bottom, open at the top: open toward +Y here)
+    const hz = b - a - 2 * c;
+    if (o.side === "top" || o.side === "bottom") {
+      const cav = insetFace(open, c + t);
+      if (cav) {
+        let P = prism2(cav, a + c + t, hz - 2 * t);
+        cav.delete();
+        if (o.side === "bottom") {
+          // open at the back: the cavity runs on out of the back; its floor is the shape's own
+          // surface moved in by the floor thickness
+          const bbP = bboxOf(P), back = R.makeBox([bbP.min[0], (bbP.min[1] + bbP.max[1]) / 2, a + c + t], [bbP.max[0], bbP.max[1] + 500, b - c - t]);
+          const ext = P.fuse(back); back.delete(); P.delete();
+          const Sb = S.clone().translate([0, fl, 0]);
+          P = commonAll(ext, Sb) || ext; if (P !== ext) ext.delete(); Sb.delete();
+        }
+        const nd = d.cut(P); P.delete(); d.delete(); d = nd;
+      }
+    } else {
+      const cav = insetFace(D, t + c);
+      if (cav) { const P = prism2(cav, a + c + fl, b - a + 1); cav.delete(); const nd = d.cut(P); P.delete(); d.delete(); d = nd; }
+    }
+    const bb = bboxOf(d);
+    if (o.side === "top" && o.pull !== "none") {
+      // a lift-out bin: a handle bar across its open top, just under the rim
+      const bar = handleBar(d, S, B, a + c + hz / 2, hz, t);
+      if (bar) { const nd = d.fuse(bar); bar.delete(); d.delete(); d = nd; }
+    } else if (o.pull === "knob" || o.pull === "knobOff") {
+      const r2 = addPull(d, [(bb.min[0] + bb.max[0]) / 2, bb.min[1] - 50, a + c + hz * 0.5], [0, 1, 0], o.pull, { c, hz, thick: t, S, z: a + c + hz * 0.5 });
+      d = r2.shape;
+      if (r2.extra) knobs.push({ name: "Knob " + (m + 1), color: "#d9875b", shape: r2.extra });
+    } else if (o.pull === "finger") {
+      const r = Math.max(4, Math.min(13, hz * 0.17)), cx = frontX(d, S, (bb.min[0] + bb.max[0]) / 2), cz = a + c + hz * 0.62;
+      const cyl = R.makeCylinder(r, (bb.max[1] - bb.min[1]) / 2, [cx, bb.min[1] - 1, cz], [0, 1, 0]);
+      const keepIn = prism2(D, z0 - 2, H + 4); const hole = cyl.cut(keepIn); keepIn.delete(); cyl.delete();
+      const nd = d.cut(hole); hole.delete(); d.delete(); d = nd;
+    }
+    parts.push({ name: "Drawer " + (m + 1), color: colors[m % colors.length], shape: cleanSolid(d) });
+  });
+  parts.push(...knobs);
+  opens.forEach(([open, , , D]) => { open.delete(); D.delete(); });
+  const sideName = STORAGE_SIDE_NAME[o.side || "front"] || "front";
+  const pullTxt = o.side === "top" ? (o.pull !== "none" ? ": lift-out bins, open at the top, each with a handle bar" : ": lift-out bins, open at the top") : o.side === "bottom" ? ": cups open at the top, their floor the shape's bottom" + (o.pull === "finger" ? ", each with a finger hole" : o.pull === "knob" ? ", each with a knob" : o.pull === "knobOff" ? ", with knobs that push in (print them separately)" : "") : o.pull === "finger" ? ", each with a finger hole" : o.pull === "knob" ? ", each with a knob" : o.pull === "knobOff" ? ", with knobs that push into their fronts (print them separately)" : "";
+  return { parts, how: "exact", info: `A case with ${opens.length} drawer${opens.length > 1 ? "s" : ""} that pull out of the ${sideName}${pullTxt}, in the shape's wide middle.` };
+}
+// ---- storage as stacks of slabs (upright outlines)
+function outerWireOf(face) { return face.clone().outerWire(); }
+// the band between two outlines (inner inside outer): the inner wire must run the other way
+function ringFace(outer, inner) {
+  const want = R.measureArea(outer) - R.measureArea(inner);
+  for (const flip of [true, false]) {
+    const w = outerWireOf(inner);
+    const h = flip ? R.cast(w.wrapped.Reversed()) : w;
+    const f = R.makeFace(outerWireOf(outer), [h]);
+    if (Math.abs(R.measureArea(f) - want) < Math.max(1e-6, want * 1e-4)) return f;
+    f.delete();
+  }
+  throw new Error("Storage: couldn't make a wall from the outline");
+}
+// a flat face moved out (d > 0) or in (d < 0) by |d|
+function offsetFace(face, d) {
+  if (d < 0) return insetFace(face, -d);
+  let a0 = 0; try { a0 = R.measureArea(face); } catch (e) { return null; }
+  for (const sgn of [1, -1]) {
+    let mk = null;
+    try {
+      mk = new OC.BRepOffsetAPI_MakeOffset(face.wrapped, OC.GeomAbs_JoinType.GeomAbs_Arc, false);
+      mk.Perform(sgn * d, 0);
+      if (!mk.IsDone()) continue;
+      const sh = R.cast(mk.Shape());
+      const wires = sh instanceof R.Wire ? [sh] : [...(sh.wires || [])];
+      const made = [];
+      for (const w of wires) { try { const f = R.makeFace(w); made.push({ w, a: R.measureArea(f) }); f.delete(); } catch (e) {} }
+      if (!made.length) continue;
+      made.sort((p, q) => q.a - p.a);
+      if (!(made[0].a > a0 + 1e-6)) continue;
+      return R.makeFace(made[0].w, made.slice(1).map((x) => x.w));
+    } catch (e) { continue; } finally { if (mk) mk.delete(); }
+  }
+  return null;
+}
+// prisms of [face, z from, z to] glued into one solid
+function stackSlabs(list) {
+  const solids = list.filter(([f, a, b]) => f && b - a > 1e-6).map(([f, a, b]) => prism2(f, a, b - a));
+  if (!solids.length) throw new Error("Storage: nothing to make");
+  if (solids.length === 1) return solids[0];
+  const op = new OC.BRepAlgoAPI_Fuse();
+  const L1 = new OC.NCollection_List_TopoDS_Shape(); L1.Append(solids[0].wrapped);
+  const L2 = new OC.NCollection_List_TopoDS_Shape(); for (const x of solids.slice(1)) L2.Append(x.wrapped);
+  try {
+    op.SetArguments(L1); op.SetTools(L2);
+    // the slabs only touch at their flat ends: "glue" mode joins them much faster
+    try { op.SetGlue(OC.BOPAlgo_GlueEnum.BOPAlgo_GlueShift); } catch (e) {}
+    op.Build();
+    if (op.HasErrors()) throw new Error("Storage: the layers didn't join");
+    const sh = R.cast(op.Shape());
+    const u = unified(sh);
+    if (u) { sh.delete(); return u; }
+    return sh;
+  } finally { op.delete(); L1.delete(); L2.delete(); solids.forEach((x) => x.delete()); }
+}
+// a 2D boolean of two flat faces (cut or common), done on thin slabs
+function faceOp2(a, b, kind) {
+  const z = a.center.z;
+  const A = prism2(a, z, 1), Bs = prism2(b, z - 1, 3);
+  let r = null;
+  try { r = kind === "cut" ? A.cut(Bs) : commonAll(A, Bs); } finally { if (kind !== "cut") A.delete(); Bs.delete(); }
+  if (!r) return null;
+  const u = unified(r); if (u) { r.delete(); r = u; }
+  const f = bottomFaceOf(r, z);
+  r.delete();
+  return f;
+}
+// the middle of a drawer's front: the drawer's faces that face forward and are the shape's own
+// outside, their middle by area and the way they face on average. A knob there is centred on the
+// front you see (on any shape, not where the drawer's box is centred), at the height asked for.
+function frontMiddle(part, S, zAt) {
+  let A = 0, cx = 0, cy = 0, cz = 0, nx = 0, ny = 0, nz = 0;
+  for (const f of part.faces) {
+    try {
+      const { p: qa, n: na } = pointNormal(f, 0.5, 0.5); // jumpstart-3d: was normalAt(pointOnSurface(0.5, 0.5))
+      // facing the front (not up or down), and the shape's own outside: just out from it is
+      // 0.3 from the shape
+      if (na[1] < -0.05 && Math.abs(na[2]) < 0.85) {
+        const o = [qa[0] + na[0] * 0.3, qa[1] + na[1] * 0.3, qa[2] + na[2] * 0.3];
+        const h = nearestOnBody(S, o), d = h ? Math.hypot(h.p[0] - o[0], h.p[1] - o[1], h.p[2] - o[2]) : 0;
+        if (Math.abs(d - 0.3) < 0.08) {
+          const a = R.measureArea(f), c = f.center;
+          A += a; cx += c.x * a; cy += c.y * a; cz += c.z * a; nx += na[0] * a; ny += na[1] * a; nz += na[2] * a;
+          c.delete && c.delete();
+        }
+      }
+    } catch (e) {}
+    f.delete();
+  }
+  if (!(A > 1e-6)) return null;
+  const L = Math.hypot(nx, ny, nz) || 1;
+  const N = [nx / L, ny / L, nz / L], C = [cx / A, cy / A, zAt != null ? zAt : cz / A];
+  return { C, N, q: [C[0] + N[0] * 40, C[1] + N[1] * 40, zAt != null ? zAt : C[2] + N[2] * 40] };
+}
+// the x of a drawer's middle across its front (for a finger hole); the box middle if not found
+function frontX(part, S, fallback) {
+  try { const m = frontMiddle(part, S, null); if (m) return m.C[0]; } catch (e) {}
+  return fallback;
+}
+// a pull on a drawer front or a lid: a finger hole, a knob made with it, or a knob that comes
+// off (a peg through a hole in the front, the hole a clearance bigger). q: a point just in front
+// of the surface; dirIn: the direction into the surface. Returns { shape, extra } (extra: the
+// loose knob, or null).
+function addPull(part, q, dirIn, mode, k) {
+  const { c, hz, thick } = k;
+  if (k.S) { try { const m = frontMiddle(part, k.S, k.z); if (m) q = m.q; } catch (e) {} }
+  const at = nearestOnBody(part, q);
+  if (!at) return { shape: part, extra: null };
+  const n = at.n, p = at.p; // n: outward
+  const r = Math.max(3, Math.min(6, hz * 0.09)), stem = Math.max(5, r * 1.4), head = r * 1.9;
+  const make = (len, from) => {
+    const st = R.makeCylinder(r, len, from, n);
+    const hd = R.makeCylinder(head, r * 0.9, [from[0] + n[0] * len, from[1] + n[1] * len, from[2] + n[2] * len], n);
+    const knob = fuseAllTools(st, [hd]); st.delete(); hd.delete();
+    // soft edges on the knob when they can be made
+    try { const f = knob.fillet(r * 0.3); if (f && safeVolume(f) > 0) { knob.delete(); return f; } } catch (err) {}
+    return knob;
+  };
+  if (mode === "knob") {
+    const kn = make(stem + 1, [p[0] - n[0], p[1] - n[1], p[2] - n[2]]);
+    const f = fuseAllTools(part, [kn]); kn.delete();
+    if (!f) return { shape: part, extra: null };
+    part.delete();
+    return { shape: cleanSolid(f), extra: null };
+  }
+  // detachable: a peg right through the front wall, its hole a clearance bigger
+  const depth = thick + 0.01;
+  const hole = R.makeCylinder(r + c, depth + 2, [p[0] - n[0] * (depth + 1), p[1] - n[1] * (depth + 1), p[2] - n[2] * (depth + 1)], n);
+  const cut = part.cut(hole); hole.delete(); part.delete();
+  const kn = make(stem + depth, [p[0] - n[0] * depth, p[1] - n[1] * depth, p[2] - n[2] * depth]);
+  void dirIn;
+  return { shape: cut, extra: kn };
+}
+function storageStacked(S, F, B, o, k) {
+  const { t, c, fl, n, L, z0, z1, H, colors } = k;
+  const memo = new Map();
+  const In = (d) => { const key = d.toFixed(5); if (!memo.has(key)) { const f = insetFace(F, d); if (!f) throw new Error(`The wall (${d.toFixed(1)} mm) is too thick for this shape: make it thinner.`); memo.set(key, f); } return memo.get(key); };
+  const parts = [], knobs = [];
+  if (!o.pull) o.pull = o.finger === false ? "none" : "finger";
+  try {
+    if (o.style !== "drawers") {
+      if (H < n * (L + c + fl + 2)) throw new Error(`These ${n} bins would be too short to hold anything: use fewer bins or a shorter lip.`);
+      const cut = (m) => z0 + (H * m) / n, lid = o.lid && n > 1;
+      const wall = ringFace(F, In(t)), rebate = ringFace(F, In(t / 2)), lip = ringFace(In(t / 2 + c), In(t));
+      for (let tier = 0; tier < n; tier++) {
+        const a = cut(tier), b = cut(tier + 1), top = tier === n - 1, isLid = top && lid;
+        const list = [];
+        if (isLid) list.push([rebate, a, a + L + c], [wall, a + L + c, z1 - fl], [F, z1 - fl, z1]);
+        else {
+          const floorZ = tier ? a + L + c + fl : z0 + fl;
+          if (tier) list.push([rebate, a, a + L + c], [F, a + L + c, floorZ]);
+          else list.push([F, z0, floorZ]);
+          list.push([wall, floorZ, b]);
+          if (!top) list.push([lip, b, b + L]);
+        }
+        let sh = stackSlabs(list);
+        if (isLid && (o.pull === "knob" || o.pull === "knobOff")) {
+          const bb = bboxOf(sh), cx = (bb.min[0] + bb.max[0]) / 2, cy = (bb.min[1] + bb.max[1]) / 2;
+          const r2 = addPull(sh, [cx, cy, z1 + 50], [0, 0, -1], o.pull, { c, hz: Math.min(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1]) * 0.6, thick: fl });
+          sh = r2.shape;
+          if (r2.extra) knobs.push({ name: "Lid knob", color: "#d9875b", shape: r2.extra });
+        }
+        parts.push({ name: isLid ? "Lid" : `Bin ${tier + 1}`, color: colors[tier % colors.length], shape: sh });
+      }
+      parts.push(...knobs);
+      [wall, rebate, lip].forEach((f) => f.delete());
+      return { parts, how: "exact", info: `${n} ${lid ? "pieces: " + (n - 1) + " bin" + (n > 2 ? "s" : "") + " and a lid" : "bins"}, each locking onto the one below with a ${L} mm lip.` };
+    }
+    // drawers in a case
+    const Fi = In(t);
+    const openFace = sweepFrontFace(Fi);
+    const open = faceOp2(openFace, F, "common");
+    openFace.delete();
+    if (!open) throw new Error("No drawer fits: the inside of this shape doesn't reach the front (-Y).");
+    const zi0 = z0 + t, zi1 = z1 - t;
+    if (!(zi1 - zi0 > n * (fl + 2 * c + 4) + (n - 1) * t)) throw new Error(`${n} drawers don't fit in this height: use fewer drawers.`);
+    const gap = (zi1 - zi0 - (n - 1) * t) / n, levels = [];
+    for (let m = 0; m < n; m++) { const lo = zi0 + m * (gap + t); levels.push([lo, lo + gap]); }
+    // the case: floor, walls round each opening, shelves, top
+    const walls = faceOp2(F, open, "cut");
+    if (!walls) throw new Error("Storage: couldn't make the case's walls");
+    const caseList = [[F, z0, zi0]];
+    levels.forEach(([lo, hi], m) => { caseList.push([walls, lo, hi]); caseList.push([F, hi, m < n - 1 ? levels[m + 1][0] : z1]); });
+    parts.push({ name: "Case", color: "#9aa3ad", shape: stackSlabs(caseList) });
+    // a drawer: the opening less the walls grown by the clearance; a floor, then its own walls
+    const grown = offsetFace(walls, c);
+    const dFace = grown ? faceOp2(open, grown, "cut") : insetFace(open, c);
+    if (grown) grown.delete();
+    if (!dFace) throw new Error("Storage: the clearance doesn't leave room for a drawer");
+    const cav = insetFace(dFace, t);
+    const dRing = cav ? ringFace(dFace, cav) : null;
+    levels.forEach(([lo, hi], m) => {
+      let d = stackSlabs(dRing ? [[dFace, lo + c, lo + c + fl], [dRing, lo + c + fl, hi - c]] : [[dFace, lo + c, hi - c]]);
+      if (o.pull === "knob" || o.pull === "knobOff") {
+        const bb = bboxOf(d), hz = hi - lo - 2 * c;
+        const r2 = addPull(d, [(bb.min[0] + bb.max[0]) / 2, bb.min[1] - 50, lo + c + hz * 0.5], [0, 1, 0], o.pull, { c, hz, thick: t, S, z: lo + c + hz * 0.5 });
+        d = r2.shape;
+        if (r2.extra) knobs.push({ name: "Knob " + (m + 1), color: "#d9875b", shape: r2.extra });
+      } else if (o.pull === "finger") {
+        const bb = bboxOf(d), hz = hi - lo - 2 * c, r = Math.max(4, Math.min(13, hz * 0.17));
+        const cx = frontX(d, S, (bb.min[0] + bb.max[0]) / 2), cz = lo + c + hz * 0.62;
+        let ymax = bb.min[1];
+        // through the front only: up to the inside
+        const cyl = R.makeCylinder(r, Math.max(1, (bb.max[1] - bb.min[1]) / 2), [cx, bb.min[1] - 1, cz], [0, 1, 0]);
+        const keep = prism2(Fi, z0 - 2, H + 4);
+        const hole = cyl.cut(keep); keep.delete(); void ymax;
+        d = d.cut(hole);
+      }
+      parts.push({ name: "Drawer " + (m + 1), color: colors[m % colors.length], shape: d });
+    });
+    parts.push(...knobs);
+    [walls, dFace, open].forEach((f) => f.delete()); if (cav) cav.delete(); if (dRing) dRing.delete();
+    const sideName = STORAGE_SIDE_NAME[o.side || "front"] || "front";
+    const pullTxt = o.pull === "finger" ? ", each with a finger hole" : o.pull === "knob" ? ", each with a knob" : o.pull === "knobOff" ? ", with knobs that push into their fronts (print them separately)" : "";
+    return { parts, how: "exact", info: `A case with ${n} drawer${n > 1 ? "s" : ""} that pull out of the ${sideName}${pullTxt}.` };
+  } finally { memo.forEach((f) => f.delete()); }
+}
+// a handle bar across the open top of a lift-out bin (worked out turned, its top toward -Y): a
+// round bar from side wall to side wall at height z, set in under the rim where the rim is
+// lowest so it never stands out of the shape
+function handleBar(d, S, B, z, hz, t) {
+  try {
+    const sf = sectionFaceAt(S, z, B);
+    if (!sf) return null;
+    const segs = [];
+    for (const w of sf.f.wires) { for (const e of w.edges) { let prev = null; for (let i = 0; i <= 48; i++) { try { const v = e.pointAt(i / 48), q = [v.x, v.y]; v.delete && v.delete(); if (prev) segs.push([prev, q]); prev = q; } catch (err) {} } e.delete(); } w.delete(); }
+    sf.f.delete();
+    const frontAt = (x) => { let best = Infinity; for (const [a, b] of segs) { if ((a[0] - x) * (b[0] - x) > 0 || a[0] === b[0]) continue; const u = (x - a[0]) / (b[0] - a[0]); best = Math.min(best, a[1] + u * (b[1] - a[1])); } return best; };
+    const bb = bboxOf(d), xa = bb.min[0] + t * 0.5, xb = bb.max[0] - t * 0.5;
+    const r = Math.max(1.6, Math.min(3.5, hz * 0.1));
+    let deep = -Infinity;
+    for (let i = 0; i <= 40; i++) { const f = frontAt(xa + ((xb - xa) * i) / 40); if (f < Infinity) deep = Math.max(deep, f); }
+    if (!(deep > -Infinity)) return null;
+    const y = deep + r + 1.5;
+    if (y + r > bb.max[1] - t - 2) return null;
+    const cyl = R.makeCylinder(r, xb - xa, [xa, y, z], [1, 0, 0]);
+    // only where the drawer is (its walls hold the ends)
+    const keep = R.makeBox([bb.min[0], bb.min[1] - 1, bb.min[2]], [bb.max[0], bb.max[1] + 1, bb.max[2]]);
+    const Sc = S.clone(), inS = commonAll(cyl, Sc); cyl.delete(); Sc.delete();
+    if (!inS) { keep.delete(); return null; }
+    const out = commonAll(inS, keep); keep.delete();
+    return out;
+  } catch (e) { return null; }
+}
+// a flat face extruded straight up from z by h
+function prism2(face, z, h) {
+  const bz = face.center.z;
+  const f = face.clone().translate([0, 0, z - bz]); // (translate uses up its shape)
+  const sh = R.basicFaceExtrusion(f, new R.Vector([0, 0, h]));
+  f.delete();
+  return sh;
+}
+function bottomFaceOf(solid, z) {
+  let best = null;
+  for (const f of solid.faces) {
+    let keep = false;
+    try { const c = f.center; keep = f.geomType === "PLANE" && Math.abs(c.z - z) < 1e-4; } catch (e) {}
+    if (keep && !best) best = f; else f.delete();
+  }
+  return best;
+}
+// a flat face (on a horizontal plane) and everything in front of it (toward -Y), as one face:
+// the room a drawer needs to slide out. Built from the face's top edge, column by column; it is
+// kept a hair below that edge, so the face itself (joined to it later) gives the exact back.
+// A drawer on a round shape: only the part of the room whose front is near the front-most
+// point, so the drawer's front faces forward (on a ball, about 45° each way, not right round
+// the sides) and a knob or finger hole in its middle is plainly the middle. A flat-fronted room
+// is kept whole.
+function frontWindow(D) {
+  try {
+    const segs = [];
+    for (const w of D.wires) { for (const e of w.edges) { let prev = null; for (let i = 0; i <= 48; i++) { try { const v = e.pointAt(i / 48), q = [v.x, v.y]; v.delete && v.delete(); if (prev) segs.push([prev, q]); prev = q; } catch (err) {} } e.delete(); } w.delete(); }
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [a] of segs) { x0 = Math.min(x0, a[0]); x1 = Math.max(x1, a[0]); y0 = Math.min(y0, a[1]); y1 = Math.max(y1, a[1]); }
+    const W = x1 - x0, Dp = y1 - y0;
+    if (!(W > 1 && Dp > 1)) return D;
+    // the front of the room above x: its lowest crossing
+    const frontAt = (x) => { let best = Infinity; for (const [a, b] of segs) { if ((a[0] - x) * (b[0] - x) > 0 || a[0] === b[0]) continue; const t = (x - a[0]) / (b[0] - a[0]); best = Math.min(best, a[1] + t * (b[1] - a[1])); } return best; };
+    const N = 120, xs = [], fy = [];
+    for (let i = 0; i <= N; i++) { const x = x0 + 1e-6 + ((W - 2e-6) * i) / N; xs.push(x); fy.push(frontAt(x)); }
+    let iF = 0; for (let i = 1; i <= N; i++) if (fy[i] < fy[iF] - 1e-9) iF = i;
+    // the front-most stretch: the run of x round the front-most point (the middle of it, if the
+    // front is flat) whose front is within 18% of the room's depth
+    const lim = fy[iF] + Dp * 0.18;
+    let iA = iF, iB = iF;
+    while (iB < N && fy[iB + 1] <= lim) iB++;
+    // (the middle of a flat front, not its first point)
+    let iM = iF; { let i = iF, j = iF; const f1 = fy[iF] + Dp * 0.01; while (i > 0 && fy[i - 1] <= f1) i--; while (j < N && fy[j + 1] <= f1) j++; iM = Math.round((i + j) / 2); }
+    iA = iM; iB = iM;
+    while (iA > 0 && fy[iA - 1] <= lim) iA--;
+    while (iB < N && fy[iB + 1] <= lim) iB++;
+    let xa = xs[iA], xb = xs[iB];
+    if (xb - xa > W * 0.9) return D;
+    // never narrower than half the room, kept round the front-most point
+    const xm = xs[iM], half = Math.max((xb - xa) / 2, W * 0.27);
+    xa = Math.max(x0, Math.min(xa, xm - half)); xb = Math.min(x1, Math.max(xb, xm + half));
+    const z = D.center.z;
+    const sk = new R.BlueprintSketcher(); sk.movePointerTo([xa, y0 - 10]); sk.lineTo([xb, y0 - 10]); sk.lineTo([xb, y1 + 10]); sk.lineTo([xa, y1 + 10]);
+    const rect = new R.Drawing(sk.close()).sketchOnPlane("XY", z).face();
+    const nd = faceOp2(D, rect, "common"); rect.delete();
+    if (nd) { D.delete(); return nd; }
+  } catch (e) {}
+  return D;
+}
+function sweepFrontFace(face) {
+  // the face's outline as a fine polyline
+  const loops = [];
+  for (const w of face.wires) {
+    const ring = [];
+    for (const e of w.edges) { const seg = []; for (let i = 0; i <= 48; i++) { try { const v = e.pointAt(i / 48); seg.push([v.x, v.y]); v.delete && v.delete(); } catch (err) {} } e.delete(); ring.push(seg); }
+    w.delete();
+    loops.push(ring);
+  }
+  const segs = [];
+  for (const ring of loops) for (const seg of ring) for (let i = 0; i + 1 < seg.length; i++) segs.push([seg[i], seg[i + 1]]);
+  const z = face.center.z;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity;
+  for (const [a] of segs) { x0 = Math.min(x0, a[0]); x1 = Math.max(x1, a[0]); y0 = Math.min(y0, a[1]); }
+  // the top of the face above x: the highest crossing of the outline
+  const topAt = (x) => {
+    let best = -Infinity;
+    for (const [a, b] of segs) {
+      if ((a[0] - x) * (b[0] - x) > 0 || a[0] === b[0]) { if (a[0] === x) best = Math.max(best, a[1]); continue; }
+      const t = (x - a[0]) / (b[0] - a[0]);
+      best = Math.max(best, a[1] + t * (b[1] - a[1]));
+    }
+    return best;
+  };
+  // columns whose step stays under the top everywhere along them (so they never reach behind
+  // the face into the back wall); the face itself, joined on, gives the exact back
+  const K = 200, step = (x1 - x0) / K, low = [];
+  for (let k = 0; k < K; k++) {
+    let m = Infinity;
+    for (let s2 = 0; s2 <= 6; s2++) { const x = Math.min(x1 - 1e-9, Math.max(x0 + 1e-9, x0 + (k + s2 / 6) * step)); const tp = topAt(x); if (tp > -Infinity) m = Math.min(m, tp); }
+    low.push(m === Infinity ? y0 : m - 0.02);
+  }
+  const poly = [[x0, y0 - 50]];
+  for (let k = 0; k < K; k++) { poly.push([x0 + k * step, low[k]]); poly.push([x0 + (k + 1) * step, low[k]]); }
+  poly.push([x1, y0 - 50]);
+  const sk = new R.BlueprintSketcher();
+  sk.movePointerTo(poly[0]);
+  for (let i = 1; i < poly.length; i++) if (Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]) > 1e-9) sk.lineTo(poly[i]);
+  const sweep = new R.Drawing(sk.close()).sketchOnPlane("XY", z).face();
+  // joined in 3D (thin slabs), which merges cleanly, then the bottom face taken back
+  const a = prism2(sweep, z, 1), b = prism2(face, z, 1);
+  sweep.delete();
+  const both = fuseAllTools(a, [b]);
+  a.delete(); b.delete();
+  if (!both) throw new Error("Storage: couldn't work out where the drawers slide");
+  const u = unified(both); if (u) both.delete();
+  const sol = u || both;
+  const f = bottomFaceOf(sol, z);
+  sol.delete();
+  if (!f) throw new Error("Storage: couldn't work out where the drawers slide");
+  return f;
+}
+
 // ---------------------------------------------------------------- freehand router
 // A groove cut along strokes drawn on the body. Each stroke stores, per point, where it lies on
 // the surface (p), the surface's outward normal there (n) and how deep to cut (d), all in the
@@ -2071,6 +3293,11 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
       lastFillReport = result.report;
       return result.shape;
     }
+    case "honeycomb": {
+      const out = paperHoneycomb(shape, mod);
+      if (out !== shape) shape.delete();
+      return out;
+    }
     case "bend": {
       // Bender (fold like sheet metal, or curve into an arc): the exact shape is meshed (closed,
       // shared points), sliced finely across the bend, every point moved, and a solid made again
@@ -2202,15 +3429,57 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
         out = fuseMany([shape.clone(), ...parts.map((x) => x.clone())]);
         for (const x of parts) x.delete();
       }
-      tool.delete(); shape.delete();
+      tool.delete();
       if (out) { const c = dropSheets(out); if (c) { out.delete(); out = c; } }
+      if (out && mod.op === "cut" && !(node && node.crumbs)) { const c = dropCrumbs(out, shape); if (c) { out.delete(); out = c; } }
+      shape.delete(); // jumpstart-3d: after dropCrumbs, which looks at the solids it had
+      return out;
+    }
+    case "piece": {
+      // one piece of a body a cut went right through (the others became their own bodies): the
+      // solid whose middle is nearest the one recorded, of a like size
+      if (!Array.isArray(mod.c) || !(mod.c.length === 3 && mod.c.every(Number.isFinite))) throw new Error("This piece step is damaged. Delete it from the timeline."); // jumpstart-3d
+      { const c = dropSheets(shape); if (c) { shape.delete(); shape = c; } } // jumpstart-3d: mesh.pieces was counted without zero-thickness sheets too
+      const parts = solidsOf(shape);
+      shape.delete();
+      // jumpstart-3d: n: how many pieces the cut made when they were separated; all: every piece's { c, v } (the same list on each body), i: this body's.
+      // The pieces are matched to the list one to one, so after an edit no two bodies show the same piece and none is lost without a word
+      const count = Array.isArray(mod.all) ? mod.all.length : mod.n;
+      if (count > 0 && parts.length !== count) {
+        const now = parts.length;
+        parts.forEach((x) => x.delete());
+        throw new Error(`This cut now leaves ${now} piece${now === 1 ? "" : "s"}, it left ${count} when they were separated. Undo the change, or delete the separated pieces and separate them again.`);
+      }
+      if (Array.isArray(mod.all) && mod.all[mod.i]) {
+        const at = matchPieces(parts.map((x) => ({ c: centerOfMass(x), v: Math.abs(safeVolume(x)) || 0 })), mod.all)[mod.i];
+        const mine = parts[at].clone();
+        parts.forEach((x) => x.delete());
+        return mine;
+      }
+      let best = null, bd = Infinity;
+      for (const x of parts) {
+        const v = Math.abs(safeVolume(x)) || 0, c = centerOfMass(x);
+        const ratio = mod.v > 0 ? Math.max(v / mod.v, mod.v / Math.max(v, 1e-12)) : 1;
+        const d = Math.hypot(c[0] - mod.c[0], c[1] - mod.c[1], c[2] - mod.c[2]) + (ratio > 3 ? 1e6 : 0) + Math.log(ratio);
+        if (d < bd) { bd = d; best = x; }
+      }
+      const out = best ? best.clone() : null;
+      parts.forEach((x) => x.delete());
+      if (!out) throw new Error("This piece is no longer there");
       return out;
     }
     // jumpstart-3d: a persisted piece selector re-evaluates the copied history.
     case "keeppiece": {
       if (mod.src === "import" && node) return importPart(shape, mod, node); // jumpstart-3d: STEP parts (#173)
-      const pieces = solidPieces(shape);
+      let pieces = solidPieces(shape);
       shape.delete();
+      // jumpstart-3d: a design split before crumbs were dropped counted them: fewer pieces than it recorded means the body is cut again with its crumbs kept
+      if (!mod.sole && node && !node.crumbs && pieces.length < mod.count) {
+        const whole = evalNode({ ...node, mods: node.mods.slice(0, -1), crumbs: "keep" });
+        let before = [];
+        try { before = solidPieces(whole); } finally { whole.delete(); }
+        if (before.length === mod.count) { pieces.forEach(p => p.delete()); pieces = before; } else before.forEach(p => p.delete());
+      }
       if (mod.sole && pieces.length !== mod.count) {
         // jumpstart-3d: a lone kept piece (the rest were near-empty films): keep the significant solids, whatever the count is now
         let keep = pieces.filter(p => !isNearEmpty(Math.abs(safeVolume(p)), (() => { try { return R.measureArea(p); } catch (e) { return 0; } })()));
@@ -2454,7 +3723,7 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
       return out;
     }
     case "emboss": {
-      const tool = embossTool(mod);
+      const tool = embossTool(mod, shape);
       // jumpstart-3d: narrow cylinder letters are separate tools, including overlapping pairs.
       const tools = Array.isArray(tool) ? tool : [tool];
       let out;
@@ -2541,6 +3810,23 @@ function applyMod(shape, mod, node) { // jumpstart-3d: STEP parts (#173). node: 
   }
 }
 
+// jumpstart-3d: which of the solids now ({ c, v }) is which of the pieces recorded (as many): the pairing with the smallest total of distance moved
+// and change of size. Returns the solid's index for each recorded piece
+function matchPieces(now, was) {
+  const cost = was.map((w) => now.map((s) => Math.hypot(s.c[0] - w.c[0], s.c[1] - w.c[1], s.c[2] - w.c[2]) + Math.cbrt(Math.max(s.v, w.v)) * Math.abs(Math.log(Math.max(s.v, 1e-9) / Math.max(w.v, 1e-9)))));
+  const at = was.map((_, i) => i);
+  // nearest pairs first, then swaps while they help
+  const pairs = cost.flatMap((row, i) => row.map((d, j) => [d, i, j])).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  const doneI = new Set(), doneJ = new Set();
+  for (const [, i, j] of pairs) if (!doneI.has(i) && !doneJ.has(j)) { at[i] = j; doneI.add(i); doneJ.add(j); }
+  for (let better = true, pass = 0; better && pass < 50; pass++) {
+    better = false;
+    for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length; b++) {
+      if (cost[a][at[b]] + cost[b][at[a]] < cost[a][at[a]] + cost[b][at[b]] - 1e-9) { [at[a], at[b]] = [at[b], at[a]]; better = true; }
+    }
+  }
+  return at;
+}
 // ---------------------------------------------------------------- pattern (jumpstart-3d: pattern)
 // A Pattern mod repeats features (mod.feats: resolved copies of earlier mods, filled in by resolveNode) or
 // the whole shape so far (mod.what "shape"). Vectors are in the body's own coordinates, so the copies follow
@@ -2623,6 +3909,13 @@ function applyPattern(shape, mod) {
 // offset copies of the whole body are subtracted and the openings cut through.
 function shellSolid(shape, t, open, dir, vIn, method = "auto", detail = 1) {
   const T0 = Date.now();
+  // a straight-sided shape (an extruded outline, however curvy) opened at its top or bottom:
+  // the wall is the outline moved in exactly, in 2D, so its edges are as clean as the shape's
+  if (method === "auto" || method === "exact") {
+    const p = prismShell(shape, t, open, dir, vIn);
+    if (typeof process !== "undefined" && process.env && process.env.SHELL_T) console.log("prism shell", p ? "ok" : "no", Date.now() - T0, "ms");
+    if (p) return p;
+  }
   // a method picked by the user
   if (method === "exact") return shellSolidOffset(shape, t, open, dir, vIn);
   if (method === "slices") return sliceShell(shape, t, open, dir);
@@ -2674,6 +3967,125 @@ function shellSolid(shape, t, open, dir, vIn, method = "auto", detail = 1) {
   // anything else: the distance-field wall
   return sdfShell(shape, t, open, dir);
 }
+// The shell of a straight-sided shape (an outline pushed straight out, along any direction), with
+// any open faces being its flat ends: the shape is turned so its sides stand upright, the wall is
+// worked out from the end outline moved in (or out) exactly in 2D, then turned back. Outlines of
+// long free-form curves (traced or drawn by hand) are moved in as a fine chain of straight
+// pieces (within a few thousandths of a mm of the curve). Null when the shape isn't like that.
+function prismShell(shape, t, open, dir, vIn) {
+  // the ways the shape could stand: along an open face's normal, else along x, y or z
+  const axes = [];
+  const opens = [];
+  for (const f of shape.faces) {
+    if (!open.has(f.hashCode)) { f.delete(); continue; }
+    try {
+      if (f.geomType !== "PLANE") { f.delete(); return null; }
+      const n = f.normalAt(), c = f.center; opens.push({ n: [n.x, n.y, n.z], c: [c.x, c.y, c.z] }); n.delete && n.delete(); c.delete && c.delete();
+    } catch (e) { f.delete(); return null; }
+    f.delete();
+  }
+  if (opens.length > 2) return null;
+  let keptArea = 0;
+  for (const f of shape.faces) { if (!open.has(f.hashCode)) try { keptArea += R.measureArea(f); } catch (e) {} f.delete(); }
+  // jumpstart-3d: the normal turned to point up, right or back (the absolute value of each part turned a sloping normal into another direction)
+  if (opens.length) { const n = opens[0].n, big = n.reduce((a, b) => (Math.abs(b) > Math.abs(a) + 1e-9 ? b : a)); axes.push(n.map((v) => (big < 0 ? -v : v))); } else axes.push([0, 0, 1], [1, 0, 0], [0, 1, 0]);
+  for (const ax of axes) {
+    // a turn taking ax to +z (column-major)
+    const z = ax, L = Math.hypot(...z); z[0] /= L; z[1] /= L; z[2] /= L;
+    const ref = Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let x = [ref[1] * z[2] - ref[2] * z[1], ref[2] * z[0] - ref[0] * z[2], ref[0] * z[1] - ref[1] * z[0]];
+    const xl = Math.hypot(...x); x = x.map((v) => v / xl);
+    const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+    const isZ = Math.abs(z[2] - 1) < 1e-12;
+    // rows x, y, z: world -> standing
+    const rot = isZ ? null : [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, 0, 0, 0, 1];
+    const inv = isZ ? null : [x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, 0, 0, 0, 1];
+    const toS = (p) => (isZ ? p : [x[0] * p[0] + x[1] * p[1] + x[2] * p[2], y[0] * p[0] + y[1] * p[1] + y[2] * p[2], z[0] * p[0] + z[1] * p[1] + z[2] * p[2]]);
+    let S = null, F = null, made = [];
+    try {
+      S = isZ ? shape.clone() : transformShape(shape.clone(), rot);
+      const B = bboxOf(S), z0 = B.min[2], z1 = B.max[2], H = z1 - z0;
+      if (!(H > 2 * t + 0.2)) { S.delete(); continue; }
+      F = uprightProfile(S, B);
+      if (!F) { S.delete(); continue; }
+      // which ends are open
+      let openBot = false, openTop = false, okEnds = true;
+      const eps = Math.max(1e-3, H * 1e-4);
+      for (const o of opens) { const cz = toS(o.c)[2]; if (Math.abs(cz - z0) < eps) openBot = true; else if (Math.abs(cz - z1) < eps) openTop = true; else okEnds = false; }
+      if (!okEnds) { S.delete(); F.delete(); continue; }
+      // (each flat end is one face, or the open face would be only part of the end)
+      let nTop = 0, nBot = 0;
+      for (const f of S.faces) { try { if (f.geomType === "PLANE") { const c = f.center, cz = c.z; c.delete && c.delete(); if (Math.abs(cz - z0) < eps) nBot++; else if (Math.abs(cz - z1) < eps) nTop++; } } catch (e) {} f.delete(); }
+      if ((openBot && nBot !== 1) || (openTop && nTop !== 1)) { S.delete(); F.delete(); continue; }
+      // the outline moved exactly (smooth walls); an outline of very many pieces, or one the
+      // exact offset can't do, as a fine chain of straight pieces instead
+      // (lines, arcs and drawn curves of a few pieces each, as sketches make, offset well;
+      // long free-form curves, as traced outlines have, can take very long, so they go as pieces)
+      let nE = 0, easy = true;
+      for (const e of F.edges) { nE++; let g = ""; try { g = e.geomType; } catch (er) {} if (g !== "LINE" && g !== "CIRCLE" && g !== "ELLIPSE" && g !== "BEZIER_CURVE") easy = false; e.delete(); }
+      const tries = easy && nE <= 150 ? ["exact", "poly"] : ["poly"];
+      const prismZ = (face, a, b) => prism2(face, a, b - a);
+      let out = null, P = F;
+      for (const how of tries) {
+      if (P !== F) P.delete();
+      P = how === "exact" ? F : polygonFace(F, 0.15) || F;
+      if (how === "poly" && P === F && tries.length > 1) break;
+      try {
+      if (dir === "in") {
+        // the shape less its inside (the outline moved in), through any open end
+        const Fi = insetFace(P, t);
+        if (!Fi) throw new Error("too thick");
+        made.push(Fi);
+        const a = openBot ? z0 - 1 : z0 + t, b = openTop ? z1 + 1 : z1 - t;
+        if (!(b - a > 0.05)) throw new Error("too thin");
+        const cav = prismZ(Fi, a, b);
+        out = S.cut(cav); cav.delete();
+      } else {
+        // a wall outside the shape (or half out, half in): flat slabs of the outline, the ring
+        // between the outlines, and the outline again, glued (quick and exact)
+        const ho = dir === "both" ? t / 2 : t, hi = dir === "both" ? t / 2 : 0;
+        const Fo = offsetFace(P, ho);
+        if (!Fo) throw new Error("no outset");
+        made.push(Fo);
+        const Fi = hi ? insetFace(P, hi) : P;
+        if (!Fi) throw new Error("too thick");
+        if (hi) made.push(Fi);
+        const ring = ringFace(Fo, Fi);
+        if (!ring) throw new Error("no ring");
+        made.push(ring);
+        const list = [];
+        const lo = openBot ? z0 : z0 + hi, up = openTop ? z1 : z1 - hi;
+        if (!openBot) list.push([Fo, z0 - ho, z0 + hi]);
+        list.push([ring, lo, up]);
+        if (!openTop) list.push([Fo, z1 - hi, z1 + ho]);
+        out = stackSlabs(list);
+      }
+        // the wall holds about (the kept surface) x (the thickness): a wrong offset doesn't
+        const v0 = out ? safeVolume(out) : 0;
+        if (out && !(v0 > keptArea * t * 0.6 && v0 < keptArea * t * 1.4 && (dir !== "in" || v0 < vIn * 0.999))) { out.delete(); out = null; }
+      } catch (e) { out = null; }
+      if (!out) { made.forEach((m) => { try { m.delete(); } catch (er) {} }); made = []; }
+      if (out) break;
+      }
+      if (!out) throw new Error("no shell");
+      const u = unified(out); if (u) { out.delete(); out = u; }
+      const v = safeVolume(out);
+      // a wall: less than the shape inside, more than nothing
+      const sane = dir === "in" ? v > 1e-3 && v < vIn * 0.999 : v > 1e-3;
+      if (!sane) { out.delete(); out = null; }
+      const res = out && !isZ ? transformShape(out, inv) : out;
+      made.forEach((m) => m.delete()); made = [];
+      if (P !== F) P.delete();
+      F.delete(); S.delete();
+      if (res) return res;
+    } catch (e) {
+      made.forEach((m) => { try { m.delete(); } catch (er) {} });
+      try { if (F) F.delete(); } catch (er) {}
+      try { if (S) S.delete(); } catch (er) {}
+    }
+  }
+  return null;
+}
 // jumpstart-3d: shell hang guard (wall equals a fillet radius). When the offset distance matches the radius of a round
 // face (a fillet's cylinder, a corner's sphere, a torus tube), that face shrinks to nothing and OpenCascade's offset
 // loops for minutes while it eats gigabytes. Within 0.25% of a radius the wall is made 0.5% thinner, or 0.5% thicker
@@ -2694,6 +4106,11 @@ function offsetHitsRadius(shape, d) {
     f.delete();
   }
   return hit;
+}
+// jumpstart-3d: the same guard for an offset of the whole body (Storage from Shape, raised text on a curved face): the distance to use, or 0 when every one meets a radius
+function clearOfRadii(shape, d) {
+  const w = [1, 0.995, 1.005].find((k) => !offsetHitsRadius(shape, Math.abs(d) * k));
+  return w ? d * w : 0;
 }
 // end jumpstart-3d
 // jumpstart-3d: an offset by d is only regular where every curve is wider than d; at d equal to a curve's radius the offset
@@ -2809,7 +4226,8 @@ function shellSolidOffset(shape, t, open, dir, vIn, check = false) {
   // offset-and-subtract
   let outer = null, inner = null, walls = null;
   try {
-    // jumpstart-3d: the checked first try (check) runs only offsetSolid's quick attempts (firstOnly), in the three calls below
+    // jumpstart-3d: the checked first try (check) runs only offsetSolid's quick attempts (firstOnly), in the calls below;
+    // and a closed wall must hold what the bigger solid has over the smaller one inside it (a cut that took nothing out is no hollow)
     if (dir === "in") { inner = offsetSolid(shape, -t, vIn, false, check); if (!inner) return null; walls = shape.cut(inner); }
     else if (dir === "out") { outer = offsetSolid(shape, t, vIn, true, check); if (!outer) return null; walls = outer.cut(shape); }
     else {
@@ -2818,13 +4236,17 @@ function shellSolidOffset(shape, t, open, dir, vIn, check = false) {
       walls = outer.cut(inner);
     }
     if (!walls || !(safeVolume(walls) > 1e-6)) return null;
+    if (!open.size && !check) {
+      const want = safeVolume(outer || shape) - safeVolume(inner || shape);
+      if (Math.abs(safeVolume(walls) - want) > Math.abs(want) * 0.05) return null;
+    }
     // jumpstart-3d: the wall check of the closed free-form hollow (t is the guard-adjusted wall the offset used)
     if (check) {
       const clear = dir === "in" ? wallClear(inner, shape, t) : dir === "out" ? wallClear(outer, shape, t) : wallClear(inner, shape, t / 2) && wallClear(outer, shape, t / 2);
       if (!clear) return null;
     }
     // end jumpstart-3d
-    if (!open.size) { const w = walls; walls = null; return w; }
+    if (!open.size) { const w = sane(walls); walls = null; return w; }
     // the hollow inside, which each opening reaches
     const cavity = dir === "out" ? shape : inner;
     const tools = [];
@@ -3219,41 +4641,53 @@ function validSolid(sh) {
 }
 // The whole body grown (d > 0) or shrunk (d < 0) by |d|, as a solid. (jumpstart-3d: firstOnly = only the two Arc joins and the simple offset, not the Intersection join)
 function offsetSolid(shape, d, vIn, grows, firstOnly = false) {
-  let vol; // the volume good() measured last, for inFixedOrder
-  const good = (sh) => { const v = vol = safeVolume(sh); return v > 1e-6 && (grows ? v > vIn * 1.0005 : v < vIn * 0.9995); };
+  // the volume an offset adds or takes is about (surface area) x distance: OpenCascade sometimes
+  // "succeeds" with a piece of the body (a filleted, joined block came back missing a sliver
+  // instead of a whole skin), which made a hollow that wasn't hollow and looked bent out of shape
+  let area = 0;
+  for (const f of shape.faces) { try { area += R.measureArea(f); } catch (e) {} f.delete(); }
+  const span = area * Math.abs(d);
+  let vol; // jumpstart-3d: the volume good() measured last, for inFixedOrder
+  // jumpstart-3d: a wall about as thick as the body itself adds more than 3 x area x distance (a 10 mm cube grown by 10 mm: 3.3 x);
+  // it is right as long as it stays inside the body's box grown by the distance
+  const bb = bboxOf(shape), boxMax = (Math.min(...bb.size) < 4 * Math.abs(d)) ? bb.size.reduce((a, s) => a * (s + 2 * Math.abs(d)), 1) * 1.001 : 0;
+  const good = (sh) => {
+    const v = vol = safeVolume(sh); // jumpstart-3d: vol
+    if (!(v > 1e-6 && (grows ? v > vIn * 1.0005 : v < vIn * 0.9995))) return false;
+    if (!(span > 0)) return true;
+    const ch = Math.abs(v - vIn) / span;
+    return grows ? ch > 0.5 && (ch < 3 || v <= boxMax) : ch > 0.3 && ch < 1.6;
+  };
   const attempts = [
-    (b) => b.PerformByJoin(shape.wrapped, d, 1e-3, OC.BRepOffset_Mode.BRepOffset_Skin, false, false, OC.GeomAbs_JoinType.GeomAbs_Arc, false),
-    (b) => b.PerformByJoin(shape.wrapped, d, 1e-3, OC.BRepOffset_Mode.BRepOffset_Skin, true, false, OC.GeomAbs_JoinType.GeomAbs_Arc, false),
-    (b) => b.PerformByJoin(shape.wrapped, d, 1e-2, OC.BRepOffset_Mode.BRepOffset_Skin, true, false, OC.GeomAbs_JoinType.GeomAbs_Intersection, false),
-    (b) => b.PerformBySimple(shape.wrapped, d),
+    (b, w) => b.PerformByJoin(w, d, 1e-3, OC.BRepOffset_Mode.BRepOffset_Skin, false, false, OC.GeomAbs_JoinType.GeomAbs_Arc, false),
+    (b, w) => b.PerformByJoin(w, d, 1e-3, OC.BRepOffset_Mode.BRepOffset_Skin, true, false, OC.GeomAbs_JoinType.GeomAbs_Arc, false),
+    (b, w) => b.PerformByJoin(w, d, 1e-2, OC.BRepOffset_Mode.BRepOffset_Skin, true, false, OC.GeomAbs_JoinType.GeomAbs_Intersection, false),
+    (b, w) => b.PerformBySimple(w, d),
   ];
-  for (const run of firstOnly ? [attempts[0], attempts[1], attempts[3]] : attempts) { // jumpstart-3d: firstOnly = the two Arc joins and the simple offset
-    const b = new OC.BRepOffsetAPI_MakeOffsetShape();
-    let res = null;
-    try {
-      run(b);
-      if (b.IsDone()) {
-        let sh = R.cast(b.Shape());
-        sh = asSolid(sh);
-        if (sh && good(sh)) res = inFixedOrder(sh, vol); else if (sh) sh.delete();
-      }
-    } catch (e) { res = null; }
-    b.delete();
-    if (res) return res;
-  }
-  if (firstOnly) return null; // jumpstart-3d: the checked first try of a free-form hollow stops before the Intersection join and the unified retry (20+ s to fail on lofts)
-  // last resort for unified faces
-  const u = unified(shape);
-  if (u) {
-    const b = new OC.BRepOffsetAPI_MakeOffsetShape();
-    let res = null;
-    try {
-      b.PerformByJoin(u.wrapped, d, 1e-2, OC.BRepOffset_Mode.BRepOffset_Skin, true, false, OC.GeomAbs_JoinType.GeomAbs_Arc, false);
-      if (b.IsDone()) { const sh = asSolid(R.cast(b.Shape())); if (sh && good(sh)) res = inFixedOrder(sh, vol); else if (sh) sh.delete(); }
-    } catch (e) {}
-    b.delete(); u.delete();
-    if (res) return res;
-  }
+  // faces split by joins and cuts (a flat top in two pieces) trip the offset: the merged copy
+  // goes first when merging changed anything
+  // jumpstart-3d: a merged copy with a face that has no edges left (a whole torus becomes one) is not used: OpenCascade cuts nothing with it
+  const nFaces = (sh) => { let n = 0; for (const f of sh.faces) { n++; const es = f.edges; if (!es.length) n = Infinity; es.forEach((e) => e.delete()); f.delete(); } return n; };
+  // jumpstart-3d: firstOnly (the checked first try of a free-form hollow) stops before the merged copy and the Intersection join (20+ s to fail on lofts)
+  const u = firstOnly ? null : unified(shape);
+  const srcs = u && nFaces(u) < nFaces(shape) ? [u, shape] : [shape];
+  const runs = firstOnly ? [attempts[0], attempts[1], attempts[3]] : attempts;
+  try {
+    for (const src of srcs) for (const run of runs) {
+      const b = new OC.BRepOffsetAPI_MakeOffsetShape();
+      let res = null;
+      try {
+        run(b, src.wrapped);
+        if (b.IsDone()) {
+          let sh = R.cast(b.Shape());
+          sh = asSolid(sh);
+          if (sh && good(sh)) res = inFixedOrder(sh, vol); else if (sh) sh.delete();
+        }
+      } catch (e) { res = null; }
+      b.delete();
+      if (res) return res;
+    }
+  } finally { if (u) u.delete(); }
   return null;
 }
 // jumpstart-3d: OpenCascade's offset builder returns a solid's faces (and shells) in an order that depends on where its
@@ -3801,7 +5235,10 @@ export function cylinderInfo(shape, q) {
     let best = null, bd = Infinity;
     for (const f of faces) {
       if (f.geomType !== "CYLINDRE") continue;
-      const d = dist(f.center.toTuple(), q.c);
+      let d = dist(f.center.toTuple(), q.c);
+      // a radius hint (makers that thread several faces on one axis) picks the right one of
+      // faces whose middles sit at the same spot
+      if (q.r > 0) { const s = surfaceSig(f); if (s) d += 4 * Math.abs(s.r - q.r); }
       if (d < bd) { bd = d; best = f; }
     }
     if (!best) throw new Error("Thread: pick a cylindrical face (a round hole or a round boss)");
@@ -3810,6 +5247,9 @@ export function cylinderInfo(shape, q) {
     const o = sig.o, d = sig.d;
     let t0 = Infinity, t1 = -Infinity, side = 0;
     const P = (p) => [p.X(), p.Y(), p.Z()];
+    // each face's span along the axis; only the faces that run on from the picked one count (a
+    // spigot and a socket of the same size on one axis, far apart, are two threads, not one)
+    const spans = [];
     for (const f of group) {
       const ad = new OC.BRepAdaptor_Surface(f.wrapped, true);
       try {
@@ -3818,10 +5258,21 @@ export function cylinderInfo(shape, q) {
         const uv = OC.BRepTools.UVBounds(f.wrapped, 0, 0, 0, 0);
         const base = (loc[0] - o[0]) * d[0] + (loc[1] - o[1]) * d[1] + (loc[2] - o[2]) * d[2];
         const k = dir[0] * d[0] + dir[1] * d[1] + dir[2] * d[2];
-        for (const v of [uv.VMin, uv.VMax]) { const t = base + v * k; t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
+        let a0 = Infinity, a1 = -Infinity;
+        for (const v of [uv.VMin, uv.VMax]) { const t = base + v * k; a0 = Math.min(a0, t); a1 = Math.max(a1, t); }
+        spans.push({ f, a0, a1 });
         const reversed = f.wrapped.Orientation() === OC.TopAbs_Orientation.TopAbs_REVERSED;
         if (f === best) side = (pos.Direct() ? 1 : -1) * (reversed ? -1 : 1);
       } finally { ad.delete(); }
+    }
+    {
+      const b0 = spans.find((s) => s.f === best);
+      t0 = b0.a0; t1 = b0.a1;
+      const tol = 1e-4;
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const s of spans) if (!s.used && s.a1 >= t0 - tol && s.a0 <= t1 + tol) { s.used = true; if (s.a0 < t0 || s.a1 > t1) { t0 = Math.min(t0, s.a0); t1 = Math.max(t1, s.a1); grew = true; } }
+      }
     }
     // a radial direction perpendicular to the axis
     const a = Math.abs(d[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -3856,6 +5307,39 @@ function helixWire(pitch, height, radius, center, dir, left, shift = 0) {
 }
 // ---------------------------------------------------------------- emboss / deboss text
 // one drawing per letter, each centred on its own middle; u = its middle along the line
+// a traced picture ({ loops in pixels, y down; W, H }) as a drawing size mm tall, centred
+function picDrawing(pic, size) {
+  const k = size / Math.max(1, pic.H);
+  const bps = [];
+  for (const r of pic.loops || []) {
+    const pts = r.map((q) => [(q[0] - pic.W / 2) * k, (pic.H / 2 - q[1]) * k]);
+    if (pts.length < 3) continue;
+    const sk = new R.BlueprintSketcher();
+    sk.movePointerTo(pts[0]);
+    for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) > 1e-6) sk.lineTo(pts[i]);
+    try { bps.push(sk.close()); } catch (e) {}
+  }
+  if (!bps.length) throw new Error("The picture has no outlines to raise");
+  return new R.Drawing(R.organiseBlueprints(bps));
+}
+// the picture cut into upright strips, each placed on the surface like a letter, so it wraps
+// round a curved face (one piece on a flat one would do, the strips simply line up there)
+function picGlyphs(pic, size) {
+  const d = picDrawing(pic, size);
+  const [[x0, y0], [x1, y1]] = d.boundingBox.bounds;
+  const w = x1 - x0, K = Math.max(1, Math.min(24, Math.round(w / Math.max(2, size / 5))));
+  if (K === 1) return [{ d, u: 0 }];
+  const sw = w / K, out = [];
+  for (let i = 0; i < K; i++) {
+    const cx = x0 + (i + 0.5) * sw;
+    try {
+      const rect = R.drawRectangle(sw + 0.002, (y1 - y0) + 2).translate(cx, (y0 + y1) / 2);
+      const part = d.clone().intersect(rect);
+      if (part && part.innerShape) out.push({ d: part.translate(-cx, 0), u: cx });
+    } catch (e) {}
+  }
+  return out.length ? out : [{ d, u: 0 }];
+}
 function glyphDrawings(t) {
   const str = String(t.str || "");
   if (!str.trim()) throw new Error("Type some text first");
@@ -3871,7 +5355,7 @@ function glyphDrawings(t) {
     const adv = font.getAdvanceWidth(str.slice(0, i), fontSize);
     const pb = font.getPath(ch, 0, 0, fontSize).getBoundingBox();
     if (!(pb.x2 > pb.x1)) continue;
-    let d = R.drawText(ch, { startX: 0, startY: 0, fontSize, fontFamily: fontName });
+    let d = fontDrawing(font, ch, fontSize);
     const [lo] = d.boundingBox.bounds;
     d = d.translate(pb.x1 - lo[0], -pb.y2 - lo[1]);
     const mx = (pb.x1 + pb.x2) / 2;
@@ -3882,7 +5366,25 @@ function glyphDrawings(t) {
 }
 // mirror a 2D drawing left-to-right about its own centre line
 const flipX = (d) => d.mirror([0, 1], [0, 0], "plane");
-function embossTool(m) {
+// the point of a body nearest to q, and the outward direction there (q is just outside the body)
+function nearestOnBody(shape, q) {
+  const pnt = new OC.gp_Pnt(q[0], q[1], q[2]), mv = new OC.BRepBuilderAPI_MakeVertex(pnt), v = mv.Vertex();
+  let out = null;
+  try {
+    const ds = new OC.BRepExtrema_DistShapeShape(); ds.LoadS1(v); ds.LoadS2(shape.wrapped);
+    const pr = new OC.Message_ProgressRange();
+    if (ds.Perform(pr) && ds.IsDone() && ds.NbSolution() > 0) {
+      const P = ds.PointOnShape2(1), s = [P.X(), P.Y(), P.Z()];
+      const d = Math.hypot(q[0] - s[0], q[1] - s[1], q[2] - s[2]);
+      if (d > 1e-6) out = { p: s, n: [(q[0] - s[0]) / d, (q[1] - s[1]) / d, (q[2] - s[2]) / d] };
+      P.delete && P.delete();
+    }
+    pr.delete(); ds.delete();
+  } catch (e) { out = null; }
+  v.delete(); mv.delete(); pnt.delete(); // jumpstart-3d: the vertex handle too
+  return out;
+}
+function embossTool(m, body = null) {
   if (m.reverse) m = { ...m, str: Array.from(String(m.str || "")).reverse().join("") };
   const depth = clampPos(m.depth ?? 1), emb = m.mode !== "deboss", size = clampPos(m.size || 10);
   const N = Vec.norm;
@@ -3972,7 +5474,62 @@ function embossTool(m) {
   const n = N(m.n);
   let x = m.x ? N(m.x) : perpTo(n, null);
   if (m.angle) x = rot(x, n, (m.angle * Math.PI) / 180);
-  let dr = centered(textDrawing({ str: m.str, size, font: m.font }));
+  // other curved faces (a cone, an oval or stretched cylinder, a curved surface): each letter goes
+  // on the surface where it lands, facing straight out from it, walking along the surface from the
+  // point clicked (so the words wrap round it instead of floating off its sides)
+  if (m.kind === "other" && body) {
+    try {
+      let glyphs = m.pic ? picGlyphs(m.pic, size) : glyphDrawings({ str: m.str, size, font: m.font });
+      if (m.mirror) glyphs = glyphs.map((g) => ({ ...g, d: flipX(g.d), u: -g.u }));
+      const probe = Math.max(2, size);
+      const at0 = nearestOnBody(body, add(m.p, n, probe));
+      if (at0) {
+        const step = Math.max(0.5, size / 3);
+        // walk from the middle out, one way then the other
+        const place = new Map();
+        for (const sgn of [1, -1]) {
+          let cur = { p: at0.p, n: at0.n, x: N(Vec.sub(x, at0.n.map((q) => q * Vec.dot(x, at0.n)))), u: 0 };
+          const list = glyphs.filter((g) => (sgn > 0 ? g.u >= 0 : g.u < 0)).sort((a, b) => Math.abs(a.u) - Math.abs(b.u));
+          for (const g of list) {
+            while (Math.abs(g.u) - cur.u > 1e-6) {
+              const du = Math.min(step, Math.abs(g.u) - cur.u);
+              const guess = add(add(cur.p, cur.x, sgn * du), cur.n, probe);
+              const nx = nearestOnBody(body, guess);
+              if (!nx) throw new Error("off");
+              const xd = N(Vec.sub(cur.x, nx.n.map((q) => q * Vec.dot(cur.x, nx.n))));
+              cur = { p: nx.p, n: nx.n, x: xd, u: cur.u + du };
+            }
+            place.set(g, { p: cur.p, n: cur.n, x: cur.x });
+          }
+        }
+        const prisms = [];
+        const start = size * 0.35;
+        for (const g of glyphs) {
+          const q = place.get(g); if (!q) continue;
+          const pl = emb ? new R.Plane(add(q.p, q.n, -start), q.x, q.n) : new R.Plane(add(q.p, q.n, -depth), q.x, q.n);
+          prisms.push(g.d.sketchOnPlane(pl).extrude(emb ? depth + start : depth + 0.5));
+        }
+        if (prisms.length) {
+          const all = fuseAll(prisms);
+          if (!emb) return all;
+          // raised letters: their tops follow the surface too (the body grown by the height)
+          let grown = null;
+          // jumpstart-3d: not on a busy body (over 60 faces the offset engine can spend minutes and still fail: the letters keep flat tops), and with the shell hang guard
+          let nf = 0; for (const f of body.faces) { nf++; f.delete(); }
+          const dc = nf > 60 ? 0 : clearOfRadii(body, depth);
+          try { grown = dc ? offsetSolid(body, dc, safeVolume(body), true) : null; } catch (e) { grown = null; }
+          if (!grown) return all;
+          let cut = null;
+          try { cut = all.intersect(grown); } catch (e) { cut = null; }
+          grown.delete();
+          if (cut && safeVolume(cut) > 1e-6) { all.delete(); return cut; }
+          if (cut) cut.delete();
+          return all;
+        }
+      }
+    } catch (e) { /* fall back to a straight push */ }
+  }
+  let dr = m.pic ? picDrawing(m.pic, size) : centered(textDrawing({ str: m.str, size, font: m.font }));
   if (m.mirror) dr = flipX(dr);
   const curved = m.kind === "other";
   if (emb) {
@@ -5304,6 +6861,134 @@ function threadGroove(shape, mod) {
   };
   return { groove, clipped };
 }
+// ---- paper honeycomb (v3.0.8.79): the shape made of thin walls round hexagon cells. The cells
+// (small convex solids, see honeycomb.js) are cut out, block by block; a spine up the middle and a
+// solid base are left solid (the cells stop short of them).
+function paperHoneycomb(shape, mod) {
+  const B = bboxOf(shape);
+  const { cells, center } = honeyCells(mod, B);
+  const DBG = typeof process !== "undefined" && process.env && process.env.HONEY_T;
+  const pad = 1e-6;
+  const over = (lo, hi, b) => !(hi[0] < b.min[0] - pad || lo[0] > b.max[0] + pad || hi[1] < b.min[1] - pad || lo[1] > b.max[1] + pad || hi[2] < b.min[2] - pad || lo[2] > b.max[2] + pad);
+  // the cells that reach the shape's box, with their boxes
+  const list = [];
+  for (const c of cells) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const v of c.V) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], v[i]); hi[i] = Math.max(hi[i], v[i]); }
+    if (over(lo, hi, B)) list.push({ c, lo, hi });
+  }
+  if (!list.length) return shape;
+  if (DBG) console.log("honeycomb cells", list.length);
+  // kept solid: a spine (a rod up through the middle) and a base: the cells stop short of them
+  const keep = [];
+  const H = B.max[2] - B.min[2];
+  if (+mod.spine > 0) keep.push(R.makeCylinder(+mod.spine / 2, H + 2, [center[0], center[1], B.min[2] - 1], [0, 0, 1]));
+  if (+mod.base > 0) keep.push(R.makeBox([B.min[0] - 2, B.min[1] - 2, B.min[2] - 2], [B.max[0] + 2, B.max[1] + 2, B.min[2] + Math.min(+mod.base, H)]));
+  const keepB = keep.map((k) => bboxOf(k));
+  // one cell as a solid (less any kept part), or null
+  const cellSolid = ({ c, lo, hi }) => {
+    const faces = [];
+    let t = null;
+    try {
+      if (!t) { for (const f of c.F) faces.push(R.makePolygon(f.map((i) => c.V[i]))); t = R.makeSolid(faces); }
+      for (let i = 0; i < keep.length; i++) if (over(lo, hi, keepB[i])) { const u = t.cut(keep[i]); t.delete(); t = u; }
+      if (!(safeVolume(t) > 1e-6)) { t.delete(); t = null; }
+    } catch (e) { if (t) try { t.delete(); } catch (er) {} t = null; }
+    finally { for (const f of faces) try { f.delete(); } catch (e) {} }
+    return t;
+  };
+  // In blocks: the shape is cut into blocks, each block has only its own cells cut out (small,
+  // quick booleans, made and let go one block at a time; one boolean with hundreds of cells is slow
+  // and can run out of memory), and the blocks are glued back together (they only touch on flat
+  // sides). The ball style's cells all fan out from its middle, so its blocks are wedges from the
+  // middle (each holds the cells pointing its way); the straight style's are boxes.
+  const per = +(DBG && process.env.HONEY_B) || 30;
+  const ext = [0, 1, 2].map((i) => B.max[i] - B.min[i]);
+  const boxPlanes = [{ n: [1, 0, 0], d: B.min[0] - 1 }, { n: [-1, 0, 0], d: -(B.max[0] + 1) }, { n: [0, 1, 0], d: B.min[1] - 1 }, { n: [0, -1, 0], d: -(B.max[1] + 1) }, { n: [0, 0, 1], d: B.min[2] - 1 }, { n: [0, 0, -1], d: -(B.max[2] + 1) }];
+  const blocks = [];
+  if (mod.style !== "straight") {
+    // round the up line through the middle: nA wedges, above and below the middle
+    // (folded paper's openings are tall and narrow: wedges only, a few sheets each)
+    const paper = mod.style === "paper";
+    const halves = !paper && center[2] > B.min[2] + 0.5 && center[2] < B.max[2] - 0.5 ? 2 : 1;
+    const nA = paper ? Math.max(4, Math.min(24, Math.round((+mod.sheets || 32) / 4))) : Math.max(4, Math.min(16, Math.ceil(list.length / (per * halves))));
+    const c = center;
+    for (let i = 0; i < nA; i++) for (let h = 0; h < halves; h++) {
+      const a0 = (2 * Math.PI * i) / nA, a1 = (2 * Math.PI * (i + 1)) / nA;
+      // inside: to the left of the a0 line, to the right of the a1 line
+      const n0 = [-Math.sin(a0), Math.cos(a0), 0], n1 = [Math.sin(a1), -Math.cos(a1), 0];
+      const P = [...boxPlanes, { n: n0, d: n0[0] * c[0] + n0[1] * c[1] }, { n: n1, d: n1[0] * c[0] + n1[1] * c[1] }];
+      if (halves === 2) P.push(h === 0 ? { n: [0, 0, 1], d: c[2] } : { n: [0, 0, -1], d: -c[2] });
+      blocks.push(P);
+    }
+  } else {
+    const div = [1, 1, 1];
+    while (list.length / (div[0] * div[1] * div[2]) > per && div[0] * div[1] * div[2] < 48) {
+      let i = 0; for (let j = 1; j < 3; j++) if (ext[j] / div[j] > ext[i] / div[i]) i = j;
+      div[i]++;
+    }
+    const at = (i, k) => (k === 0 ? B.min[i] - 1 : k === div[i] ? B.max[i] + 1 : B.min[i] + (ext[i] * k) / div[i]);
+    for (let ix = 0; ix < div[0]; ix++) for (let iy = 0; iy < div[1]; iy++) for (let iz = 0; iz < div[2]; iz++)
+      blocks.push([{ n: [1, 0, 0], d: at(0, ix) }, { n: [-1, 0, 0], d: -at(0, ix + 1) }, { n: [0, 1, 0], d: at(1, iy) }, { n: [0, -1, 0], d: -at(1, iy + 1) }, { n: [0, 0, 1], d: at(2, iz) }, { n: [0, 0, -1], d: -at(2, iz + 1) }]);
+  }
+  // a cell is left out of a block only when all its corners are outside one of the block's sides
+  const meets = (cell, P) => !P.some((p) => cell.c.V.every((v) => p.n[0] * v[0] + p.n[1] * v[1] + p.n[2] * v[2] < p.d - 1e-6));
+  const pieces = [];
+  let out = null;
+  try {
+    for (const P of blocks) {
+      const poly = convexFromPlanes(P);
+      if (!poly) continue;
+      const faces = [];
+      let region = null;
+      try { for (const f of poly.F) faces.push(R.makePolygon(f.map((i) => poly.V[i]))); region = R.makeSolid(faces); } finally { faces.forEach((f) => { try { f.delete(); } catch (e) {} }); }
+      const sc = shape.clone();
+      let piece = commonAll(sc, region);
+      sc.delete(); region.delete();
+      if (!piece) continue;
+      if (!(safeVolume(piece) > 1e-9)) { piece.delete(); continue; }
+      const tools = [];
+      for (const x of list) if (meets(x, P)) { const t = cellSolid(x); if (t) tools.push(t); }
+      if (tools.length) {
+        const t0 = Date.now();
+        const nx = cutAll(piece, tools);
+        tools.forEach((t) => t.delete());
+        piece.delete();
+        if (!nx) throw new Error("Paper honeycomb: the cells couldn't be cut from this shape. Try bigger cells or thicker walls.");
+        piece = nx;
+        if (DBG) console.log("honeycomb block", tools.length, Date.now() - t0, "ms");
+      }
+      if (safeVolume(piece) > 1e-9) pieces.push(piece); else piece.delete();
+    }
+    if (!pieces.length) throw new Error("Paper honeycomb: nothing was left of the shape. Try thicker walls or bigger cells.");
+    if (pieces.length === 1) out = pieces.pop();
+    else {
+      const t0 = Date.now();
+      const op = new OC.BRepAlgoAPI_Fuse();
+      const L1 = new OC.NCollection_List_TopoDS_Shape(); L1.Append(pieces[0].wrapped);
+      const L2 = new OC.NCollection_List_TopoDS_Shape(); for (const x of pieces.slice(1)) L2.Append(x.wrapped);
+      try {
+        op.SetArguments(L1); op.SetTools(L2);
+        try { op.SetGlue(OC.BOPAlgo_GlueEnum.BOPAlgo_GlueShift); } catch (e) {}
+        op.Build();
+        if (!op.HasErrors()) out = R.cast(op.Shape());
+      } finally { op.delete(); L1.delete(); L2.delete(); }
+      // (if glueing fails, an ordinary join)
+      if (!out) { out = pieces[0].clone(); for (const x of pieces.slice(1)) { const u = out.fuse(x); out.delete(); out = u; } }
+      if (DBG) console.log("honeycomb glue", pieces.length, Date.now() - t0, "ms");
+    }
+  } finally { pieces.forEach((x) => { try { x.delete(); } catch (e) {} }); keep.forEach((k) => { try { k.delete(); } catch (e) {} }); }
+  if (!(safeVolume(out) > 1e-6)) { out.delete(); throw new Error("Paper honeycomb: nothing was left of the shape. Try thicker walls or bigger cells."); }
+  // jumpstart-3d: bits of wall cut loose at the shape's corners (under 1 mm³ and a thousandth of the body) go; a body that had several solids keeps them
+  {
+    const parts = solidsOf(out), vols = parts.map((x) => Math.abs(safeVolume(x)) || 0), vmax = Math.max(...vols);
+    const good = parts.filter((_, i) => vols[i] >= Math.min(1, vmax * 1e-3));
+    if (good.length < parts.length) { const c = good.length === 1 ? good[0].clone() : compoundOf(good); out.delete(); out = c; }
+    parts.forEach((x) => x.delete());
+  }
+  { const t0 = Date.now(); const u = unified(out); if (u) { out.delete(); out = u; } if (DBG) console.log("honeycomb unify", Date.now() - t0, "ms", "heap MB", OC.HEAP8 ? Math.round(OC.HEAP8.buffer.byteLength / 1048576) : "?"); }
+  return out;
+}
 // cut many tools in one boolean (no result simplification: it is slow on threads)
 function cutAll(shape, tools) {
   const b = new OC.BRepAlgoAPI_Cut();
@@ -5436,6 +7121,11 @@ function scaleMod(m, k, o) {
         plane: { o: P(m.plane.o), n: N(m.plane.n) },
         keep: (m.keep || []).map(entry => ({ c: P(entry.c), a: entry.a * k[0] * k[0] })),
       } : null;
+    // jumpstart-3d: a separated piece stretches exactly (without this a stretched one was rebuilt from triangles)
+    case "piece": {
+      const q = Math.abs(k[0] * k[1] * k[2]);
+      return { ...m, c: P(m.c), v: m.v * q, ...(Array.isArray(m.all) ? { all: m.all.map((x) => ({ c: P(x.c), v: x.v * q })) } : {}) };
+    }
     case "fillet": case "chamfer": {
       const E = (list) => (list || []).map((e) => ({ ...e, a: P(e.a), b: P(e.b), m: P(e.m), t: e.t === "LINE" || uni ? e.t : undefined }));
       return { ...m, edges: E(m.edges), sets: m.sets && m.sets.map((x) => ({ ...x, edges: E(x.edges) })) };
@@ -5607,6 +7297,7 @@ export function setAsset(id, kind, bytes) {
   if (kind === "font") {
     // a Text-tool font from the main page
     const name = id.replace(/^font:/, "");
+    if (BASE_FONTS.has(name)) return; // jumpstart-3d: a font from a design never replaces a built-in one
     registerFont(name, bytes);
     fontWait = fontWait.then(() => R.loadFont(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), name, true)).then(() => KNOWN_FONTS.add(name)).catch((e) => console.warn("font", name, e));
     return;
@@ -5615,7 +7306,8 @@ export function setAsset(id, kind, bytes) {
   retryMissingMeshOperands();
 }
 export function dropAsset(id) { assets.delete(id); clearCache(); } // jumpstart-3d: release cached geometry for dropped assets
-const KNOWN_FONTS = new Set(["sans", "serif", "mono"]);
+const BASE_FONTS = new Set(["sans", "serif", "mono"]); // jumpstart-3d
+const KNOWN_FONTS = new Set(BASE_FONTS);
 let fontWait = Promise.resolve();
 export const fontsReady = () => fontWait;
 export function hasAsset(id) { return assets.has(id); }
@@ -5788,6 +7480,8 @@ function evalBase(node, probeKey) {
     case "sweep": return buildSweep(node);
     case "pipe": return buildPipe(node);
     case "puzzle": return puzzlePiece(node);
+    case "storage": return storagePiece(node);
+    case "embossed": return buildEmbossed(node);
     case "coil": return buildCoil(node);
     case "group": return buildGroup(node);
     case "loft": return buildLoft(node);
@@ -5800,9 +7494,16 @@ function evalBase(node, probeKey) {
 let EVAL_DEPTH = 0, NO_SKIP = false;
 export function setStrictSteps(on) { NO_SKIP = !!on; }
 function stepName(m) {
-  const T = { fillet: "A fillet", chamfer: "A chamfer", hole: "A hole", shell: "A shell", offset: "An offset face", smartremove: "A Smart Remove", thread: "A thread", emboss: "Emboss text", facepat: "A pattern on a face", wrap: "A wrapped drawing", bend: "A bend", route: "A route", sketchsplit: "A split", halfspace: "A split", splitface: "A face split", scale: "A scale" };
+  const T = { fillet: "A fillet", chamfer: "A chamfer", hole: "A hole", shell: "A shell", offset: "An offset face", smartremove: "A Smart Remove", thread: "A thread", emboss: "Emboss text", facepat: "A pattern on a face", wrap: "A wrapped drawing", bend: "A bend", route: "A route", sketchsplit: "A split", piece: "A separated piece", halfspace: "A split", splitface: "A face split", scale: "A scale" };
   if (m.t === "bool") return "A" + ({ cut: " cut", intersect: "n intersect", join: " join" }[m.op] || " join") + " (" + ((m.tool && m.tool.t) || "shape") + ")";
   return T[m.t] || "A step";
+}
+// a step that couldn't be made: the timeline marks it, and the body's message says why. (jumpstart-3d: its own function, shared with runMods)
+function noteSkipped(m, e) {
+  note("ℹskip:" + (m.id || ""));
+  let why = friendly(e);
+  if (/undefined|null|reading|is not a function|TypeError|RangeError/.test(why)) why = m.t === "fillet" || m.t === "chamfer" ? "the edges it was on have moved or are gone" : m.t === "hole" || m.t === "shell" || m.t === "offset" || m.t === "smartremove" || m.t === "facepat" || m.t === "wrap" || m.t === "thread" ? "the face it was on has moved or is gone" : "";
+  note(`${stepName(m)} couldn't be made after an earlier change, so it is skipped for now${why ? " (" + why.replace(/\.$/, "") + ")" : ""}. It is marked with ! in the timeline: double-click it to fix it, or delete it.`);
 }
 export function evalNode(node, probeKey) {
   EVAL_DEPTH++;
@@ -5838,8 +7539,12 @@ function evalNodeIn(node, probeKey) {
       const before = evalNode({ ...node, mods: mods.slice(0, k) });
       const featRun = featClock && mods.slice(k).every((m) => featClock.mods.has(m)), featStart = featRun && performance.now(); // jumpstart-3d: perf panel
       const out = cutMany(before, mods.slice(k));
-      if (out) { before.delete(); shape = solidsOnly(out); }
-      else shape = runMods(before, mods.slice(k));
+      if (out) {
+        shape = solidsOnly(out);
+        // (the thin slivers the cuts can leave, as for one cut at a time)
+        const c = node.crumbs ? null : dropCrumbs(shape, before); before.delete(); if (c) { shape.delete(); shape = c; } // jumpstart-3d: node.crumbs, see keeppiece
+      }
+      else shape = runMods(before, mods.slice(k), node);
       if (featRun) { const ms = (performance.now() - featStart) / run; for (const m of mods.slice(k)) featClock.out.push({ id: m.id, t: m.t, ms, shared: true }); } // jumpstart-3d: perf panel
     } else {
       // evaluate prefix (node without last mod) so editing the last feature is cheap
@@ -5857,10 +7562,7 @@ function evalNodeIn(node, probeKey) {
         catch (e) {
           shape = keep;
           applied = false; // jumpstart-3d: merge skipped steps have no fill report
-          note("ℹskip:" + (m.id || ""));
-          let why = friendly(e);
-          if (/undefined|null|reading|is not a function|TypeError|RangeError/.test(why)) why = m.t === "fillet" || m.t === "chamfer" ? "the edges it was on have moved or are gone" : m.t === "hole" || m.t === "shell" || m.t === "offset" || m.t === "smartremove" || m.t === "facepat" || m.t === "wrap" || m.t === "thread" ? "the face it was on has moved or is gone" : "";
-          note(`${stepName(m)} couldn't be made after an earlier change, so it is skipped for now${why ? " (" + why.replace(/\.$/, "") + ")" : ""}. It is marked with ! in the timeline: double-click it to fix it, or delete it.`);
+          noteSkipped(m, e);
         }
       } else shape = solidsOnly(applyMod(shape, m, node));
       if (featStart) featClock.out.push({ id: last.id, t: last.t, ms: performance.now() - featStart }); // jumpstart-3d: perf panel
@@ -5882,8 +7584,14 @@ function evalNodeIn(node, probeKey) {
 }
 
 // the cuts one after another (when they can't all be done in one go)
-function runMods(shape, list) {
-  for (const m of list) shape = solidsOnly(applyMod(shape, m));
+// jumpstart-3d: node: the body the run ends (for node.crumbs), and a cut that can't be made is skipped and marked like any other step, unless it is the last one
+function runMods(shape, list, node) {
+  list.forEach((m, i) => {
+    if (NO_SKIP || (i === list.length - 1 && EVAL_DEPTH <= 1)) { shape = solidsOnly(applyMod(shape, m, node)); return; }
+    const keep = shape.clone();
+    try { shape = solidsOnly(applyMod(shape, m, node)); keep.delete(); }
+    catch (e) { shape = keep; noteSkipped(m, e); }
+  });
   return shape;
 }
 // cut several tools out of a shape in one boolean; null when that doesn't work
@@ -5939,7 +7647,87 @@ function buildGroup(node) {
     for (const h of holes.splice(0)) { const n = base.fuse(h); base.delete(); h.delete(); base = n; }
   }
   for (const h of holes) { const n = base.cut(h); base.delete(); h.delete(); base = n; }
+  // made to print in one piece (Trophy Maker): pieces that don't touch the rest (or only touch at
+  // a point or along a line, which prints as two pieces) get a small round bridge to it
+  if (node.connect) base = connectPieces(base);
   return base;
+}
+// raised words on another body's surface, as a body of their own (Trophy Maker's words: their
+// own colour, following the base's front whether it's flat, round or sloped)
+function buildEmbossed(node) {
+  const base = evalNode(node.src);
+  try {
+    const tools = (node.items || []).flatMap((m) => embossTool({ kind: "other", mode: "emboss", ...m }, base)); // jumpstart-3d: flatMap, letters on a cylinder come as separate tools
+    if (!tools.length) throw new Error("No words");
+    if (tools.length === 1) return tools[0];
+    const f = fuseAllTools(tools[0], tools.slice(1));
+    tools.forEach((x) => x.delete());
+    if (!f) throw new Error("The words couldn't be joined");
+    return f;
+  } finally { base.delete(); }
+}
+function connectPieces(shape) {
+  let list = solidsOf(shape);
+  if (list.length <= 1) { list.forEach((x) => x.delete()); return shape; }
+  // jumpstart-3d: each round measures every loose piece, so a group of thousands would run for hours (a trophy part has a dozen)
+  if (list.length > 64) { list.forEach((x) => x.delete()); note("This group has too many separate pieces to join into one."); return shape; }
+  const bb = bboxOf(shape), size = Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
+  const rb = Math.max(1, Math.min(2.5, size * 0.03));
+  list = list.map((x) => ({ x, v: safeVolume(x) })).sort((a, b) => b.v - a.v);
+  let main = list.shift().x;
+  // tiny crumbs (less than a hundredth of a cubic mm) are dropped
+  let rest = list.filter((q) => { if (q.v < 0.01) { q.x.delete(); return false; } return true; }).map((q) => q.x);
+  let guard = 0;
+  const apart = []; // jumpstart-3d: pieces that couldn't be joined
+  while (rest.length && guard++ < 200) {
+    // the nearest piece to what's joined so far, and where
+    let best = null;
+    for (let i = 0; i < rest.length; i++) {
+      const ds = new OC.BRepExtrema_DistShapeShape(); ds.LoadS1(rest[i].wrapped); ds.LoadS2(main.wrapped);
+      const pr = new OC.Message_ProgressRange();
+      try {
+        if (ds.Perform(pr) && ds.IsDone() && ds.NbSolution() > 0) {
+          const d = ds.Value();
+          if (!best || d < best.d) { const A = ds.PointOnShape1(1), B = ds.PointOnShape2(1); best = { i, d, a: [A.X(), A.Y(), A.Z()], b: [B.X(), B.Y(), B.Z()] }; A.delete && A.delete(); B.delete && B.delete(); }
+        }
+      } catch (e) {} finally { pr.delete(); ds.delete(); }
+    }
+    if (!best) break;
+    const piece = rest.splice(best.i, 1)[0];
+    let tool;
+    const dir = Vec.sub(best.b, best.a), L = Math.hypot(...dir);
+    if (L < 0.05) tool = R.makeSphere(rb).translate(...best.a); // touching at a point: a small blob
+    else {
+      const u = dir.map((q) => q / L);
+      tool = R.makeCylinder(rb, L + 2 * rb, Vec.sub(best.a, u.map((q) => q * rb)), u);
+    }
+    let f = fuseAllTools(main, [piece, tool]);
+    // jumpstart-3d: the pieces don't overlap, so a join that holds less than both is a wrong one (the atom topper's crossing rings came out as an
+    // 88 mm3 crumb of 2800, the planet lost its ring): then the bridge is joined to one piece first, and the two after that
+    const lo = (safeVolume(main) + safeVolume(piece)) * 0.999, hi = (lo / 0.999 + safeVolume(tool)) * 1.001;
+    const right = (x) => { if (!x) return null; const v = safeVolume(x); if (v >= lo && v <= hi) return x; x.delete(); return null; };
+    f = right(f);
+    for (const [a, b] of f ? [] : [[piece, main], [main, piece]]) {
+      let half = null;
+      try { half = a.fuse(tool); f = right(half.fuse(b)); } catch (e) { f = null; }
+      if (half) half.delete();
+      if (f) break;
+    }
+    tool.delete();
+    if (!f) { apart.push(piece); continue; } // jumpstart-3d: the piece is kept, unbridged
+    piece.delete();
+    main.delete();
+    main = cleanSolid(f);
+    // the joint may have joined other pieces too
+    const now = solidsOf(main);
+    if (now.length > 1) { now.sort((a, b) => safeVolume(b) - safeVolume(a)); const keep = now.shift(); rest.push(...now); main.delete(); main = keep; } else now.forEach((x) => x.delete());
+  }
+  // jumpstart-3d: pieces that couldn't be bridged stay in the body (the JumpStart original dropped them without a word)
+  rest.push(...apart);
+  if (rest.length) { const all = compoundOf([main, ...rest]); main.delete(); main = all; }
+  rest.forEach((x) => x.delete());
+  shape.delete();
+  return main;
 }
 
 // the solids of a shape (a compound's pieces, or the shape itself)
@@ -5965,6 +7753,41 @@ function dropSheets(shape) {
     const vols = parts.map((x) => Math.abs(safeVolume(x)) || 0), vmax = Math.max(...vols);
     const keep = parts.filter((x, i) => vols[i] > Math.max(1e-4, vmax * 1e-7));
     if (!keep.length || keep.length === parts.length) { parts.forEach((x) => x.delete()); return null; }
+    const out = keep.length === 1 ? keep[0].clone() : compoundOf(keep);
+    parts.forEach((x) => x.delete());
+    return out;
+  } catch (e) { return null; }
+}
+// the surface area of a shape
+function areaOf(x) { const pr = new OC.GProp_GProps(); try { OC.BRepGProp.SurfaceProperties(x.wrapped, pr, false, false); return pr.Mass(); } finally { pr.delete(); } }
+// Crumbs: the tiny slivers a cut can leave behind where its walls nearly line up with a face or
+// an earlier cut (a curve traced twice, a little apart). They are far smaller than the body and
+// too thin to print, and are dropped. Returns null if none.
+// jumpstart-3d: only pieces under 0.1 mm thick on average (less on a tiny body) go. The JumpStart original's limits (0.25 mm, or
+// under a millionth of the body's volume) also took a 0.2 mm one-layer label, a 0.4 mm pin and a 3 mm cube cut from a big plate.
+const CRUMB_THICKNESS = 0.1; // mm
+// before: the shape that was cut; a solid that was already in it, and that the cut left alone, is never a crumb
+function dropCrumbs(shape, before) {
+  try {
+    const parts = solidsOf(shape);
+    if (parts.length < 2) { parts.forEach((x) => x.delete()); return null; }
+    const vols = parts.map((x) => Math.abs(safeVolume(x)) || 0), vmax = Math.max(...vols);
+    const limit = Math.min(CRUMB_THICKNESS, Math.cbrt(vmax) * 0.02); // jumpstart-3d
+    const crumb = parts.map((x, i) => {
+      const v = vols[i];
+      if (v >= vmax * 0.01) return false;
+      let a = 0;
+      try { a = areaOf(x); } catch (e) { return false; }
+      // average thickness of a thin plate: 2 V / A
+      return a > 0 && (2 * v) / a < limit; // jumpstart-3d: limit
+    });
+    if (before && crumb.some(Boolean)) { // jumpstart-3d
+      const had = solidsOf(before), sig = (x) => [Math.abs(safeVolume(x)) || 0, ...centerOfMass(x)], old = had.length > 1 ? had.map(sig) : [];
+      had.forEach((x) => x.delete());
+      parts.forEach((x, i) => { if (crumb[i] && old.length) { const s = sig(x); if (old.some((o) => Math.abs(o[0] - s[0]) <= 1e-6 + 1e-6 * o[0] && [1, 2, 3].every((k) => Math.abs(o[k] - s[k]) < 1e-4))) crumb[i] = false; } });
+    }
+    if (!crumb.some(Boolean)) { parts.forEach((x) => x.delete()); return null; }
+    const keep = parts.filter((_, i) => !crumb[i]);
     const out = keep.length === 1 ? keep[0].clone() : compoundOf(keep);
     parts.forEach((x) => x.delete());
     return out;
@@ -6150,7 +7973,10 @@ function repairFaceMeshes(shape, m, tol, ang) {
   } finally { faces.forEach((f) => f.delete()); }
 }
 
+// jumpstart-3d: options.soft (the JumpStart original 3.0.8.80): a body made of many small flat pieces meant to read as smooth (folded
+// paper's bowed sheets): joins bent less than this many degrees are drawn without a line and shaded smooth
 export function meshShape(shape, quality = 1, options = {}) {
+  const soft = options.soft || 0; // jumpstart-3d
   const TT = [Date.now()], tick = () => TT.push(Date.now());
   const bb = bboxOf(shape);
   const diag = Math.hypot(...bb.size) || 1;
@@ -6255,7 +8081,14 @@ export function meshShape(shape, quality = 1, options = {}) {
   }
   // smooth joins: where two faces meet without a crease (a round side made of several pieces, a
   // flat face split in two), there is no edge to see, so none is drawn
-  if (edgeInfo.length <= 400 && faceEdges.length === faceInfo.length) {
+  if (faceEdges.length === faceInfo.length) {
+    // (a body with very many edges, like a finely traced outline made of short straight pieces,
+    // hides joins up to a gentler bend: its pieces meet at small angles that aren't real edges)
+    // jumpstart-3d: a body made of flat pieces (an imported mesh, a bend) keeps the old limit of 400 edges, or its facets show as a wireframe
+    const flatPieces = options.node && (options.node.t === "mesh" || (options.node.mods || []).some((x) => x.t === "bend"));
+    const many = edgeInfo.length > (flatPieces ? 400 : 1500);
+    let cosFlat = many ? Math.cos((25 * Math.PI) / 180) : 0.99985, cosMesh = many ? Math.cos((10 * Math.PI) / 180) : 0.9994;
+    if (soft > 0) { cosFlat = Math.min(cosFlat, Math.cos((soft * Math.PI) / 180)); cosMesh = Math.min(cosMesh, Math.cos((soft * Math.PI) / 180)); }
     const owners = [];
     faceEdges.forEach((list, fi) => list.forEach((ei) => { (owners[ei] = owners[ei] || []).push(fi); }));
     const fl = shape.faces, el = shape.edges;
@@ -6265,29 +8098,37 @@ export function meshShape(shape, quality = 1, options = {}) {
         if (!o || o.length !== 2 || !groups[ei][1]) continue;
         const A = faceInfo[o[0]], B = faceInfo[o[1]];
         let smooth = false;
-        if (A.n && B.n) smooth = A.n[0] * B.n[0] + A.n[1] * B.n[1] + A.n[2] * B.n[2] > 0.99985;
+        if (A.n && B.n) smooth = A.n[0] * B.n[0] + A.n[1] * B.n[1] + A.n[2] * B.n[2] > cosFlat;
         else {
           try {
-            const n1 = Vec.norm(normalOnEdge(fl[o[0]], el[ei])), n2 = Vec.norm(normalOnEdge(fl[o[1]], el[ei])); // jumpstart-3d: was normalAt(el[ei].pointAt(0.5))
-            smooth = n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] > 0.9994;
+            const n1 = A.n || Vec.norm(normalOnEdge(fl[o[0]], el[ei])), n2 = B.n || Vec.norm(normalOnEdge(fl[o[1]], el[ei])); // jumpstart-3d: was normalAt(el[ei].pointAt(0.5)); a flat face's normal is known (reading it is slow on a face with thousands of edges)
+            smooth = n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] > cosMesh; // jumpstart-3d: normalOnEdge is exact and frees what it makes, so the JumpStart original 3.0.8.71's nearest mesh point (meshNormalNear) is not needed
           } catch (err) {}
         }
         if (smooth) groups[ei][1] = 0;
       }
     } finally { fl.forEach((f) => f.delete()); el.forEach((x) => x.delete()); }
   }
-  if (edgeInfo.length > 400 && faceEdges.length === faceInfo.length) {
-    const owners = new Array(edgeInfo.length);
-    faceEdges.forEach((list, fi) => list.forEach((ei) => { (owners[ei] = owners[ei] || []).push(fi); }));
-    const cosLimit = Math.cos((25 * Math.PI) / 180);
-    for (let ei = 0; ei < owners.length && ei < groups.length; ei++) {
-      const o = owners[ei];
-      if (!o || o.length !== 2) continue;
-      const n1 = faceInfo[o[0]].n, n2 = faceInfo[o[1]].n;
-      if (n1 && n2 && n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] > cosLimit) groups[ei][1] = 0;
-    }
-  }
   tick();
+  // smooth shading across soft joins: the normals of points in the same place, on faces bent
+  // less than "soft" apart, are averaged
+  if (soft > 0) {
+    const P = m.vertices, N = m.normals, nv = P.length / 3, cs = Math.cos((soft * Math.PI) / 180);
+    const q = 1e4, key = (i) => Math.round(P[3 * i] * q) + "," + Math.round(P[3 * i + 1] * q) + "," + Math.round(P[3 * i + 2] * q);
+    const at = new Map();
+    for (let i = 0; i < nv; i++) { const k = key(i); const l = at.get(k); if (l) l.push(i); else at.set(k, [i]); }
+    const out = N.slice();
+    for (const l of at.values()) {
+      if (l.length < 2) continue;
+      for (const i of l) {
+        let x = 0, y = 0, z = 0;
+        for (const j of l) { const d = N[3 * i] * N[3 * j] + N[3 * i + 1] * N[3 * j + 1] + N[3 * i + 2] * N[3 * j + 2]; if (d >= cs) { x += N[3 * j]; y += N[3 * j + 1]; z += N[3 * j + 2]; } }
+        const L = Math.hypot(x, y, z) || 1;
+        out[3 * i] = x / L; out[3 * i + 1] = y / L; out[3 * i + 2] = z / L;
+      }
+    }
+    m.normals = out;
+  }
   let volume = null;
   try { volume = R.measureVolume(shape); } catch (err) {}
   // jumpstart-3d: the quick integral can be far off on a free-form face with many spans (a slice shell read 7716 mm3 for 8724).
@@ -6459,7 +8300,9 @@ export function buildBodies(bodies, quality = 1, options = {}) {
       // jumpstart-3d: cached STEP evaluations still have a real meshing boundary.
       stepStage("meshing");
       const meshStart = featClock && performance.now(); // jumpstart-3d: perf panel
-      const mesh = meshShape(shape, quality, { node: b.node });
+      // (folded paper: its bowed sheets are many small flat pieces, shown smooth)
+      const soft = (b.node.mods || []).some((m) => m.t === "honeycomb" && m.style === "paper") ? 14 : 0;
+      const mesh = meshShape(shape, quality, { node: b.node, soft });
       if (featClock) featClock.out.push({ t: "mesh", ms: performance.now() - meshStart }); // jumpstart-3d: perf panel
       { const engine = engineOf(b.node); if (engine) mesh.meshEngine = engine; } // jumpstart-3d: which engine built it (tests read this)
       const stepKey = probeKey ?? b.node.asset;
@@ -6476,6 +8319,9 @@ export function buildBodies(bodies, quality = 1, options = {}) {
         const pieces = solidPieces(shape);
         mesh.solidVolumes = pieces.map(p => Math.abs(safeVolume(p)));
         mesh.solidAreas = pieces.map(p => { try { return R.measureArea(p); } catch (e) { return 0; } });
+        // (the JumpStart original 3.0.8.83) a body that is in more than one piece (a cut went right through it): each piece's size and
+        // middle, so the app can make the pieces separate bodies. jumpstart-3d: from the measures above, not a second pass over the solids
+        try { mesh.pieces = pieces.map((p, i) => ({ v: +mesh.solidVolumes[i].toFixed(4), a: +mesh.solidAreas[i].toFixed(4), c: centerOfMass(p).map((q) => +q.toFixed(4)) })); } catch (e) {}
         pieces.forEach(p => p.delete());
       }
       const faces = new OC.TopExp_Explorer(shape.wrapped, OC.TopAbs_ShapeEnum.TopAbs_FACE, OC.TopAbs_ShapeEnum.TopAbs_SOLID);
@@ -6483,11 +8329,18 @@ export function buildBodies(bodies, quality = 1, options = {}) {
       finally { faces.delete(); }
       if (b.node.t === "group" && b.node.multi) { try { const kids = faceKidsOf(b.node, mesh); if (kids) mesh.faceKids = kids; } catch (e) {} } // jumpstart-3d: the JumpStart original 3.0.8.5 multicolor groups, on the OpenCascade route (our shape is freed in finally)
       markNoMulticolor(b.node, mesh); // jumpstart-3d
+      // the triangles are copied out: take them off the shape. They're kept alive by edges the
+      // shape shares with sketches and cached shapes, and on detailed bodies (text: thousands of
+      // curve triangles) they filled the engine's memory after a few hundred rebuilds, until it
+      // broke ("some fonts don't work", letters that won't extrude)
+      try { OC.BRepTools.Clean(shape.wrapped, true); } catch (e) {}
       out.push({ id: b.id, rev: b.rev, ok: true, mesh, ms: Date.now() - t0, notes: NOTES.length ? NOTES : undefined, feats: featClock ? featClock.out : [] }); // jumpstart-3d: perf panel
       // jumpstart-3d: result construction is complete.
       stepStage("sending");
     } catch (e) {
-      out.push({ id: b.id, rev: b.rev, ok: false, error: friendly(e) });
+      // jumpstart-3d: broken: the engine itself trapped (friendly() hides that), so the page starts a fresh one
+      const said = friendly(e), gone = said !== OUT_OF_MEMORY && (e instanceof WebAssembly.RuntimeError || /memory access out of bounds|null function|function signature mismatch|table index is out of bounds/i.test(errorText(e)));
+      out.push({ id: b.id, rev: b.rev, ok: false, error: said, ...(gone ? { broken: true } : {}) });
     } finally {
       try { shape?.delete(); } catch (e) {}
       if (probeKey) {
@@ -6764,10 +8617,10 @@ export function drawingViews(bodies, views, onView, limit = FACE_LIMIT) {
     try { return { views: projectViews(OC, R, compound, views, onView), skipped, faces }; } finally { if (compound !== shapes[0]) compound.delete(); }
   } finally { shapes.forEach(s => s.delete()); }
 }
-export function exportStep(bodies) {
+export function exportStep(bodies, failed = []) { // jumpstart-3d: failed: the ids of the bodies that could not be built and are not in the file
   const shapes = [];
   for (const b of bodies) {
-    try { const shape = transformShape(evalNode(b.node), b.m); if (isEmptyShape(shape)) shape.delete(); else shapes.push(shape); } catch (e) {}
+    try { const shape = transformShape(evalNode(b.node), b.m); if (isEmptyShape(shape)) shape.delete(); else shapes.push(shape); } catch (e) { failed.push(b.id); }
   }
   if (!shapes.length) throw new Error("Nothing to export");
   const comp = shapes.length === 1 ? shapes[0] : R.makeCompound(shapes);
@@ -6780,3 +8633,5 @@ export const _test = { faceKidsOf /* jumpstart-3d: node tests (test/bendmath.tes
 // jumpstart-3d: fill openings
 Object.assign(_test, { fixSolid, scaleMod });
 Object.assign(_test, { tightestRadius }); // jumpstart-3d: the Auto hollow's curvature gate, for the node tests
+// (tests) how many separate solids a node makes
+export function countSolids(node) { const sh = evalNode(node); const l = solidsOf(sh); const n = l.length; l.forEach((x) => x.delete()); sh.delete(); return n; }

@@ -4,7 +4,9 @@ import { clone, cloneDoc, freezeAssetEntries, uid } from "./util.js"; // jumpsta
 import { resolveSketch, findRegions, resolveRegionRef, regionContains, polyArea } from "./regions.js";
 import { textShapes, textBounds } from "./textgeo.js";
 import { applyParams } from "./params.js"; // jumpstart-3d: parameters
-import { assetKeySuffix, prepareMeshAssets } from "./meshstore.js"; // jumpstart-3d: start hashing when assets enter the document
+import { assetKeySuffix, prepareMeshAssets, MAX_NODES, ownCost, outlineCost, spend } from "./meshstore.js"; // jumpstart-3d: start hashing when assets enter the document; the limit on copies of copies
+import { revolveAxis, regionPoints } from "./revolveaxis.js";
+import { fontEpoch } from "./fonts.js"; // jumpstart-3d: text outlines change when a font arrives
 
 // text entities resolved to a spec the kernel and the outline code understand
 export function sketchTexts(sk) {
@@ -132,7 +134,19 @@ function migrate(doc) {
   d.joints = d.joints || [];
   d.params = d.params || [];
   d.mode = docMode(doc);
+  if (Array.isArray(d.folders)) d.folders = openFolders(d.folders); // jumpstart-3d
   return d;
+}
+// jumpstart-3d: folders inside each other in a loop (or in one that isn't there) show nowhere in the Browser, and their bodies with them. A
+// folder whose parents don't end at the top within 64 steps goes to the top itself. Each folder is checked against the ones already mended.
+function openFolders(list) {
+  const out = list.filter((f) => f && typeof f === "object").map((f) => ({ ...f })), byId = new Map(out.map((f) => [f.id, f]));
+  for (const f of out) {
+    let up = f, steps = 0;
+    while (up && up.parent && steps++ < 64) up = byId.get(up.parent);
+    if (!up || up.parent) delete f.parent;
+  }
+  return out;
 }
 
 export const nextSeq = (doc) => ++doc.seq;
@@ -173,7 +187,7 @@ export function shapeGroup(sk, i) {
   return own[i] && own[i].startsWith("u:") ? own.map((o, j) => (o === own[i] ? j : -1)).filter((j) => j >= 0) : [i];
 }
 export function regionsFor(sk) {
-  const key = JSON.stringify([sk.pts, sk.ents]);
+  const key = fontEpoch() + JSON.stringify([sk.pts, sk.ents]); // jumpstart-3d: fontEpoch, so text drawn in a stand-in font is outlined again once its own font is in
   let r = regionCache.get(key);
   if (!r) {
     r = findRegions(resolveSketch(sk));
@@ -328,10 +342,44 @@ export function mergeRegions(regions) {
   }
   return [...regions.filter((r) => r.text || !r.outer), ...out.map(({ outer, holes }) => ({ outer, holes }))];
 }
-export function resolveNode(node, doc) {
+// A live mirror ({t:"mirror", srcBody}) follows its source body. When that body is used up
+// (combined into another body, grouped, deleted) or the mirror itself is built into another body,
+// it becomes a fixed copy of the source as it is now; otherwise a body could end up mirroring
+// itself (Combine of a body with its own mirrors) and nothing would build.
+export function freezeNode(node, doc, seen = new Set(), work = { left: MAX_NODES }) { // jumpstart-3d: work
+  if (!node || typeof node !== "object") return node;
+  spend(work, ownCost(node) + outlineCost(node.regions)); // jumpstart-3d
+  const n = { ...node };
+  if (node.t === "mirror" && node.srcBody) {
+    const src = doc.bodies.find((b) => b.id === node.srcBody);
+    delete n.srcBody;
+    if (src && !seen.has(src.id)) { seen.add(src.id); n.src = freezeNode(clone(src.node), doc, seen, work); n.srcM = src.m.slice(); seen.delete(src.id); }
+    else n.src = null;
+  } else if ((node.t === "mirror" || node.t === "placed" || node.t === "puzzle") && node.src && typeof node.src === "object") n.src = freezeNode(node.src, doc, seen, work);
+  if (Array.isArray(node.children)) n.children = node.children.map((c) => ({ ...c, node: freezeNode(c.node, doc, seen, work) }));
+  if (Array.isArray(node.mods)) n.mods = node.mods.map((m) => (m && m.t === "bool" && m.tool ? { ...m, tool: freezeNode(m.tool, doc, seen, work) } : m));
+  return n;
+}
+// does this node (anywhere inside) follow one of these bodies live?
+export function followsBody(node, ids) {
+  if (!node || typeof node !== "object") return false;
+  if (node.t === "mirror" && node.srcBody && ids.has(node.srcBody)) return true;
+  if (node.src && typeof node.src === "object" && followsBody(node.src, ids)) return true;
+  if (Array.isArray(node.children) && node.children.some((c) => followsBody(c.node, ids))) return true;
+  return Array.isArray(node.mods) && node.mods.some((m) => m && m.t === "bool" && followsBody(m.tool, ids));
+}
+// bodies about to go: every other body that mirrors one of them keeps its shape as a fixed copy
+export function freezeMirrorsOf(doc, ids) {
+  const set = new Set(ids);
+  for (const b of doc.bodies) if (!set.has(b.id) && followsBody(b.node, set)) {
+    try { b.node = freezeNode(b.node, doc); } catch (e) { if (!e.tooMany) throw e; } // jumpstart-3d: it could not be built either, so it must not stop the Delete
+  }
+}
+export function resolveNode(node, doc, chain = [], work = { left: MAX_NODES }) { // jumpstart-3d: work
+  spend(work, ownCost(node)); // jumpstart-3d
   const n = { ...node };
   // a Puzzlefier piece carries the whole shape it was cut from
-  if (node.t === "puzzle" && node.src) n.src = resolveNode(node.src, doc);
+  if (node.t === "puzzle" && node.src) n.src = resolveNode(node.src, doc, chain, work);
   if (node.t === "pipe") {
     // a sketch path, or body edges picked as fixed world-space segments
     const psk = node.path && findSketch(doc, node.path.sketch);
@@ -364,16 +412,22 @@ export function resolveNode(node, doc) {
         .filter((r, i, a) => a.indexOf(r) === i);
       n.regions = mergeRegions(picked.map((r) => (r.text ? { text: r.text } : { outer: r.outer, holes: r.holes })));
       if (node.t === "revolve" && node.axis) {
-        const W = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
-        if (W[node.axis]) { n.axisWorld = { o: [0, 0, 0], d: W[node.axis] }; n.axis = null; }
-        else {
-          const c = resolveSketch(sk).find((c) => c.id === node.axis);
-          n.axis = c && c.t === "line" ? { a: c.a, b: c.b } : null;
-        }
+        // where the axis goes: in the sketch's plane, through the spot node.axisAt names (revolveaxis.js)
+        // jumpstart-3d: old designs build the same. A world X/Y/Z saved without axisAt goes through the world origin, as it always did (on a sketch
+        // that lies off the origin, the original's 3.0.8.63 moves that axis onto the plane, which changes the shape), and a sketch line keeps its
+        // old form, so the meshes saved with a design still match. The Revolve dialog writes axisAt every time ("origin" too).
+        const gap = node.axisGap > 0, dir = ["X", "Y", "Z", "H", "V", "A", "E"].includes(node.axis);
+        const spec = { axis: node.axis, axisAt: node.axisAt || (gap ? "origin" : "world"), axisGap: node.axisGap, axisAngle: node.axisAngle, axisEdge: node.axisEdge };
+        const c = !dir && resolveSketch(sk).find((c) => c.id === node.axis);
+        if (c && c.t === "line") spec.axisLine = { a: c.a, b: c.b };
+        if (!dir && !gap) n.axis = spec.axisLine || null;
+        else { n.axisWorld = dir || spec.axisLine ? revolveAxis(sk.plane, spec, regionPoints(n.regions)) : null; n.axis = null; }
+        delete n.axisAt; delete n.axisGap; delete n.axisAngle; delete n.axisEdge;
       }
     } else if (!(node.regions && node.regions.length)) {
       n.regions = []; // (gears carry their own profile, with no sketch)
     }
+    spend(work, outlineCost(n.regions)); // jumpstart-3d
     delete n.sketch;
     delete n.profiles;
   }
@@ -404,18 +458,19 @@ export function resolveNode(node, doc) {
   }
   if (node.t === "mirror" && node.srcBody) {
     // a live mirror of another body: follows it when it changes
+    // (a mirror of a mirror works too; a loop of bodies following each other doesn't)
     const src = doc.bodies.find((b) => b.id === node.srcBody);
-    if (src && src.node.t !== "mirror") { n.src = resolveNode(src.node, doc); n.srcM = src.m; }
+    if (src && !chain.includes(src.id)) { n.src = resolveNode(src.node, doc, [...chain, src.id], work); n.srcM = src.m; }
     else n.src = null;
     delete n.srcBody;
-  } else if ((node.t === "mirror" || node.t === "placed") && node.src) n.src = resolveNode(node.src, doc);
+  } else if ((node.t === "mirror" || node.t === "placed") && node.src) n.src = resolveNode(node.src, doc, chain, work);
   if (node.t === "group") {
-    n.children = node.children.map((c) => ({ node: resolveNode(c.node, doc), m: c.m, hole: !!c.hole }));
+    n.children = node.children.map((c) => ({ node: resolveNode(c.node, doc, chain, work), m: c.m, hole: !!c.hole }));
   }
   if (node.mods && node.mods.length) {
     n.mods = node.mods.map((m, i) => {
-      if (m.t === "bool") return { ...m, tool: resolveNode(m.tool, doc) };
-      if (m.t === "pattern" && m.what === "feats") return { ...m, feats: patternFeats(m, node.mods.slice(0, i), doc) }; // jumpstart-3d: pattern
+      if (m.t === "bool") return { ...m, tool: resolveNode(m.tool, doc, chain, work) };
+      if (m.t === "pattern" && m.what === "feats") return { ...m, feats: patternFeats(m, node.mods.slice(0, i), doc, chain, work) }; // jumpstart-3d: pattern
       return m;
     });
   }
@@ -424,8 +479,9 @@ export function resolveNode(node, doc) {
 
 // jumpstart-3d: pattern. A feature pattern lists the ids of the earlier mods it repeats; the kernel gets them as
 // resolved copies, so editing the source hole changes every copy. An id that is gone is dropped.
-function patternFeats(m, before, doc) {
-  return (m.feats || []).map((id) => before.find((x) => x.id === id)).filter((f) => f && ["hole", "emboss", "bool"].includes(f.t)).map((f) => (f.t === "bool" ? { ...f, tool: resolveNode(f.tool, doc) } : f));
+function patternFeats(m, before, doc, chain, work) {
+  spend(work, (m.feats || []).length);
+  return (m.feats || []).map((id) => before.find((x) => x.id === id)).filter((f) => f && ["hole", "emboss", "bool"].includes(f.t)).map((f) => (f.t === "bool" ? { ...f, tool: resolveNode(f.tool, doc, chain, work) } : f));
 }
 
 export function bodyKey(resolved, doc) {
@@ -496,11 +552,11 @@ export function timeline(doc) {
     if (b.cutPreview) continue;
     const n = b.node;
     const kind = n.t === "prim" || n.t === "mesh" || n.t === "step" ? "prim" : n.t === "group" ? "combine" : n.t;
-    const label = n.t === "mesh" ? (b.sculpt ? "Sculpt" : "Imported mesh") : n.t === "step" ? "Imported STEP" : n.t === "prim" ? primName(n.kind) : n.t === "group" ? (n.op === "intersect" ? "Intersect" : "Combine") : n.t === "extrude" ? "Extrude" : n.t === "sweep" ? "Sweep" : n.t === "pipe" ? "Pipe" : n.t === "puzzle" ? "Puzzle piece" : n.t === "coil" ? "Coil" : n.t === "loft" ? "Loft" : n.t === "mirror" ? "Mirror" : "Revolve";
+    const label = n.t === "mesh" ? (b.sculpt ? "Sculpt" : "Imported mesh") : n.t === "step" ? "Imported STEP" : n.t === "prim" ? primName(n.kind) : n.t === "group" ? (n.op === "intersect" ? "Intersect" : "Combine") : n.t === "extrude" ? "Extrude" : n.t === "sweep" ? "Sweep" : n.t === "pipe" ? "Pipe" : n.t === "puzzle" ? "Puzzle piece" : n.t === "coil" ? "Coil" : n.t === "loft" ? "Loft" : n.t === "mirror" ? "Mirror" : n.t === "storage" ? "Storage" : n.t === "embossed" ? "Embossed shape" : "Revolve"; // jumpstart-3d: names for the storage and embossed bodies of the JumpStart original 3.0.8.72
     items.push({ seq: b.seq, kind, label: label + exprTag(n), body: b.id }); // jumpstart-3d: parameters
     for (const m of n.mods || []) {
       // jumpstart-3d: fill openings. STEP parts (#173): a keeppiece of an imported file reads "Part N of the file"
-      const lab = { fillopen: "Fill openings", keeppiece: m.src === "import" ? `Part ${m.piece + 1} of the file` : `Keep piece ${m.piece + 1}`, halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", smartremove: "Smart Remove", wrap: "Wrapped drawing", bend: m.kind === "curve" ? `Curve ${Math.round(m.angle)}°` : `Bend ${Math.round(m.angle)}°`, thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: m.lattice ? "Lattice" : "Pattern on face", route: "Freehand route", pattern: "Pattern", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: pattern (label); bend from the JumpStart original 3.0.8.5
+      const lab = { piece: "Separate piece", fillopen: "Fill openings", keeppiece: m.src === "import" ? `Part ${m.piece + 1} of the file` : `Keep piece ${m.piece + 1}`, halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", smartremove: "Smart Remove", wrap: "Wrapped drawing", bend: m.kind === "twist" ? `Twist ${Math.round(m.angle)}°` : m.kind === "curve" ? `Curve ${Math.round(m.angle)}°` : `Bend ${Math.round(m.angle)}°`, thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: m.lattice ? "Lattice" : "Pattern on face", honeycomb: "Paper honeycomb", route: "Freehand route", pattern: "Pattern", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: pattern (label); bend from the JumpStart original 3.0.8.5
       if (m.src === "rib" || m.src === "keyhole") { items.push({ seq: m.seq || b.seq, kind: m.src, label: m.src === "rib" ? (m.rib && m.rib.shape === "gusset" ? "Gusset" : "Rib") + (m.rib && m.rib.count > 1 ? " ×" + m.rib.count : "") : "Keyhole slot" + (m.kh && m.kh.at.length > 1 ? " ×" + m.kh.at.length : ""), body: b.id, mod: m.id }); continue; }
       if (m.src === "clearance") { items.push({ seq: m.seq || b.seq, kind: "offset", label: "Clearance " + (m.gap || 0) + " mm", body: b.id, mod: m.id }); continue; }
       if (m.src === "combine") { items.push({ seq: m.seq || b.seq, kind: "combine", label: "Combine" + (m.op === "cut" ? " (cut)" : m.op === "intersect" ? " (intersect)" : ""), body: b.id, mod: m.id }); continue; }

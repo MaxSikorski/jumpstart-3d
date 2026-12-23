@@ -15,7 +15,7 @@ import { basename, join } from "node:path";
 import { build } from "esbuild";
 import { createHash } from "node:crypto"; // jumpstart-3d: offline
 import { gzipSize, checkBudget } from "./tools/size-budget.mjs"; // jumpstart-3d: size budget
-import { HELPER_FILES, STAMP, helpersId, helperLists, fillHelperSlots } from "./tools/helper-files.mjs"; // jumpstart-3d: helper pages load on demand
+import { HELPER_FILES, STAMP, helpersId, helperLists, fillHelperSlots, splitFonts } from "./tools/helper-files.mjs"; // jumpstart-3d: helper pages load on demand
 
 const root = new URL(".", import.meta.url).pathname;
 const src = join(root, "src");
@@ -54,6 +54,11 @@ const camWorkerPlugin = { name: "camworker", setup(b) {
 // helper file of another version (a release went live while it was open) says so instead of mixing versions.
 const HELPERS_ID = helpersId((f) => readFileSync(join(src, f)));
 const helperRealPaths = new Set(Object.keys(HELPER_FILES).map((n) => realpathSync(join(src, n)))); // esbuild hands over real paths, so a symlinked checkout (macOS /tmp) must match too
+// jumpstart-3d: the extra Text fonts (src/fonts_more.js, kept as the JumpStart original has it): 42 stay one precached helper file, each of
+// the other 98 is a file of its own in docs/helpers/fonts/, fetched the first time a text uses it. The app gets the list of names
+// (__MORE_FONTS__); the single file has the whole fonts_more.js inline, so there every font comes from it.
+const moreFonts = splitFonts(readFileSync(join(src, "fonts_more.js"), "utf8"));
+const fontList = (inline) => JSON.stringify(inline ? moreFonts.list.map((f) => ({ ...f, file: "fonts_more.js" })) : moreFonts.list);
 const helperImports = (inline) => ({ name: "helper-files", setup(b) {
   b.onLoad({ filter: /./ }, (a) => helperRealPaths.has(a.path) ? { contents: inline ? readFileSync(a.path, "utf8") : "", loader: "text" } : undefined);
 } });
@@ -61,8 +66,8 @@ const helperImports = (inline) => ({ name: "helper-files", setup(b) {
 rmSync(out, { recursive: true, force: true });
 const appBuild = { ...common, entryPoints: [join(src, "app.js")], format: "esm", loader: { ".html": "text" } };
 const wasmParts = JSON.stringify([{ url: "occt-gz.wasm", gz: true, size: wasmSize }]);
-const siteBuild = await build({ ...appBuild, outdir: out, splitting: true, chunkNames: "[name]-[hash]", metafile: true, plugins: [camWorkerPlugin, helperImports(false)], define: { __WASM_PARTS__: wasmParts, __HELPERS_ID__: JSON.stringify(HELPERS_ID) } }); // the site
-await build({ ...appBuild, outfile: join(out, "app.single.js"), plugins: [camWorkerPlugin, helperImports(true)], define: { __WASM_PARTS__: wasmParts, __HELPERS_ID__: '""' } }); // the single file: helper pages inline, nothing to check
+const siteBuild = await build({ ...appBuild, outdir: out, splitting: true, chunkNames: "[name]-[hash]", metafile: true, plugins: [camWorkerPlugin, helperImports(false)], define: { __WASM_PARTS__: wasmParts, __HELPERS_ID__: JSON.stringify(HELPERS_ID), __MORE_FONTS__: fontList(false) } }); // the site
+await build({ ...appBuild, outfile: join(out, "app.single.js"), plugins: [camWorkerPlugin, helperImports(true)], define: { __WASM_PARTS__: wasmParts, __HELPERS_ID__: '""', __MORE_FONTS__: fontList(true) } }); // the single file: helper pages inline, nothing to check
 await build({ ...common, entryPoints: [join(src, "worker.js")], format: "esm", outfile: join(out, "worker.js"), external: ["node:*"] });
 await build({ ...common, entryPoints: [join(src, "worker.js")], format: "iife", outfile: join(out, "worker.iife.js"), external: ["node:*"],
   logOverride: { "empty-import-meta": "silent" } }); // the loader's import.meta.url is never used in the single file
@@ -105,18 +110,39 @@ const lazyModule = (name, what) => {
   if (!f || startupModules.has(f)) throw new Error(what + " must load only when opened (src/" + name + ".js must be a dynamic import only)");
   return f;
 };
-const onUseModules = [lazyModule("marble", "Marble Run Maker"), lazyModule("scanstudio", "Scan Studio"), lazyModule("kitthumbs", "The shape library's picture sheet")]; // jumpstart-3d: lazy-on-use
+const onUseModules = [lazyModule("marble", "Marble Run Maker"), lazyModule("scanstudio", "Scan Studio"), lazyModule("kitthumbs", "The shape library's picture sheet"), // jumpstart-3d: lazy-on-use
+  // jumpstart-3d: the makers of the JumpStart original 3.0.8.63-3.0.8.90 (makersload.js opens them; fitcasecmd.js, lampcmd.js and gameboardcmd.js bring
+  // fitbox.js, lampmaker.js with lampsim.js, and gameboard.js) and its sketch shapes (sketchshapesload.js)
+  lazyModule("trophy", "Trophy Maker"), lazyModule("fitcasecmd", "Fitted Case Maker"), lazyModule("lampcmd", "Lamp Maker"), lazyModule("gameboardcmd", "Gameboard Maker"),
+  lazyModule("sketchshapes", "The sketch shapes library")];
 const precacheLazyModules = [lazyModule("beamcode", "Send to Class Quest's code stream"), lazyModule("academy", "JumpStart Academy's window")]; // jumpstart-3d: lazy-precache (not at startup, saved at install); academy.js loads from academyprofile.js on first open
-// jumpstart-3d: the QR encoder (qr.js: the Academy's codes, Scan Studio's print sheets) must not slip back into startup either
-for (const [f, info] of Object.entries(siteBuild.metafile.outputs)) if (startupModules.has(basename(f)) && Object.keys(info.inputs).some((p) => /(^|\/)src\/qr\.js$/.test(p))) throw new Error("src/qr.js must load only when used (" + basename(f) + " is loaded at startup)");
+// jumpstart-3d: chunks that only on-use extras share (esbuild names them chunk-<hash>.js) wait for first use with them: everything reached
+// from app.js without going through an on-use extra is installed, the rest is not
+const installedModules = new Set();
+(function addInstalled(f) {
+  if (installedModules.has(f) || onUseModules.includes(f)) return;
+  installedModules.add(f);
+  for (const dep of siteModules.get(f)) if (!dep.external) addInstalled(basename(dep.path));
+})("app.js");
+// jumpstart-3d: code that must not slip into startup even when its own chunk exists: esbuild moves a file that is also imported statically
+// into a startup chunk and leaves a stub behind. The QR encoder (qr.js: the Academy's codes, Scan Studio's print sheets), the makers, the sketch shapes' data
+const NOT_AT_STARTUP = /(^|\/)src\/(qr|trophy|fitbox|gameboard|lampmaker|lampsim|sketchshapes|sketchshapes_data|sketchshapes_more|shapekit)\.js$/;
+for (const [f, info] of Object.entries(siteBuild.metafile.outputs)) {
+  const bad = startupModules.has(basename(f)) && Object.keys(info.inputs).find((p) => NOT_AT_STARTUP.test(p) && info.inputs[p].bytesInOutput > 0);
+  if (bad) throw new Error(bad + " must load only when used (" + basename(f) + " is loaded at startup)");
+}
 const appGz = [...startupModules].reduce((n, f) => n + gzipSize(read(join(out, f))), 0);
-const stamped = (f) => STAMP + HELPERS_ID + "\n" + read(join(src, f)); // jumpstart-3d: helper pages load on demand: the file as docs/helpers/ gets it
-const helpersGz = Object.keys(HELPER_FILES).reduce((n, f) => n + gzipSize(stamped(f)), 0); // the gzipped total of docs/helpers/
-if (process.argv.includes("--bump-budget")) { writeFileSync(budgetFile, JSON.stringify({ "docs/app.js gzip bytes": appGz, "docs/helpers gzip bytes": helpersGz }, null, 2) + "\n"); console.log("size budget recorded:", appGz, "and helpers", helpersGz); }
+const stamp = (text) => STAMP + HELPERS_ID + "\n" + text;
+const stamped = (f) => stamp(f === "fonts_more.js" ? moreFonts.pack : read(join(src, f))); // jumpstart-3d: helper pages load on demand: the file as docs/helpers/ gets it
+// jumpstart-3d: two totals, so growth in one cannot hide in the other's 5 %: the files of docs/helpers/ itself (with the 42 shared fonts), and the
+// one-font files of docs/helpers/fonts/ (2.2 MB in all, but a visitor only fetches the fonts a design uses)
+const helpersGz = Object.keys(HELPER_FILES).reduce((n, f) => n + gzipSize(stamped(f)), 0);
+const fontsGz = [...moreFonts.files.values()].reduce((n, data) => n + gzipSize(stamp(data)), 0);
+if (process.argv.includes("--bump-budget")) { writeFileSync(budgetFile, JSON.stringify({ "docs/app.js gzip bytes": appGz, "docs/helpers gzip bytes": helpersGz, "docs/helpers/fonts gzip bytes": fontsGz }, null, 2) + "\n"); console.log("size budget recorded:", appGz, "helpers", helpersGz, "and fonts", fontsGz); }
 else {
   let recorded = {};
   try { recorded = JSON.parse(read(budgetFile)); } catch (e) {}
-  for (const [label, size] of [["docs/app.js", appGz], ["docs/helpers", helpersGz]]) {
+  for (const [label, size] of [["docs/app.js", appGz], ["docs/helpers", helpersGz], ["docs/helpers/fonts", fontsGz]]) {
     const verdict = checkBudget(size, recorded[label + " gzip bytes"], label);
     if (!verdict.ok) throw new Error(verdict.message);
     console.log("size budget ok:", verdict.message);
@@ -141,8 +167,9 @@ cpSync(join(src, "fonts"), join(docs, "fonts"), { recursive: true });
 cpSync(join(root, "LICENSES", "OFL-1.1-fonts.txt"), join(docs, "fonts", "OFL.txt")); // the license travels with the fonts
 writeFileSync(join(docs, "app.js"), app);
 for (const f of siteModules.keys()) if (f !== "app.js") cpSync(join(out, f), join(docs, f));
-mkdirSync(join(docs, "helpers"), { recursive: true }); // jumpstart-3d: helper pages load on demand
+mkdirSync(join(docs, "helpers", "fonts"), { recursive: true }); // jumpstart-3d: helper pages load on demand
 for (const f of Object.keys(HELPER_FILES)) writeFileSync(join(docs, "helpers", f), stamped(f));
+for (const [f, data] of moreFonts.files) writeFileSync(join(docs, "helpers", f), stamp(data)); // jumpstart-3d: one file per on-use font
 cpSync(join(out, "worker.js"), join(docs, "worker.js"));
 cpSync(wasm, join(docs, "occt-gz.wasm"));
 cpSync(join(src, "og-image.png"), join(docs, "og-image.png")); // link-preview card; the meta tags in index.html point here
@@ -153,11 +180,11 @@ for (const f of appIcons) cpSync(join(src, f), join(docs, f));
 writeFileSync(join(docs, ".nojekyll"), "");
 // jumpstart-3d: offline. the site's service worker; its cache name comes from the files it keeps, so every build gets its own cache. Not in the single file.
 const swFonts = fontFiles.map((f) => "fonts/" + f); // the fonts are cached too, and part of the cache name
-const swLists = helperLists(); // jumpstart-3d: helper pages load on demand: "precache" ones are saved once the engine is ready, "on-use" ones the first time they are fetched
+const swLists = helperLists(HELPER_FILES, [...moreFonts.files.keys()]); // jumpstart-3d: helper pages load on demand: "precache" ones are saved once the engine is ready, "on-use" ones the first time they are fetched
 for (const f of siteModules.keys()) {
   if (f === "app.js") continue;
-  // Existing modules remain available offline. The on-use extras (Marble Run Maker, Scan Studio, kit pictures) are cached on first open; the lazy-precache ones (Academy window, code stream) at install with the rest.
-  (onUseModules.includes(f) ? swLists.onUse : swLists.precache).push(f); // jumpstart-3d: on-use extras
+  // Existing modules remain available offline. The on-use extras (Marble Run Maker, Scan Studio, kit pictures, the new makers) and the chunks only they share are cached on first open; the lazy-precache ones (Academy window, code stream) at install with the rest.
+  (installedModules.has(f) ? swLists.precache : swLists.onUse).push(f); // jumpstart-3d: on-use extras
 }
 const swHelpers = [...swLists.precache, ...swLists.onUse]; // all of them are part of the cache name
 const swVersion = createHash("sha256").update(Buffer.concat(["index.html", "app.js", "worker.js", "occt-gz.wasm", ...swFonts, ...swHelpers].map((f) => readFileSync(join(docs, f))))).digest("hex").slice(0, 10);

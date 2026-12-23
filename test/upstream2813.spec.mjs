@@ -5,7 +5,7 @@
 //  - Floor Planner (Architect): opens with its own three.js r128 built in, its tutorial chooser lists ten projects, Quick save keeps a
 //    named plan, and nothing is fetched from the web
 //  - Quick Hinge, Bin & Box Maker, Stained Glass Studio: a dome lamp added to the design, the square mission lamp built in the studio
-//  - an extra Text font builds a body and the font pickers list the extra fonts; on the site the fonts (1.9 MB) and the Floor Planner
+//  - an extra Text font builds a body and the font pickers list the extra fonts; on the site the 42 fonts of that time (one 1.9 MB file) and the Floor Planner
 //    page (1 MB) are fetched only when first needed, and without a connection the text builds in Rounded sans with a toast
 //  - Sweep with a guide rail grows the profile to follow the rail; a sketch inside a body turns Slice on; Image on a face
 //  - the merged Fasteners dialog (his parts library with our thread fit): one entry in Advanced Create, a threaded bolt and nut in ISO and UNC
@@ -251,7 +251,7 @@ test("an extra Text font (Bangers) builds a body that differs from the Rounded s
   await run(() => window.__app.select(["t2"]));
   await expect(page.locator("#insp-font")).toBeVisible();
   expect(requests.filter((u) => u.endsWith("/helpers/fonts_more.js")).length).toBe(buildOf(info) === "site" ? 1 : 0); // once, when the design needed them
-  await expect.poll(() => page.locator("#insp-font option").count()).toBeGreaterThanOrEqual(45);
+  await expect.poll(() => page.locator("#insp-font option").count()).toBeGreaterThanOrEqual(143); // the classic three and 140 extra (3.0.8.90)
   expect(await page.locator("#insp-font optgroup").count()).toBeGreaterThan(3);
   await expect(page.locator("#insp-font")).toHaveValue("bangers");
   await run(() => window.__app.select([]));
@@ -276,16 +276,15 @@ test("site, no connection: text in an extra font builds in Rounded sans with one
     const vols = async () => Object.fromEntries((await bodies(p)).map((b) => { expect(b.error, b.name).toBeNull(); return [b.name, b.volume]; }));
     const offline = await vols();
     expect(offline.bangers).toBeCloseTo(offline.sans, 0); // the same text in the default font
-    // a picker opened while still offline tries again quietly and keeps the classic fonts
+    // a picker opened while still offline tries again quietly; it lists every font by name (3.0.8.90: the names are part of the app)
     await p.evaluate(() => window.__app.select(["t2"]));
     await expect(p.locator("#insp-font")).toBeVisible();
-    await expect.poll(() => p.locator("#insp-font option").count()).toBe(3);
+    await expect.poll(() => p.locator("#insp-font option").count()).toBeGreaterThanOrEqual(143);
     expect(await p.evaluate(() => window.__toasts)).toEqual(["The extra fonts need a connection the first time, so text in them uses Rounded sans for now."]);
-    // back online: the next picker gets the fonts, shows the body's own font and the text is built again in Bangers
+    // back online: the next picker gets the font and the text is built again in Bangers
     await p.unroute("**/helpers/fonts_more.js");
     await p.evaluate(() => window.__app.select([]));
     await p.evaluate(() => window.__app.select(["t2"]));
-    await expect.poll(() => p.locator("#insp-font option").count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(45);
     await expect(p.locator("#insp-font")).toHaveValue("bangers");
     await waitIdle(p);
     await expect.poll(async () => Math.abs((await vols()).bangers - offline.sans) / offline.sans, { timeout: 30_000 }).toBeGreaterThan(0.02);

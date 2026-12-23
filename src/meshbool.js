@@ -52,6 +52,7 @@ function containsMesh(node) {
   if (!node || typeof node !== "object") return false;
   if (node.t === "mesh") return true;
   if (node.t === "group" && (node.children || []).some((c) => containsMesh(c.node))) return true;
+  if ((node.t === "storage" || node.t === "embossed") && containsMesh(node.src)) return true; // jumpstart-3d: Storage from Shape and raised trophy text around an imported mesh
   if ((node.t === "placed" || node.t === "mirror" && fullMeshAssets(node.src).size) && containsMesh(node.src)) return true;
   return (node.mods || []).some((m) => m.t === "bool" && containsMesh(m.tool));
 }
@@ -88,6 +89,7 @@ function dependsOnQuality(node) {
   const mods = node.mods || [];
   for (let i = 0; i <= mods.length; i++) if (kind({ ...node, mods: mods.slice(0, i) }) === 2) return true;
   if (node.t === "group") return (node.children || []).some((c) => dependsOnQuality(c.node));
+  if (node.t === "storage" || node.t === "embossed") return !!node.src && dependsOnQuality(node.src); // jumpstart-3d
   if (node.t === "placed" || node.t === "mirror" && fullMeshAssets(node).size) return node.src && dependsOnQuality(node.src);
   return mods.some((m) => m.t === "bool" && dependsOnQuality(m.tool));
 }

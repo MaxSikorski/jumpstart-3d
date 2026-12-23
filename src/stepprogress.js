@@ -127,7 +127,8 @@ export function initStepProgress(app) {
           s.checkImport?.();
     },
     represented() {
-      return [...sessions.values()].some(s => app.kernel?.inflight?.some(b => s.ids.includes(b.id)));
+      const k = app.kernel, now = k?.buildingNames?.() ?? k?.inflight ?? []; // in every engine; a stand-in kernel in a test may have only inflight
+      return [...sessions.values()].some(s => now.some(b => s.ids.includes(b.id)));
     },
     update: render,
     finish,

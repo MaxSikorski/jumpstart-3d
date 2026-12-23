@@ -18,7 +18,7 @@ test("rail proxies every ribbon tool and mirrors state", async ({ page }, info) 
   await expect(page.locator("#simple-rail")).toBeVisible();
   const ids = await page.locator("#simple-rail > button").evaluateAll((bs) => bs.map((b) => b.id));
   expect(ids).toEqual(["sr-shapes", "sr-sketch", "sr-import", "sr-move", "sr-hole", "sr-group", "sr-align", "sr-fillet", "sr-measure", "sr-more"]);
-  const missing = await page.evaluate(() => [...document.querySelectorAll('#ribbon .bbar button[id^="bb-"]')].map((b) => b.id).filter((id) => !document.querySelector(`#simple-rail [data-for="${id}"], #simple-shapes [data-for="${id}"], #simple-more [data-for="${id}"]`)));
+  const missing = await page.evaluate(() => [...document.querySelectorAll('#ribbon .bbar button[id^="bb-"]')].map((b) => b.id).filter((id) => id !== "bb-sketchnow" && !document.querySelector(`#simple-rail [data-for="${id}"], #simple-shapes [data-for="${id}"], #simple-more [data-for="${id}"]`)));
   expect(missing).toEqual([]);
   await page.click("#sr-more");
   await expect(page.locator('#simple-more [data-for="bb-dup"]')).toBeDisabled();

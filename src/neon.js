@@ -23,8 +23,8 @@ export function initNeon(app) {
     return out;
   };
   window.__JS3D_NEON_READY__ = async () => {
-    // jumpstart-3d: 11 of its 12 fonts are the extra fonts, which load on first use here (morefonts.js); without them it would get Rounded sans
-    if (app.moreFonts) await app.moreFonts.load();
+    // jumpstart-3d: 11 of its 12 fonts are extra fonts, which load on first use here (morefonts.js), only these; without them it would get Rounded sans
+    if (app.moreFonts) await app.moreFonts.load(NEON_FONTS);
     const w = frame && frame.querySelector("iframe").contentWindow;
     if (!w || !w.__neon) return;
     const fonts = {};

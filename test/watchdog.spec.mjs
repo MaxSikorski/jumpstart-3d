@@ -29,6 +29,7 @@ test.beforeAll(async ({ browser }, info) => {
     };
   });
   await boot(page, info);
+  await page.evaluate(() => window.__app.kernel.setSpeed("save")); // one engine: the tests count its workers and batches (3.0.8.90 can run several)
 });
 test.afterAll(async () => { await page.close(); });
 test.afterEach(async () => {

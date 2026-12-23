@@ -1099,7 +1099,7 @@ test("Box Maker outlines of every style pass the new outline checks", async () =
   }
 });
 
-test("2.9.3 Browser folders: flat, named, with real members; names stay text", async () => {
+test("Browser folders: named, with real members; names stay text", async () => {
   const d = fixture('beginner-box'); d.folders = [{ id: 'fd1', name: '<img src=x onerror=alert(1)>', open: true }, { id: 'fd2', name: 'Folder 2', open: false }]; d.bodies[0].folder = 'fd1';
   const link = await makeLink(d, BASE); assert.equal(link.ok, true, link.message);
   assert.deepEqual(await readFragment(link.url.split('#')[1]), snapshot(d));
@@ -1108,7 +1108,14 @@ test("2.9.3 Browser folders: flat, named, with real members; names stay text", a
   bad((x) => { x.folders[1].id = 'fd1'; }, 'damaged'); bad((x) => { x.folders[0].id = 'a b'; }, 'damaged');
   bad((x) => { x.folders[0].name = '   '; }, 'damaged'); bad((x) => { x.folders[0].name = 'x'.repeat(61); }, 'damaged'); bad((x) => { x.folders[0].name = 7; }, 'damaged');
   bad((x) => { x.folders[0].open = 'yes'; }, 'damaged'); bad((x) => { delete x.folders[0].open; }, 'damaged');
-  bad((x) => { x.folders[0].parent = 'fd2'; }, 'unsupported'); bad((x) => { x.folders[0].children = ['fd2']; }, 'unsupported');
+  // 3.0.8.90: folders inside folders, and groups; never in a loop, in a missing folder or more than 16 deep
+  const nested = structuredClone(d); nested.folders[0].parent = 'fd2'; nested.folders[1].group = true; assert.doesNotThrow(() => validateEnvelope(env(nested)));
+  bad((x) => { x.folders[0].parent = 'fd1'; }, 'damaged'); bad((x) => { x.folders[0].parent = 'fd2'; x.folders[1].parent = 'fd1'; }, 'damaged'); bad((x) => { x.folders[0].parent = 'fd9'; }, 'damaged');
+  for (const parent of [null, 5, ['fd2'], {}]) bad((x) => { x.folders[0].parent = parent; }, 'damaged');
+  bad((x) => { x.folders[0].group = 1; }, 'damaged');
+  const deep = (n) => { const x = structuredClone(d); x.folders = Array.from({ length: n }, (_, i) => ({ id: 'f' + i, name: 'F', open: true, ...(i && { parent: 'f' + (i - 1) }) })); delete x.bodies[0].folder; return () => validateEnvelope(env(x)); };
+  assert.doesNotThrow(deep(LIMITS.FOLDER_DEPTH)); throwsShare(deep(LIMITS.FOLDER_DEPTH + 1), 'damaged');
+  bad((x) => { x.folders[0].children = ['fd2']; }, 'unsupported');
   bad((x) => { x.folders = { fd1: {} }; }, 'damaged');
   const ok = structuredClone(d); ok.folders[0].name = 'x'.repeat(60); assert.doesNotThrow(() => validateEnvelope(env(ok)));
   const many = (n) => { const x = structuredClone(d); x.folders = Array.from({ length: n }, (_, i) => ({ id: 'f' + i, name: 'F' + i, open: true })); delete x.bodies[0].folder; return () => validateEnvelope(env(x)); };
@@ -1190,7 +1197,8 @@ test("bend steps and multicolor kit groups open from a link; damaged ones do not
   const bend = (extra) => (d) => { d.bodies[0].node.mods = [{ id: "m1", t: "bend", seq: 1, kind: "fold", u: 0, n: 2, sgn: 1, angle: 90, r: 1, f: 0.5, side: 1, dirName: "up", ...extra }]; const m = d.bodies[0].node.mods[0]; for (const k of Object.keys(m)) if (m[k] === undefined) delete m[k]; };
   validateEnvelope(valid(bend({}), "beginner-box"));
   validateEnvelope(valid(bend({ kind: "curve", angle: 360, r: undefined, f: undefined, side: undefined }), "beginner-box"));
-  for (const extra of [{ u: -1e12 }, { u: 2, n: 2 }, { angle: 1e9 }, { q: "constructor" }, { sgn: 5 }, { kind: "twist" }]) bad(bend(extra), undefined, undefined, "beginner-box"); // each a ShareError: the size check or the bend check
+  for (const extra of [{ u: -1e12 }, { u: 2, n: 2 }, { angle: 1e9 }, { q: "constructor" }, { sgn: 5 }, { kind: "spiral" }, { kind: "twist", taper: 101 }, { kind: "twist", taper: -1 }, { kind: "twist", angle: 3601 }]) bad(bend(extra), undefined, undefined, "beginner-box"); // each a ShareError: the size check or the bend check
+  validateEnvelope(valid(bend({ kind: "twist", u: 2, n: 2, angle: 720, taper: 40, dirName: "ccw", r: undefined, f: undefined, side: undefined }), "beginner-box")); // the JumpStart original 3.0.8.73
   bad(bend({ dirName: "x".repeat(40) }), "damaged", /bend direction/, "beginner-box");
   bad((d) => { d.bodies[0].node.mods = [{ id: "m1", t: "pattern", seq: 1, kind: "linear", what: "all", n1: 1, n2: 1, u: 0 }]; }, "damaged", /modifier setting/, "beginner-box");
   const kit = (node, extra) => (d) => { const b = d.bodies[0]; d.bodies[0] = { ...b, kit: "race-car", ...extra, node: { t: "group", multi: true, mods: [], children: [{ node: b.node, m: b.m, color: b.color, hole: false }], ...node } }; };

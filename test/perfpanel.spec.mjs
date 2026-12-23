@@ -26,6 +26,7 @@ test.beforeAll(async ({ browser }, info) => {
     };
   });
   await boot(page, info);
+  await page.evaluate(() => window.__app.kernel.setSpeed("save")); // one engine: the tests count its workers and batches (3.0.8.90 can run several)
   await page.evaluate(() => { window.__app.kernel.disk = false; }); // keep saved-shape lookups from splitting batches
 });
 test.afterAll(async () => { await page.close(); });
@@ -191,6 +192,7 @@ test("Close removes the panel and its style", async () => {
 test("?perf opens it on load and a design edit lands as the new last rebuild", async ({}, info) => {
   await page.goto(info.project.use.baseURL + "?perf");
   await page.waitForFunction(() => window.__app && window.__app.kernel && window.__app.kernel.ready, null, { timeout: 90_000 });
+  await page.evaluate(() => window.__app.kernel.setSpeed("save")); // a new page: one engine again
   await expect(page.locator("#perfpanel")).toBeVisible();
   await page.waitForFunction(() => window.__app.projects.started === true, null, { timeout: 20_000 });
   await loadDoc(page, doc());
