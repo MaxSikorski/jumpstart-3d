@@ -73,11 +73,11 @@ The bundled libraries and fonts keep their own licenses, listed in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), full texts under `LICENSES/`:
 
 - three.js r169 (MIT)
-- replicad 1.1.0 and replicad-opencascadejs 1.1.0 (MIT; the OpenCascade
+- replicad 1.1.0 and replicad-opencascadejs 1.2.1 (MIT; the OpenCascade
   kernel inside is LGPL 2.1)
 - opentype.js 1.3.4 (MIT)
 - Flatbush and Flatqueue (ISC)
 - Manifold 3.5.4 (Apache-2.0; the mesh-boolean engine for joins and cuts with an imported mesh, in `third_party/manifold-3d/`) and Clipper2 (Boost Software License 1.0), which is compiled into it
 - Poppins, Liberation, IBM Plex and Barlow fonts (SIL Open Font License 1.1)
 - three.js r128 (MIT; built into the Floor Planner page)
-- the Text tool's 42 extra fonts (SIL Open Font License 1.1, or Apache-2.0 for six of them; each listed in `LICENSES/fonts-more.txt`)
+- the Text tool's 140 extra fonts (SIL Open Font License 1.1, or Apache-2.0 for 14 of them; each listed in `LICENSES/fonts-more.txt`)
